@@ -147,13 +147,27 @@ func IsWellFormedSVG(data []byte) bool {
 	}
 }
 
-func stripASCIIWhitespaceAndControl(s string) string {
+func compactLowerASCII(s string) string {
+	needsChange := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c <= 0x20 || c == 0x7f || (c >= 'A' && c <= 'Z') {
+			needsChange = true
+			break
+		}
+	}
+	if !needsChange {
+		return s
+	}
 	var b strings.Builder
 	b.Grow(len(s))
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		if c <= 0x20 || c == 0x7f {
 			continue
+		}
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
 		}
 		b.WriteByte(c)
 	}
@@ -171,13 +185,8 @@ func containsExternalHTTP(compactLower string) bool {
 		strings.Contains(compactLower, "https://")
 }
 
-func containsCSSImport(raw string) bool {
-	lower := strings.ToLower(raw)
-	if strings.Contains(lower, "@import") {
-		return true
-	}
-	compact := stripASCIIWhitespaceAndControl(lower)
-	return strings.Contains(compact, "@import")
+func containsCSSImport(compactLower string) bool {
+	return strings.Contains(compactLower, "@import")
 }
 
 func isEventHandlerAttr(name string) bool {
@@ -186,21 +195,26 @@ func isEventHandlerAttr(name string) bool {
 
 // ValidateDrawingSVG enforces complete XML root <svg> validation and blocks
 // XSS vectors, event handlers, dangerous URIs, external http(s):// references,
-// <foreignObject>, and CSS @import.
+// <foreignObject>, and CSS @import in a single streaming XML pass.
 func ValidateDrawingSVG(data []byte) error {
 	if len(data) == 0 || len(data) > MaxDrawingSvgBytes {
 		return ErrDrawingSVGUnsafe
 	}
-	if !IsWellFormedSVG(data) {
-		return ErrDrawingSVGUnsafe
-	}
 	body := bytes.TrimSpace(data)
 	body = bytes.TrimPrefix(body, []byte("\xef\xbb\xbf"))
+	if !bytes.HasPrefix(body, []byte("<")) {
+		return ErrDrawingSVGUnsafe
+	}
 	decoder := xml.NewDecoder(bytes.NewReader(body))
+	seenRoot := false
+	depth := 0
 	styleDepth := 0
 	for {
 		token, err := decoder.Token()
 		if err == io.EOF {
+			if !seenRoot || depth != 0 {
+				return ErrDrawingSVGUnsafe
+			}
 			return nil
 		}
 		if err != nil {
@@ -208,6 +222,13 @@ func ValidateDrawingSVG(data []byte) error {
 		}
 		switch tok := token.(type) {
 		case xml.StartElement:
+			if depth == 0 {
+				if seenRoot || tok.Name.Local != "svg" {
+					return ErrDrawingSVGUnsafe
+				}
+				seenRoot = true
+			}
+			depth++
 			local := strings.ToLower(tok.Name.Local)
 			if local == "script" || local == "foreignobject" {
 				return ErrDrawingSVGUnsafe
@@ -221,7 +242,7 @@ func ValidateDrawingSVG(data []byte) error {
 				if isEventHandlerAttr(attrName) {
 					return ErrDrawingSVGUnsafe
 				}
-				compact := stripASCIIWhitespaceAndControl(strings.ToLower(attr.Value))
+				compact := compactLowerASCII(attr.Value)
 				if containsDangerousURI(compact) {
 					return ErrDrawingSVGUnsafe
 				}
@@ -229,32 +250,42 @@ func ValidateDrawingSVG(data []byte) error {
 				if !isXMLNS && containsExternalHTTP(compact) {
 					return ErrDrawingSVGUnsafe
 				}
-				if attrName == "style" && containsCSSImport(attr.Value) {
+				if attrName == "style" && containsCSSImport(compact) {
 					return ErrDrawingSVGUnsafe
 				}
 			}
 		case xml.EndElement:
+			depth--
 			if strings.EqualFold(tok.Name.Local, "style") && styleDepth > 0 {
 				styleDepth--
 			}
 		case xml.CharData:
-			raw := string(tok)
-			compact := stripASCIIWhitespaceAndControl(strings.ToLower(raw))
+			if depth == 0 && len(bytes.Trim(tok, " \t\r\n")) > 0 {
+				return ErrDrawingSVGUnsafe
+			}
+			compact := compactLowerASCII(string(tok))
 			if containsDangerousURI(compact) {
 				return ErrDrawingSVGUnsafe
 			}
-			if styleDepth > 0 && (containsCSSImport(raw) || containsExternalHTTP(compact)) {
+			if styleDepth > 0 && (containsCSSImport(compact) || containsExternalHTTP(compact)) {
 				return ErrDrawingSVGUnsafe
 			}
 		case xml.ProcInst:
-			if !strings.EqualFold(tok.Target, "xml") {
-				compact := stripASCIIWhitespaceAndControl(strings.ToLower(string(tok.Inst)))
-				if containsDangerousURI(compact) || containsExternalHTTP(compact) || containsCSSImport(string(tok.Inst)) {
+			if strings.EqualFold(tok.Target, "xml") {
+				if seenRoot {
+					return ErrDrawingSVGUnsafe
+				}
+			} else {
+				compact := compactLowerASCII(string(tok.Inst))
+				if containsDangerousURI(compact) || containsExternalHTTP(compact) || containsCSSImport(compact) {
 					return ErrDrawingSVGUnsafe
 				}
 			}
 		case xml.Directive:
-			compact := stripASCIIWhitespaceAndControl(strings.ToLower(string(tok)))
+			if seenRoot {
+				return ErrDrawingSVGUnsafe
+			}
+			compact := compactLowerASCII(string(tok))
 			if containsExternalHTTP(compact) || strings.Contains(compact, "<!entity") {
 				return ErrDrawingSVGUnsafe
 			}

@@ -51,11 +51,36 @@ func TestValidateDrawingHelpers(t *testing.T) {
 		[]byte(`<svg xmlns="http://www.w3.org/2000/svg"><rect onclick="evil()"/></svg>`),
 		[]byte(`<svg xmlns="http://www.w3.org/2000/svg"><a href="javascript:alert(1)">x</a></svg>`),
 		[]byte(`<svg xmlns="http://www.w3.org/2000/svg"><foreignObject><div>hi</div></foreignObject></svg>`),
+		[]byte(``),
+		[]byte(`not xml`),
+		[]byte(`<div><svg/></div>`),
+		[]byte(`<svg xmlns="http://www.w3.org/2000/svg"/><svg xmlns="http://www.w3.org/2000/svg"/>`),
+		[]byte(`<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>trailing`),
+		[]byte(`leading<svg xmlns="http://www.w3.org/2000/svg"/>`),
+		[]byte(`<svg xmlns="http://www.w3.org/2000/svg"><rect>`),
+		[]byte(`<svg xmlns="http://www.w3.org/2000/svg"/><!DOCTYPE svg>`),
+		[]byte(`<svg xmlns="http://www.w3.org/2000/svg"/><?xml version="1.0"?>`),
+		[]byte(`<!DOCTYPE svg [<!ENTITY xxe "evil">]><svg xmlns="http://www.w3.org/2000/svg"/>`),
+		[]byte(`<svg xmlns="http://www.w3.org/2000/svg"><image href="https://evil.example/a.png"/></svg>`),
+		[]byte(`<svg xmlns="http://www.w3.org/2000/svg"><a href="vbscript:msgbox(1)">x</a></svg>`),
+		[]byte(`<svg xmlns="http://www.w3.org/2000/svg"><a href="data:text/html,hi">x</a></svg>`),
+		[]byte(`<svg xmlns="http://www.w3.org/2000/svg"><rect on="evil()"/></svg>`),
+		[]byte(`<svg xmlns="http://www.w3.org/2000/svg"><rect style="@im` + "\n" + `port url(x);"/></svg>`),
+		[]byte(`<svg xmlns="http://www.w3.org/2000/svg"><style>@import url("a.css");</style></svg>`),
+		[]byte(`<svg xmlns="http://www.w3.org/2000/svg"><style>rect { fill: url(http://evil.example/x); }</style></svg>`),
+		[]byte(`<?xml-stylesheet type="text/xsl" href="https://evil.example/a.xsl"?><svg xmlns="http://www.w3.org/2000/svg"/>`),
+		[]byte(`<?xml-stylesheet href="javascript:alert(1)"?><svg xmlns="http://www.w3.org/2000/svg"/>`),
+		[]byte(`<svg xmlns="http://www.w3.org/2000/svg"><text>java script:alert(1)</text></svg>`),
 	}
 	for i, bad := range unsafeSVGs {
 		if err := transfer.ValidateDrawingSVG(bad); err == nil {
-			t.Fatalf("unsafe SVG case %d must be rejected", i)
+			t.Fatalf("unsafe SVG case %d (%q) must be rejected", i, string(bad))
 		}
+	}
+
+	validBOMSVG := append([]byte("\xef\xbb\xbf"), []byte(`<?xml version="1.0" encoding="UTF-8"?><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><style>.a { fill: #fff; }</style><rect class="a" width="10" height="10"/></svg>`)...)
+	if err := transfer.ValidateDrawingSVG(validBOMSVG); err != nil {
+		t.Fatalf("ValidateDrawingSVG(validBOMSVG): %v", err)
 	}
 }
 

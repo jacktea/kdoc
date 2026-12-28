@@ -9,6 +9,7 @@ import (
 
 	"github.com/jacktea/kdoc/kdoc"
 	"github.com/jacktea/kdoc/transfer"
+	"github.com/jacktea/kdoc/transfer/internal/kdocclone"
 )
 
 const (
@@ -2093,18 +2094,7 @@ func convertKDocViolations(in []kdoc.PermissionViolation) []PermissionViolation 
 }
 
 func cloneMap(src map[string]any) map[string]any {
-	if src == nil {
-		return nil
-	}
-	raw, err := json.Marshal(src)
-	if err != nil {
-		return src
-	}
-	var out map[string]any
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return src
-	}
-	return out
+	return kdocclone.CloneMap(src)
 }
 
 func cloneBoolMap(in map[string]bool) map[string]bool {

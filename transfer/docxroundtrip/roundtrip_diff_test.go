@@ -443,3 +443,65 @@ func TestSVGRasterizeClampsTallViewBoxAndTitleConvergedLogic(t *testing.T) {
 		}
 	}
 }
+
+func TestNormalizeSectionForCompareDoesNotMutateInput(t *testing.T) {
+	t.Parallel()
+
+	sec := map[string]any{
+		"type": "section",
+		"id":   "sec-1",
+		"content": []any{
+			map[string]any{
+				"type":  "paragraph",
+				"id":    "p1",
+				"attrs": map[string]any{"indent": 2},
+				"content": []any{
+					map[string]any{"type": "text", "text": "  [RO] Hello\u00A0World\r\n  "},
+				},
+			},
+			map[string]any{
+				"type": "codeBlock",
+				"id":   "cb1",
+				"content": []any{
+					map[string]any{"type": "text", "text": "a := 1\r\nb := 2"},
+				},
+			},
+		},
+	}
+
+	got := docxroundtrip.NormalizeSectionForCompare(sec, docxroundtrip.NormalizeOptions{
+		ReadonlyMarkers: []string{"[RO]"},
+		ReqNestingLevel: 1,
+	})
+	if got == nil {
+		t.Fatal("NormalizeSectionForCompare returned nil")
+	}
+
+	// Verify normalized output.
+	gotBlocks := got["content"].([]any)
+	gotP := gotBlocks[0].(map[string]any)
+	if ind := gotP["attrs"].(map[string]any)["indent"]; ind != float64(1) {
+		t.Fatalf("normalized indent = %#v, want float64(1)", ind)
+	}
+	if txt := gotP["content"].([]any)[0].(map[string]any)["text"]; txt != "Hello World" {
+		t.Fatalf("normalized paragraph text = %q, want %q", txt, "Hello World")
+	}
+	gotCB := gotBlocks[1].(map[string]any)
+	if txt := gotCB["content"].([]any)[0].(map[string]any)["text"]; txt != "a := 1\nb := 2" {
+		t.Fatalf("normalized codeBlock text = %q, want LF endings", txt)
+	}
+
+	// Verify caller input was never mutated or alias-shared.
+	origBlocks := sec["content"].([]any)
+	origP := origBlocks[0].(map[string]any)
+	if ind := origP["attrs"].(map[string]any)["indent"]; ind != 2 {
+		t.Fatalf("input indent mutated: %#v", ind)
+	}
+	if txt := origP["content"].([]any)[0].(map[string]any)["text"]; txt != "  [RO] Hello\u00A0World\r\n  " {
+		t.Fatalf("input paragraph text mutated: %q", txt)
+	}
+	origCB := origBlocks[1].(map[string]any)
+	if txt := origCB["content"].([]any)[0].(map[string]any)["text"]; txt != "a := 1\r\nb := 2" {
+		t.Fatalf("input codeBlock text mutated: %q", txt)
+	}
+}

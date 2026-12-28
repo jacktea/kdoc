@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/jacktea/kdoc/transfer"
+	"github.com/jacktea/kdoc/transfer/internal/kdocclone"
 )
 
 // NormalizeOptions configures noise normalization for round-trip comparison.
@@ -122,8 +123,7 @@ func normalizeBlockForCompare(blk map[string]any, opts NormalizeOptions, isTopCh
 	typ, _ := blk["type"].(string)
 	if typ == "codeBlock" {
 		// Only normalize CRLF -> LF inside code blocks; preserve NBSP and indentation.
-		out := cloneMap(blk)
-		if ch, ok := out["content"].([]any); ok {
+		if ch, ok := blk["content"].([]any); ok {
 			for _, raw := range ch {
 				if m, ok := raw.(map[string]any); ok && m["type"] == "text" {
 					if t, ok := m["text"].(string); ok {
@@ -132,10 +132,10 @@ func normalizeBlockForCompare(blk map[string]any, opts NormalizeOptions, isTopCh
 				}
 			}
 		}
-		return out
+		return blk
 	}
 
-	out := cloneMap(blk)
+	out := blk
 	if attrs, ok := out["attrs"].(map[string]any); ok {
 		if isTopChild && opts.ReqNestingLevel > 0 && (typ == "paragraph" || typ == "heading") {
 			if ind := intVal(attrs["indent"]); ind > 0 {
@@ -202,9 +202,8 @@ func normalizeInlineRuns(runs []any, markers []string) []any {
 		if txt == "" {
 			continue
 		}
-		cloned := cloneMap(m)
-		cloned["text"] = txt
-		out = append(out, cloned)
+		m["text"] = txt
+		out = append(out, m)
 	}
 
 	// Trim leading whitespace on first text run and trailing whitespace on last text run.
@@ -292,22 +291,7 @@ func emptyParagraphNode(id string) map[string]any {
 }
 
 func cloneMap(src map[string]any) map[string]any {
-	if src == nil {
-		return nil
-	}
-	raw, err := json.Marshal(src)
-	if err != nil {
-		out := make(map[string]any, len(src))
-		for k, v := range src {
-			out[k] = v
-		}
-		return out
-	}
-	var out map[string]any
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return src
-	}
-	return out
+	return kdocclone.CloneMap(src)
 }
 
 func intVal(v any) int {
