@@ -25,6 +25,8 @@
     "test:contracts": "GOTOOLCHAIN=local CGO_ENABLED=0 node --test scripts/kdoc-contract.test.mjs scripts/kdoc-validator.test.mjs scripts/kdoc-migration.test.mjs scripts/package-contract.test.mjs",
     "test": "pnpm run build:packages && pnpm run test:go && pnpm run test:ts && pnpm run test:contracts",
     "pack:sdk": "node scripts/pack-sdk.mjs",
+    "publish:sdk": "node scripts/publish-sdk.mjs",
+    "publish:sdk:dry-run": "node scripts/publish-sdk.mjs --dry-run",
     "smoke:pack": "node scripts/smoke-pack.mjs",
     "dev:watch": "node scripts/dev-watch.mjs",
     "dev:playground": "pnpm --dir playground run dev",
