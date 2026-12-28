@@ -15,6 +15,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 
@@ -299,9 +300,7 @@ func TestGenerateOrVerifyBaselineSamples(t *testing.T) {
 		if err != nil {
 			t.Fatalf("read %s (run with -update to generate): %v", docxPath, err)
 		}
-		if !bytes.Equal(existingDocx, out.DocxBytes) {
-			t.Fatalf("%s differs from current exporter output (run with -update if intentional)", docxPath)
-		}
+		assertBaselineDocxMatch(t, docxPath, existingDocx, out.DocxBytes)
 		existingSnap, err := os.ReadFile(snapPath)
 		if err != nil {
 			t.Fatalf("read %s: %v", snapPath, err)
@@ -323,6 +322,80 @@ func TestGenerateOrVerifyBaselineSamples(t *testing.T) {
 		}
 		if parsed.Body == nil || len(parsed.Images) != 2 {
 			t.Fatalf("unexpected parsed result for %s: images=%d", docxPath, len(parsed.Images))
+		}
+	}
+}
+
+// assertBaselineDocxMatch compares every ZIP entry of a baseline .docx strictly
+// byte-for-byte, except word/media/image2.png (rasterized from SVG via floating-point
+// oksvg/rasterx, where arm64 FMADD vs amd64 SSE2 can differ by 1 ULP in anti-aliased
+// pixels), which is checked for identical dimensions, dHash, and <= 2/255 per channel.
+func assertBaselineDocxMatch(t *testing.T, docxPath string, wantBytes, gotBytes []byte) {
+	t.Helper()
+	wantParts := unzipAll(t, wantBytes)
+	gotParts := unzipAll(t, gotBytes)
+
+	wantKeys := make([]string, 0, len(wantParts))
+	for k := range wantParts {
+		wantKeys = append(wantKeys, k)
+	}
+	gotKeys := make([]string, 0, len(gotParts))
+	for k := range gotParts {
+		gotKeys = append(gotKeys, k)
+	}
+	sort.Strings(wantKeys)
+	sort.Strings(gotKeys)
+	if strings.Join(wantKeys, "\n") != strings.Join(gotKeys, "\n") {
+		t.Fatalf("%s ZIP entries differ:\nwant: %v\ngot:  %v", docxPath, wantKeys, gotKeys)
+	}
+
+	for _, name := range wantKeys {
+		want := wantParts[name]
+		got := gotParts[name]
+		if bytes.Equal(want, got) {
+			continue
+		}
+		if name != "word/media/image2.png" {
+			t.Fatalf("%s entry %s differs byte-for-byte from current exporter output (run with -update if intentional)", docxPath, name)
+		}
+		wantImg, err := png.Decode(bytes.NewReader(want))
+		if err != nil {
+			t.Fatalf("%s decode baseline %s: %v", docxPath, name, err)
+		}
+		gotImg, err := png.Decode(bytes.NewReader(got))
+		if err != nil {
+			t.Fatalf("%s decode generated %s: %v", docxPath, name, err)
+		}
+		if wantImg.Bounds() != gotImg.Bounds() {
+			t.Fatalf("%s entry %s bounds differ: want %v, got %v", docxPath, name, wantImg.Bounds(), gotImg.Bounds())
+		}
+		wantFP := docxroundtrip.ComputeAssetFingerprint(want, "image/png")
+		gotFP := docxroundtrip.ComputeAssetFingerprint(got, "image/png")
+		dist, err := docxroundtrip.DHashHammingDistance(wantFP.DHash, gotFP.DHash)
+		if err != nil || dist != 0 {
+			t.Fatalf("%s entry %s dHash mismatch: dist=%d err=%v (want=%s got=%s)", docxPath, name, dist, err, wantFP.DHash, gotFP.DHash)
+		}
+		bounds := wantImg.Bounds()
+		var maxDiff uint32
+		for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+			for x := bounds.Min.X; x < bounds.Max.X; x++ {
+				wr, wg, wb, wa := wantImg.At(x, y).RGBA()
+				gr, gg, gb, ga := gotImg.At(x, y).RGBA()
+				for _, pair := range [][2]uint32{{wr >> 8, gr >> 8}, {wg >> 8, gg >> 8}, {wb >> 8, gb >> 8}, {wa >> 8, ga >> 8}} {
+					var d uint32
+					if pair[0] > pair[1] {
+						d = pair[0] - pair[1]
+					} else {
+						d = pair[1] - pair[0]
+					}
+					if d > maxDiff {
+						maxDiff = d
+					}
+				}
+			}
+		}
+		if maxDiff > 2 {
+			t.Fatalf("%s entry %s max RGBA channel diff=%d exceeds tolerance 2", docxPath, name, maxDiff)
 		}
 	}
 }

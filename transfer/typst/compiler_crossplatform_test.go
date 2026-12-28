@@ -130,7 +130,7 @@ func TestSandboxEnvForOSCrossPlatformAndSecretIsolation(t *testing.T) {
 }
 
 func TestCompilerPassesRepeatedFontPathsAndParsesWindowsStderr(t *testing.T) {
-	t.Parallel()
+	// Not parallel: writes and executes a temporary shell script (avoids Linux ETXTBSY, golang/go#22315).
 	if runtime.GOOS == "windows" {
 		t.Skip("shell script fake binary test runs on Unix hosts")
 	}

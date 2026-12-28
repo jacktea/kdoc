@@ -753,7 +753,7 @@ func TestCompilerMissingBinaryReturnsErrRendererUnavailable(t *testing.T) {
 }
 
 func TestCompilerSandboxFlagsEnvAndTimeout(t *testing.T) {
-	t.Parallel()
+	// Not parallel: writes and executes temporary shell scripts (avoids Linux ETXTBSY, golang/go#22315).
 
 	tmpBinDir := t.TempDir()
 	argsFile := filepath.Join(tmpBinDir, "captured-args.txt")
@@ -823,7 +823,7 @@ func TestCompilerSandboxFlagsEnvAndTimeout(t *testing.T) {
 }
 
 func TestCompilerRejectsPathTraversalInSourceFiles(t *testing.T) {
-	t.Parallel()
+	// Not parallel: writes and executes a temporary shell script (avoids Linux ETXTBSY, golang/go#22315).
 
 	tmpBinDir := t.TempDir()
 	fakeBin := filepath.Join(tmpBinDir, "fake-typst")
@@ -3582,7 +3582,7 @@ func TestTypstPreGenerationMediaPrecheckAndDegradation(t *testing.T) {
 }
 
 func TestCompilerExitErrorReturnsErrRenderFailed(t *testing.T) {
-	t.Parallel()
+	// Not parallel: writes and executes temporary shell scripts (avoids Linux ETXTBSY, golang/go#22315).
 	tmpBinDir := t.TempDir()
 
 	// 1. Non-zero exit code -> ErrRenderFailed (deterministic)

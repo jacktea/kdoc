@@ -289,7 +289,7 @@ func TestTypstFallbackStep0BadCoverStrippedAndSystemErrorFailsFast(t *testing.T)
 }
 
 func TestTypstFallbackFastPathGuardsStrictTimeoutUnavailable(t *testing.T) {
-	t.Parallel()
+	// Not parallel: writes and executes a temporary shell script (avoids Linux ETXTBSY, golang/go#22315).
 	ctx := context.Background()
 
 	bundle, err := transfer.BuildSingleDocumentBundle(ctx, &transfer.DocumentContent{

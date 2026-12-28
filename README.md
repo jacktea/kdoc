@@ -1,77 +1,158 @@
 # kdoc
 
-Standalone multi-language repository for the KDoc document contract, pure-Go validation & format transfer codecs (`github.com/jacktea/kdoc`), and the five `@jacktea/kdoc-*` TypeScript SDK packages.
+English | [简体中文](./README.zh-CN.md)
 
-Extracted cleanly from `DocFabric@01fd3051f8db3b460ec5763489410e650e278960`.
+**kdoc** is a structured document format specification, pure-Go validation and multi-format conversion toolkit (`github.com/jacktea/kdoc`), and a suite of modular TypeScript/React SDK packages (`@jacktea/kdoc-*`) for authoring, rendering, diffing, and merging rich technical documents.
 
-## Repository Layout
+## Features
 
-| Path                     | Description                                                                                                     |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------- |
-| `schema/kdoc/`           | Canonical KDoc V1 JSON Schema, examples, fixtures, and migration matrix                                         |
-| `schema/dfpkg/`          | `.dfpkg` V1/V2 JSON Schemas and shared parity fixture matrix                                                    |
-| `kdoc/`                  | Pure-Go KDoc validator, migrator, extractor, block patcher, permissions, and nesting rules (`CGO_ENABLED=0`)    |
-| `transfer/`              | Pure-Go format codecs (`markdown`, `docx`, `docxroundtrip`, `epub`, `typst`, `reqif`, `nativepkg`, `pkgschema`) |
-| `cmd/`                   | Cross-language parity CLI runners (`kdocvalidate`, `kdocmigrate`, `pkgvalidate`)                                |
-| `packages/kdoc-markdown` | `@jacktea/kdoc-markdown` — Shared Markdown primitives and container syntax                                      |
-| `packages/kdoc-tiptap`   | `@jacktea/kdoc-tiptap` — KDoc ↔ Tiptap adapter, permissions, compose, and `./schema.json`                       |
-| `packages/kdoc-renderer` | `@jacktea/kdoc-renderer` — HTML/Markdown renderer, resource adapters, and KaTeX assets                          |
-| `packages/kdoc-diff`     | `@jacktea/kdoc-diff` — Semantic multi-view document diff & merge (React, Vanilla, Web Component)                |
-| `packages/kdoc-editor`   | `@jacktea/kdoc-editor` — Block/Classic rich-text editor & Custom Block SDK (React, Vanilla, Web Component)      |
-| `playground/`            | Standalone React + Vite interactive verification app                                                            |
-| `scripts/`               | Go/TS codegen, style compilers, contract parity tests, packer, watch mode, and smoke test                       |
+- **Strict, Editor-Independent Document Model**: KDoc V1 JSON Schema with closed node/mark definitions, stable block IDs, document links/includes, and cross-language validation parity between Go and TypeScript.
+- **Dual-Mode Rich-Text Editor (`@jacktea/kdoc-editor`)**: Supports both modern block-style editing (handles, drag reordering, slash menu, selection bubble) and classic toolbar mode (`variant="classic"`), plus a Custom Block SDK that maps business blocks losslessly to standard KDoc V1 on export.
+- **Semantic Document Diff & Merge (`@jacktea/kdoc-diff`)**: Unified, split, and Markdown source diff views with block-level interactive merge, outline navigation, and change stepping.
+- **Cross-Framework Embedding**: Ship React components, framework-agnostic imperative mounts (`vanilla`), and Shadow DOM Web Components (`<kdoc-editor>`, `<kdoc-diff>`). Styles and KaTeX `.woff2` fonts are self-contained with zero Tailwind CSS requirement.
+- **Pure-Go Core & Format Codecs (`CGO_ENABLED=0`)**: Validation, migration, index extraction, copy-on-write block patching, permission enforcement, and bidirectional codecs for Markdown, DOCX, Word round-trip diffing, Typst PDF, EPUB, OMG ReqIF 1.2, and `.dfpkg` archives.
 
-> **Compatibility note**: Existing JSON Schema `$id`/`$ref` URIs and wire-level legacy formats (`docfabric://asset/`, `<!-- docfabric:drawing|heading ... -->`, `docfabric.package` / `.dfpkg`) are intentionally preserved for backward compatibility with existing documents and archives.
+## Packages
 
-## Common Commands
+### TypeScript / npm (`@jacktea/kdoc-*`)
+
+| Package                  | Description                                                                        |
+| ------------------------ | ---------------------------------------------------------------------------------- |
+| `@jacktea/kdoc-markdown` | Shared Markdown escaping, code-fence, mark-ordering, and container syntax helpers  |
+| `@jacktea/kdoc-tiptap`   | KDoc ↔ Tiptap adapter, permission/composition helpers, and `./schema.json`         |
+| `@jacktea/kdoc-renderer` | HTML/Markdown renderer, resource adapters, HTML codec, and self-contained KaTeX UI |
+| `@jacktea/kdoc-diff`     | Semantic multi-view document diff & merge (React, Vanilla, Web Component)          |
+| `@jacktea/kdoc-editor`   | Dual-mode rich-text editor & Custom Block SDK (React, Vanilla, Web Component)      |
+
+### Go Module (`github.com/jacktea/kdoc`)
+
+| Package                  | Description                                                             |
+| ------------------------ | ----------------------------------------------------------------------- |
+| `kdoc`                   | Validator, migrator, index extractor, block patcher, permissions, rules |
+| `transfer`               | Shared export/import bundle model, heading numbering, and safety guards |
+| `transfer/markdown`      | Bidirectional KDoc ↔ Markdown conversion (single file and ZIP)          |
+| `transfer/docx`          | KDoc ↔ OOXML `.docx` import and export (styles, tables, OMML math)      |
+| `transfer/docxroundtrip` | Word round-trip export, streaming parser, fingerprinting, and alignment |
+| `transfer/typst`         | KDoc → PDF typesetting engine via Typst CLI (`mitex` math support)      |
+| `transfer/epub`          | KDoc → EPUB ebook exporter                                              |
+| `transfer/reqif`         | OMG ReqIF 1.2 (`.reqif` / `.reqifz`) codec and three-way diff           |
+| `transfer/nativepkg`     | Streaming `.dfpkg` archive encoder, decoder, and integrity verifier     |
+| `transfer/pkgschema`     | JSON Schema validator for `.dfpkg` archive manifests and resources      |
+
+## Quick Start
+
+### Frontend (TypeScript / React)
 
 ```bash
-pnpm install              # Install workspace dependencies
-pnpm codegen              # Regenerate Go/TS schemas, KaTeX assets, and CSS/Shadow DOM artifacts
-pnpm dev:watch            # Build and watch packages/kdoc-*/src -> dist/ for local host dev
-pnpm dev:playground       # Run standalone playground on :5190
-pnpm pack:sdk             # Pack the 5 @jacktea/kdoc-* tarballs + manifest.json + kdoc-schema.json
-pnpm publish:sdk:dry-run  # Dry-run npmjs publish for all 5 packages in dependency order
-pnpm smoke:pack           # Verify packed tarballs in an isolated temp React 19 + Vite 8 consumer
-pnpm verify               # Build + lint + Go vet/test + TS tests + Go↔TS parity + smoke:pack
+pnpm add @jacktea/kdoc-editor @jacktea/kdoc-diff @jacktea/kdoc-renderer @jacktea/kdoc-tiptap
 ```
 
-## Publishing to npmjs via GitHub Actions
+```tsx
+import "@jacktea/kdoc-renderer/styles.css";
+import "@jacktea/kdoc-diff/styles.css";
+import "@jacktea/kdoc-editor/styles.css";
+import "@jacktea/kdoc-editor/theme.css";
 
-Workflow: `.github/workflows/publish-npm.yml` (runs `pnpm verify` first, then publishes all 5 packages in strict dependency order with `--provenance` and idempotent skip-if-already-published checks).
+import { KdocEditor } from "@jacktea/kdoc-editor";
+import { KdocDiffView } from "@jacktea/kdoc-diff";
+import { renderKdocHtml } from "@jacktea/kdoc-renderer";
+import type { KDocDocument } from "@jacktea/kdoc-tiptap";
 
-1. Create a Granular Access Token on npmjs (`Read and write` permission for `@jacktea` packages; enable `Bypass 2FA` if 2FA is active for publishing).
-2. Add it in GitHub repository **Settings → Secrets and variables → Actions → New repository secret** with the name **`NPM_TOKEN`**.
-3. Trigger a release:
-   - **Tag release**: push a `v*.*.*` tag (e.g. `v0.0.1`). The workflow strips the leading `v`, publishes `@jacktea/kdoc-*@<version>` (auto-deriving `--tag latest` for stable releases or `--tag beta`/`alpha`/etc. for prereleases), and attaches the offline `.tgz` bundle, `manifest.json`, and `kdoc-schema.json` to a GitHub Release.
-   - **Manual dry run**: open **Actions → Publish npm → Run workflow** and check `dry_run`.
+const doc: KDocDocument = {
+  schema: "kdoc",
+  version: 1,
+  type: "document",
+  content: [
+    {
+      type: "paragraph",
+      id: "p-1",
+      content: [{ type: "text", text: "Hello, KDoc!" }],
+    },
+  ],
+};
 
-## Integrating from Downstream Projects
+const html = renderKdocHtml(doc.content);
+
+export function Example() {
+  return (
+    <>
+      <KdocEditor defaultValue={doc} variant="block" />
+      <KdocDiffView
+        left={{ label: "Before", format: "kdoc", content: doc }}
+        right={{ label: "After", format: "kdoc", content: doc }}
+      />
+    </>
+  );
+}
+```
 
 ### Go
 
 ```bash
-go get github.com/jacktea/kdoc@v0.0.1
+go get github.com/jacktea/kdoc
 ```
-
-For simultaneous local Go development, use a gitignored `go.work` pointing to this checkout instead of modifying `go.mod`:
 
 ```go
-go 1.27.0
+package main
 
-use (
-    .
-    ../kdoc
+import (
+	"fmt"
+
+	"github.com/jacktea/kdoc/kdoc"
+	"github.com/jacktea/kdoc/transfer/markdown"
 )
+
+func main() {
+	doc := kdoc.Document{
+		"schema":  "kdoc",
+		"version": float64(1),
+		"type":    "document",
+		"content": []any{
+			map[string]any{
+				"type":    "paragraph",
+				"id":      "p-1",
+				"content": []any{map[string]any{"type": "text", "text": "Hello, KDoc!"}},
+			},
+		},
+	}
+
+	verdict, issues := kdoc.NewFormal().Validate(doc)
+	if verdict != kdoc.VerdictValid {
+		panic(fmt.Sprintf("invalid document: %+v", issues))
+	}
+
+	md, err := markdown.RenderKDoc(doc, markdown.Options{})
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(md)
+}
 ```
 
-### TypeScript / Frontend (3-stage lifecycle)
+## Development
 
-1. **Local live dev (zero `package.json` / lockfile churn)**
-   - Run `pnpm dev:watch` inside this repo.
-   - In the host's `vite.config.ts`, conditionally merge `createLocalKdocViteConfig(process.env.KDOC_LOCAL_DIR)` from `scripts/vite-local-kdoc.mjs` when `KDOC_LOCAL_DIR` is set. It maps all 5 packages and subpaths to `dist/`, enforces `resolve.dedupe` for React/Tiptap/ProseMirror, excludes the 5 packages from `optimizeDeps`, and adds this repo to `server.fs.allow`.
-2. **Transition releases (versioned offline `.tgz`)**
-   - Run `pnpm pack:sdk -- --version <semver> --out-dir dist/sdk` (always bump version; never overwrite an existing versioned tarball).
-   - Sync the 5 `jacktea-kdoc-*-<version>.tgz` archives into the host's `vendor/kdoc/` and pin them in both `package.json` and `pnpm-workspace.yaml` `overrides`.
-3. **Future public npm**
-   - Remove `vendor/kdoc/` and the `overrides` entries, switch `package.json` versions to normal SemVer ranges, and keep all application imports unchanged.
+Requires Go `1.27+`, Node.js `24+`, and `pnpm` (`12.21.0`).
+
+```bash
+pnpm install          # Install workspace dependencies
+pnpm dev:playground   # Launch the interactive playground on http://localhost:5190
+pnpm codegen          # Regenerate embedded Go/TS validators, KaTeX assets, and CSS
+pnpm build            # Build all 5 packages and the playground
+pnpm verify           # Run build, lint, Go vet/tests, TS tests, parity checks, and pack smoke
+```
+
+## Repository Structure
+
+```text
+schema/       Canonical JSON Schemas and cross-language fixture matrices
+kdoc/         Go core library (validation, migration, extraction, patching, permissions)
+transfer/     Go format codecs (Markdown, DOCX, Typst, EPUB, ReqIF, .dfpkg)
+cmd/          Cross-language validation CLI tools
+packages/     The 5 @jacktea/kdoc-* TypeScript SDK packages
+playground/   Standalone React + Vite interactive demo
+scripts/      Codegen, style compilation, contract checks, and packaging scripts
+```
+
+## License
+
+Licensed under [AGPL-3.0-only](./LICENSE).
