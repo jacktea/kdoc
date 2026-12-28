@@ -307,8 +307,8 @@ func OpenArchive(r io.ReaderAt, size int64, opts *ReadOptions) (*Archive, error)
 		return nil, newPackageError(ErrCodeValidationFailed, ErrValidationFailed, "manifest.json", issues[0].Message, nil, issues...)
 	}
 
-	var manifest Manifest
-	if err := json.Unmarshal(manifestRawBytes, &manifest); err != nil {
+	manifest, err := decodeManifest(manifestMap)
+	if err != nil {
 		return nil, newPackageError(ErrCodeInvalidStructure, ErrInvalidStructure, "manifest.json", "decode manifest.json failed", err)
 	}
 
@@ -380,6 +380,7 @@ func OpenArchive(r io.ReaderAt, size int64, opts *ReadOptions) (*Archive, error)
 		if err := validateAndDecodeJSON("space", "space.json", spaceBytes, &sp); err != nil {
 			return nil, err
 		}
+		delete(jsonPayloads, "space.json")
 		_, _, _, err := validateSpaceTree(sp.Nodes, cfg.MaxTreeDepth)
 		if err != nil {
 			return nil, err
@@ -443,6 +444,7 @@ func OpenArchive(r io.ReaderAt, size int64, opts *ReadOptions) (*Archive, error)
 		if err := validateAndDecodeJSON("document", docPath, jsonPayloads[docPath], &docMeta); err != nil {
 			return nil, err
 		}
+		delete(jsonPayloads, docPath)
 		if docMeta.OriginalID != docID {
 			return nil, newPackageError(ErrCodeValidationFailed, ErrValidationFailed, docPath, fmt.Sprintf("document originalId %q does not match path id %q", docMeta.OriginalID, docID), nil)
 		}
@@ -479,6 +481,7 @@ func OpenArchive(r io.ReaderAt, size int64, opts *ReadOptions) (*Archive, error)
 			if err := validateAndDecodeJSON("variant", varPath, jsonPayloads[varPath], &variant); err != nil {
 				return nil, err
 			}
+			delete(jsonPayloads, varPath)
 			if variant.Locale != loc {
 				return nil, newPackageError(ErrCodeValidationFailed, ErrValidationFailed, varPath, fmt.Sprintf("variant locale %q does not match path locale %q", variant.Locale, loc), nil)
 			}
@@ -528,6 +531,7 @@ func OpenArchive(r io.ReaderAt, size int64, opts *ReadOptions) (*Archive, error)
 		if err := validateAndDecodeJSON("assets", "resources/assets.json", assetsBytes, &assets); err != nil {
 			return nil, err
 		}
+		delete(jsonPayloads, "resources/assets.json")
 	} else {
 		return nil, newPackageError(ErrCodeInvalidStructure, ErrInvalidStructure, "resources/assets.json", "missing resources/assets.json", nil)
 	}
@@ -537,6 +541,7 @@ func OpenArchive(r io.ReaderAt, size int64, opts *ReadOptions) (*Archive, error)
 		if err := validateAndDecodeJSON("drawings", "resources/drawings.json", drawingsBytes, &drawings); err != nil {
 			return nil, err
 		}
+		delete(jsonPayloads, "resources/drawings.json")
 	} else {
 		return nil, newPackageError(ErrCodeInvalidStructure, ErrInvalidStructure, "resources/drawings.json", "missing resources/drawings.json", nil)
 	}
@@ -546,6 +551,7 @@ func OpenArchive(r io.ReaderAt, size int64, opts *ReadOptions) (*Archive, error)
 		if err := validateAndDecodeJSON("snippets", "resources/snippets.json", snippetsBytes, &snippets); err != nil {
 			return nil, err
 		}
+		delete(jsonPayloads, "resources/snippets.json")
 	} else {
 		return nil, newPackageError(ErrCodeInvalidStructure, ErrInvalidStructure, "resources/snippets.json", "missing resources/snippets.json", nil)
 	}
@@ -555,6 +561,7 @@ func OpenArchive(r io.ReaderAt, size int64, opts *ReadOptions) (*Archive, error)
 		if err := validateAndDecodeJSON("files", "resources/files.json", filesBytes, &files); err != nil {
 			return nil, err
 		}
+		delete(jsonPayloads, "resources/files.json")
 	}
 
 	boards := []BoardDocumentEntry{}
@@ -562,6 +569,7 @@ func OpenArchive(r io.ReaderAt, size int64, opts *ReadOptions) (*Archive, error)
 		if err := validateAndDecodeJSON("boards", "resources/boards.json", boardsBytes, &boards); err != nil {
 			return nil, err
 		}
+		delete(jsonPayloads, "resources/boards.json")
 	}
 
 	// Build per-blob streaming size caps from validated manifests before reading blobs.
@@ -765,10 +773,776 @@ func validateAndDecodeJSON(target, entryPath string, rawBytes []byte, out any) e
 	if verdict != kdoc.VerdictValid || len(issues) > 0 {
 		return newPackageError(ErrCodeValidationFailed, ErrValidationFailed, entryPath, fmt.Sprintf("%s failed validation: %s", entryPath, issues[0].Message), nil, issues...)
 	}
-	if err := json.Unmarshal(rawBytes, out); err != nil {
+	if err := decodeValidatedPayload(generic, out); err != nil {
 		return newPackageError(ErrCodeInvalidStructure, ErrInvalidStructure, entryPath, fmt.Sprintf("decode %s failed", entryPath), err)
 	}
 	return nil
+}
+
+func decodeValidatedPayload(generic, out any) error {
+	switch dst := out.(type) {
+	case *SpaceSnapshot:
+		sp, err := decodeSpaceSnapshot(generic)
+		if err != nil {
+			return err
+		}
+		*dst = sp
+	case *DocumentMetadata:
+		doc, err := decodeDocumentMetadata(generic)
+		if err != nil {
+			return err
+		}
+		*dst = doc
+	case *Variant:
+		v, err := decodeVariant(generic)
+		if err != nil {
+			return err
+		}
+		*dst = v
+	case *[]AssetEntry:
+		items, err := decodeAssets(generic)
+		if err != nil {
+			return err
+		}
+		*dst = items
+	case *[]DrawingEntry:
+		items, err := decodeDrawings(generic)
+		if err != nil {
+			return err
+		}
+		*dst = items
+	case *[]SnippetEntry:
+		items, err := decodeSnippets(generic)
+		if err != nil {
+			return err
+		}
+		*dst = items
+	case *[]FileDocumentEntry:
+		items, err := decodeFiles(generic)
+		if err != nil {
+			return err
+		}
+		*dst = items
+	case *[]BoardDocumentEntry:
+		items, err := decodeBoards(generic)
+		if err != nil {
+			return err
+		}
+		*dst = items
+	default:
+		return fmt.Errorf("unsupported decode target %T", out)
+	}
+	return nil
+}
+
+func mapString(m map[string]any, key string) (string, error) {
+	v, ok := m[key]
+	if !ok || v == nil {
+		return "", nil
+	}
+	s, ok := v.(string)
+	if !ok {
+		return "", fmt.Errorf("field %q must be string, got %T", key, v)
+	}
+	return s, nil
+}
+
+func mapStringPtr(m map[string]any, key string) (*string, error) {
+	v, ok := m[key]
+	if !ok || v == nil {
+		return nil, nil
+	}
+	s, ok := v.(string)
+	if !ok {
+		return nil, fmt.Errorf("field %q must be string or null, got %T", key, v)
+	}
+	return &s, nil
+}
+
+func mapInt64(m map[string]any, key string) (int64, error) {
+	v, ok := m[key]
+	if !ok || v == nil {
+		return 0, nil
+	}
+	n, ok := asWholeNumber(v)
+	if !ok {
+		return 0, fmt.Errorf("field %q must be integer, got %T", key, v)
+	}
+	return n, nil
+}
+
+func mapInt(m map[string]any, key string) (int, error) {
+	n, err := mapInt64(m, key)
+	if err != nil {
+		return 0, err
+	}
+	if int64(int(n)) != n {
+		return 0, fmt.Errorf("field %q overflows int: %d", key, n)
+	}
+	return int(n), nil
+}
+
+func mapIntPtr(m map[string]any, key string) (*int, error) {
+	v, ok := m[key]
+	if !ok || v == nil {
+		return nil, nil
+	}
+	n, ok := asWholeNumber(v)
+	if !ok || int64(int(n)) != n {
+		return nil, fmt.Errorf("field %q must be integer or null, got %T", key, v)
+	}
+	iv := int(n)
+	return &iv, nil
+}
+
+func mapInt64Ptr(m map[string]any, key string) (*int64, error) {
+	v, ok := m[key]
+	if !ok || v == nil {
+		return nil, nil
+	}
+	n, ok := asWholeNumber(v)
+	if !ok {
+		return nil, fmt.Errorf("field %q must be integer or null, got %T", key, v)
+	}
+	return &n, nil
+}
+
+func mapStringSlice(m map[string]any, key string) ([]string, error) {
+	v, ok := m[key]
+	if !ok || v == nil {
+		return nil, nil
+	}
+	arr, ok := v.([]any)
+	if !ok {
+		return nil, fmt.Errorf("field %q must be array, got %T", key, v)
+	}
+	out := make([]string, len(arr))
+	for i, elem := range arr {
+		s, ok := elem.(string)
+		if !ok {
+			return nil, fmt.Errorf("field %q[%d] must be string, got %T", key, i, elem)
+		}
+		out[i] = s
+	}
+	return out, nil
+}
+
+func mapStringMap(m map[string]any, key string) (map[string]string, error) {
+	v, ok := m[key]
+	if !ok || v == nil {
+		return nil, nil
+	}
+	obj, ok := v.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("field %q must be object, got %T", key, v)
+	}
+	out := make(map[string]string, len(obj))
+	for k, elem := range obj {
+		s, ok := elem.(string)
+		if !ok {
+			return nil, fmt.Errorf("field %q.%s must be string, got %T", key, k, elem)
+		}
+		out[k] = s
+	}
+	return out, nil
+}
+
+func mapObject(m map[string]any, key string) (map[string]any, error) {
+	v, ok := m[key]
+	if !ok || v == nil {
+		return nil, nil
+	}
+	obj, ok := v.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("field %q must be object, got %T", key, v)
+	}
+	return obj, nil
+}
+
+func decodeManifest(m map[string]any) (Manifest, error) {
+	var out Manifest
+	var err error
+	if out.Format, err = mapString(m, "format"); err != nil {
+		return out, err
+	}
+	if out.FormatVersion, err = mapInt(m, "formatVersion"); err != nil {
+		return out, err
+	}
+	kindStr, err := mapString(m, "kind")
+	if err != nil {
+		return out, err
+	}
+	out.Kind = PackageKind(kindStr)
+	scopeStr, err := mapString(m, "scope")
+	if err != nil {
+		return out, err
+	}
+	out.Scope = PackageScope(scopeStr)
+	if out.KDocSchemaVersion, err = mapInt(m, "kdocSchemaVersion"); err != nil {
+		return out, err
+	}
+	if out.ExportedAt, err = mapString(m, "exportedAt"); err != nil {
+		return out, err
+	}
+	modeStr, err := mapString(m, "contentMode")
+	if err != nil {
+		return out, err
+	}
+	out.ContentMode = ContentMode(modeStr)
+	if out.Locales, err = mapStringSlice(m, "locales"); err != nil {
+		return out, err
+	}
+	if srcMap, err := mapObject(m, "source"); err != nil {
+		return out, err
+	} else if srcMap != nil {
+		if out.Source.OrganizationID, err = mapStringPtr(srcMap, "organizationId"); err != nil {
+			return out, err
+		}
+		if out.Source.ProjectID, err = mapStringPtr(srcMap, "projectId"); err != nil {
+			return out, err
+		}
+		if out.Source.SpaceID, err = mapStringPtr(srcMap, "spaceId"); err != nil {
+			return out, err
+		}
+		if out.Source.RootNodeID, err = mapStringPtr(srcMap, "rootNodeId"); err != nil {
+			return out, err
+		}
+		if out.Source.RootDocumentID, err = mapStringPtr(srcMap, "rootDocumentId"); err != nil {
+			return out, err
+		}
+	}
+	if stMap, err := mapObject(m, "stats"); err != nil {
+		return out, err
+	} else if stMap != nil {
+		if out.Stats.DocumentCount, err = mapInt(stMap, "documentCount"); err != nil {
+			return out, err
+		}
+		if out.Stats.VariantCount, err = mapInt(stMap, "variantCount"); err != nil {
+			return out, err
+		}
+		if out.Stats.FolderCount, err = mapInt(stMap, "folderCount"); err != nil {
+			return out, err
+		}
+		if out.Stats.AssetCount, err = mapInt(stMap, "assetCount"); err != nil {
+			return out, err
+		}
+		if out.Stats.DrawingCount, err = mapInt(stMap, "drawingCount"); err != nil {
+			return out, err
+		}
+		if out.Stats.SnippetCount, err = mapInt(stMap, "snippetCount"); err != nil {
+			return out, err
+		}
+		if out.Stats.BlobCount, err = mapInt(stMap, "blobCount"); err != nil {
+			return out, err
+		}
+		if out.Stats.SkippedUnapprovedCount, err = mapInt(stMap, "skippedUnapprovedCount"); err != nil {
+			return out, err
+		}
+		if out.Stats.FileCount, err = mapInt(stMap, "fileCount"); err != nil {
+			return out, err
+		}
+		if out.Stats.BoardCount, err = mapInt(stMap, "boardCount"); err != nil {
+			return out, err
+		}
+	}
+	if rawFiles, ok := m["files"]; ok && rawFiles != nil {
+		arr, ok := rawFiles.([]any)
+		if !ok {
+			return out, fmt.Errorf("field \"files\" must be array, got %T", rawFiles)
+		}
+		out.Files = make([]FileEntry, len(arr))
+		for i, elem := range arr {
+			fm, ok := elem.(map[string]any)
+			if !ok {
+				return out, fmt.Errorf("files[%d] must be object, got %T", i, elem)
+			}
+			var fe FileEntry
+			if fe.Path, err = mapString(fm, "path"); err != nil {
+				return out, err
+			}
+			if fe.SHA256, err = mapString(fm, "sha256"); err != nil {
+				return out, err
+			}
+			if fe.Bytes, err = mapInt64(fm, "bytes"); err != nil {
+				return out, err
+			}
+			out.Files[i] = fe
+		}
+	}
+	if tmMap, err := mapObject(m, "templateMeta"); err != nil {
+		return out, err
+	} else if tmMap != nil {
+		tm := &TemplateMeta{}
+		if tm.Name, err = mapString(tmMap, "name"); err != nil {
+			return out, err
+		}
+		if tm.Description, err = mapString(tmMap, "description"); err != nil {
+			return out, err
+		}
+		if tm.Category, err = mapString(tmMap, "category"); err != nil {
+			return out, err
+		}
+		if tm.TitlePattern, err = mapString(tmMap, "titlePattern"); err != nil {
+			return out, err
+		}
+		out.TemplateMeta = tm
+	}
+	return out, nil
+}
+
+func decodeSpaceSnapshot(generic any) (SpaceSnapshot, error) {
+	var out SpaceSnapshot
+	m, ok := generic.(map[string]any)
+	if !ok {
+		return out, fmt.Errorf("space snapshot must be object, got %T", generic)
+	}
+	spMap, err := mapObject(m, "space")
+	if err != nil {
+		return out, err
+	}
+	if spMap != nil {
+		if out.Space.OriginalID, err = mapString(spMap, "originalId"); err != nil {
+			return out, err
+		}
+		if out.Space.Name, err = mapString(spMap, "name"); err != nil {
+			return out, err
+		}
+		if out.Space.Slug, err = mapString(spMap, "slug"); err != nil {
+			return out, err
+		}
+		if out.Space.Description, err = mapString(spMap, "description"); err != nil {
+			return out, err
+		}
+		if out.Space.DefaultAudience, err = mapString(spMap, "defaultAudience"); err != nil {
+			return out, err
+		}
+		if out.Space.DefaultLocale, err = mapStringPtr(spMap, "defaultLocale"); err != nil {
+			return out, err
+		}
+		if out.Space.CoverImageAssetID, err = mapStringPtr(spMap, "coverImageAssetId"); err != nil {
+			return out, err
+		}
+		if out.Space.OwnerUserID, err = mapStringPtr(spMap, "ownerUserId"); err != nil {
+			return out, err
+		}
+		if out.Space.OwnerTeamID, err = mapStringPtr(spMap, "ownerTeamId"); err != nil {
+			return out, err
+		}
+	}
+	if rawNodes, ok := m["nodes"]; ok && rawNodes != nil {
+		arr, ok := rawNodes.([]any)
+		if !ok {
+			return out, fmt.Errorf("field \"nodes\" must be array, got %T", rawNodes)
+		}
+		out.Nodes = make([]SpaceNode, len(arr))
+		for i, elem := range arr {
+			nm, ok := elem.(map[string]any)
+			if !ok {
+				return out, fmt.Errorf("nodes[%d] must be object, got %T", i, elem)
+			}
+			var n SpaceNode
+			if n.OriginalID, err = mapString(nm, "originalId"); err != nil {
+				return out, err
+			}
+			kindStr, err := mapString(nm, "kind")
+			if err != nil {
+				return out, err
+			}
+			n.Kind = SpaceNodeKind(kindStr)
+			dkStr, err := mapString(nm, "documentKind")
+			if err != nil {
+				return out, err
+			}
+			n.DocumentKind = DocumentKind(dkStr)
+			if n.ParentOriginalID, err = mapStringPtr(nm, "parentOriginalId"); err != nil {
+				return out, err
+			}
+			if n.Position, err = mapInt(nm, "position"); err != nil {
+				return out, err
+			}
+			if n.Name, err = mapStringPtr(nm, "name"); err != nil {
+				return out, err
+			}
+			if n.Slug, err = mapStringPtr(nm, "slug"); err != nil {
+				return out, err
+			}
+			if n.Labels, err = mapStringMap(nm, "labels"); err != nil {
+				return out, err
+			}
+			if n.DocumentID, err = mapStringPtr(nm, "documentId"); err != nil {
+				return out, err
+			}
+			out.Nodes[i] = n
+		}
+	}
+	return out, nil
+}
+
+func decodeDocumentMetadata(generic any) (DocumentMetadata, error) {
+	var out DocumentMetadata
+	m, ok := generic.(map[string]any)
+	if !ok {
+		return out, fmt.Errorf("document metadata must be object, got %T", generic)
+	}
+	var err error
+	if out.OriginalID, err = mapString(m, "originalId"); err != nil {
+		return out, err
+	}
+	dkStr, err := mapString(m, "documentKind")
+	if err != nil {
+		return out, err
+	}
+	out.DocumentKind = DocumentKind(dkStr)
+	if out.Description, err = mapString(m, "description"); err != nil {
+		return out, err
+	}
+	if out.Slug, err = mapStringPtr(m, "slug"); err != nil {
+		return out, err
+	}
+	if out.ReviewDate, err = mapStringPtr(m, "reviewDate"); err != nil {
+		return out, err
+	}
+	if out.ExpirationDate, err = mapStringPtr(m, "expirationDate"); err != nil {
+		return out, err
+	}
+	if out.OwnerUserID, err = mapStringPtr(m, "ownerUserId"); err != nil {
+		return out, err
+	}
+	if out.CreatedAt, err = mapStringPtr(m, "createdAt"); err != nil {
+		return out, err
+	}
+	if out.UpdatedAt, err = mapStringPtr(m, "updatedAt"); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+func decodeVariant(generic any) (Variant, error) {
+	var out Variant
+	m, ok := generic.(map[string]any)
+	if !ok {
+		return out, fmt.Errorf("variant must be object, got %T", generic)
+	}
+	var err error
+	if out.Locale, err = mapString(m, "locale"); err != nil {
+		return out, err
+	}
+	if out.Title, err = mapString(m, "title"); err != nil {
+		return out, err
+	}
+	if out.Audience, err = mapString(m, "audience"); err != nil {
+		return out, err
+	}
+	ssStr, err := mapString(m, "sourceState")
+	if err != nil {
+		return out, err
+	}
+	out.SourceState = ContentMode(ssStr)
+	if out.SourceRevisionNo, err = mapIntPtr(m, "sourceRevisionNo"); err != nil {
+		return out, err
+	}
+	if out.Body, err = mapObject(m, "body"); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+func decodeAssets(generic any) ([]AssetEntry, error) {
+	if generic == nil {
+		return nil, nil
+	}
+	arr, ok := generic.([]any)
+	if !ok {
+		return nil, fmt.Errorf("assets must be array, got %T", generic)
+	}
+	out := make([]AssetEntry, len(arr))
+	for i, elem := range arr {
+		m, ok := elem.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("assets[%d] must be object, got %T", i, elem)
+		}
+		var a AssetEntry
+		var err error
+		if a.OriginalID, err = mapString(m, "originalId"); err != nil {
+			return nil, err
+		}
+		if a.Name, err = mapString(m, "name"); err != nil {
+			return nil, err
+		}
+		if a.MediaType, err = mapString(m, "mediaType"); err != nil {
+			return nil, err
+		}
+		if a.ByteSize, err = mapInt64(m, "byteSize"); err != nil {
+			return nil, err
+		}
+		if a.SHA256, err = mapString(m, "sha256"); err != nil {
+			return nil, err
+		}
+		if a.DefaultAltText, err = mapStringPtr(m, "defaultAltText"); err != nil {
+			return nil, err
+		}
+		if a.FolderName, err = mapStringPtr(m, "folderName"); err != nil {
+			return nil, err
+		}
+		if a.BlobPath, err = mapString(m, "blobPath"); err != nil {
+			return nil, err
+		}
+		out[i] = a
+	}
+	return out, nil
+}
+
+func decodeDrawings(generic any) ([]DrawingEntry, error) {
+	if generic == nil {
+		return nil, nil
+	}
+	arr, ok := generic.([]any)
+	if !ok {
+		return nil, fmt.Errorf("drawings must be array, got %T", generic)
+	}
+	out := make([]DrawingEntry, len(arr))
+	for i, elem := range arr {
+		m, ok := elem.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("drawings[%d] must be object, got %T", i, elem)
+		}
+		var d DrawingEntry
+		var err error
+		if d.OriginalID, err = mapString(m, "originalId"); err != nil {
+			return nil, err
+		}
+		if d.Version, err = mapInt(m, "version"); err != nil {
+			return nil, err
+		}
+		if d.Title, err = mapString(m, "title"); err != nil {
+			return nil, err
+		}
+		if d.WidthPx, err = mapInt(m, "widthPx"); err != nil {
+			return nil, err
+		}
+		if d.HeightPx, err = mapInt(m, "heightPx"); err != nil {
+			return nil, err
+		}
+		if d.ExtractedText, err = mapStringPtr(m, "extractedText"); err != nil {
+			return nil, err
+		}
+		if d.SchemaSHA256, err = mapString(m, "schemaSha256"); err != nil {
+			return nil, err
+		}
+		if d.SchemaBytes, err = mapInt64(m, "schemaBytes"); err != nil {
+			return nil, err
+		}
+		if d.SchemaBlobPath, err = mapString(m, "schemaBlobPath"); err != nil {
+			return nil, err
+		}
+		if d.SVGSHA256, err = mapString(m, "svgSha256"); err != nil {
+			return nil, err
+		}
+		if d.SVGBytes, err = mapInt64(m, "svgBytes"); err != nil {
+			return nil, err
+		}
+		if d.SVGBlobPath, err = mapString(m, "svgBlobPath"); err != nil {
+			return nil, err
+		}
+		if d.PNGSHA256, err = mapStringPtr(m, "pngSha256"); err != nil {
+			return nil, err
+		}
+		if d.PNGBytes, err = mapInt64Ptr(m, "pngBytes"); err != nil {
+			return nil, err
+		}
+		if d.PNGBlobPath, err = mapStringPtr(m, "pngBlobPath"); err != nil {
+			return nil, err
+		}
+		out[i] = d
+	}
+	return out, nil
+}
+
+func decodeSnippets(generic any) ([]SnippetEntry, error) {
+	if generic == nil {
+		return nil, nil
+	}
+	arr, ok := generic.([]any)
+	if !ok {
+		return nil, fmt.Errorf("snippets must be array, got %T", generic)
+	}
+	out := make([]SnippetEntry, len(arr))
+	for i, elem := range arr {
+		m, ok := elem.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("snippets[%d] must be object, got %T", i, elem)
+		}
+		var s SnippetEntry
+		var err error
+		if s.OriginalID, err = mapString(m, "originalId"); err != nil {
+			return nil, err
+		}
+		if s.Name, err = mapString(m, "name"); err != nil {
+			return nil, err
+		}
+		if s.Revision, err = mapInt(m, "revision"); err != nil {
+			return nil, err
+		}
+		if rawVars, ok := m["variants"]; ok && rawVars != nil {
+			vArr, ok := rawVars.([]any)
+			if !ok {
+				return nil, fmt.Errorf("snippets[%d].variants must be array, got %T", i, rawVars)
+			}
+			s.Variants = make([]SnippetVariant, len(vArr))
+			for j, vElem := range vArr {
+				vm, ok := vElem.(map[string]any)
+				if !ok {
+					return nil, fmt.Errorf("snippets[%d].variants[%d] must be object, got %T", i, j, vElem)
+				}
+				var sv SnippetVariant
+				if sv.Locale, err = mapString(vm, "locale"); err != nil {
+					return nil, err
+				}
+				if sv.BodySHA256, err = mapString(vm, "bodySha256"); err != nil {
+					return nil, err
+				}
+				if sv.Body, err = mapObject(vm, "body"); err != nil {
+					return nil, err
+				}
+				s.Variants[j] = sv
+			}
+		}
+		out[i] = s
+	}
+	return out, nil
+}
+
+func decodeFiles(generic any) ([]FileDocumentEntry, error) {
+	if generic == nil {
+		return nil, nil
+	}
+	arr, ok := generic.([]any)
+	if !ok {
+		return nil, fmt.Errorf("files must be array, got %T", generic)
+	}
+	out := make([]FileDocumentEntry, len(arr))
+	for i, elem := range arr {
+		m, ok := elem.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("files[%d] must be object, got %T", i, elem)
+		}
+		var f FileDocumentEntry
+		var err error
+		if f.DocumentID, err = mapString(m, "documentId"); err != nil {
+			return nil, err
+		}
+		if f.Title, err = mapString(m, "title"); err != nil {
+			return nil, err
+		}
+		if f.OriginalFilename, err = mapString(m, "originalFilename"); err != nil {
+			return nil, err
+		}
+		if f.Extension, err = mapString(m, "extension"); err != nil {
+			return nil, err
+		}
+		if f.DeclaredMediaType, err = mapString(m, "declaredMediaType"); err != nil {
+			return nil, err
+		}
+		if f.MediaType, err = mapString(m, "mediaType"); err != nil {
+			return nil, err
+		}
+		if f.ByteSize, err = mapInt64(m, "byteSize"); err != nil {
+			return nil, err
+		}
+		if f.SHA256, err = mapString(m, "sha256"); err != nil {
+			return nil, err
+		}
+		if f.Note, err = mapStringPtr(m, "note"); err != nil {
+			return nil, err
+		}
+		if f.BlobPath, err = mapString(m, "blobPath"); err != nil {
+			return nil, err
+		}
+		ssStr, err := mapString(m, "sourceState")
+		if err != nil {
+			return nil, err
+		}
+		f.SourceState = ContentMode(ssStr)
+		if f.SourceVersion, err = mapInt(m, "sourceVersion"); err != nil {
+			return nil, err
+		}
+		out[i] = f
+	}
+	return out, nil
+}
+
+func decodeBoards(generic any) ([]BoardDocumentEntry, error) {
+	if generic == nil {
+		return nil, nil
+	}
+	arr, ok := generic.([]any)
+	if !ok {
+		return nil, fmt.Errorf("boards must be array, got %T", generic)
+	}
+	out := make([]BoardDocumentEntry, len(arr))
+	for i, elem := range arr {
+		m, ok := elem.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("boards[%d] must be object, got %T", i, elem)
+		}
+		var b BoardDocumentEntry
+		var err error
+		if b.DocumentID, err = mapString(m, "documentId"); err != nil {
+			return nil, err
+		}
+		if b.Title, err = mapString(m, "title"); err != nil {
+			return nil, err
+		}
+		ssStr, err := mapString(m, "sourceState")
+		if err != nil {
+			return nil, err
+		}
+		b.SourceState = ContentMode(ssStr)
+		if b.SourceVersion, err = mapIntPtr(m, "sourceVersion"); err != nil {
+			return nil, err
+		}
+		if b.Note, err = mapStringPtr(m, "note"); err != nil {
+			return nil, err
+		}
+		if b.WidthPx, err = mapInt(m, "widthPx"); err != nil {
+			return nil, err
+		}
+		if b.HeightPx, err = mapInt(m, "heightPx"); err != nil {
+			return nil, err
+		}
+		if b.ExtractedText, err = mapStringPtr(m, "extractedText"); err != nil {
+			return nil, err
+		}
+		if b.SchemaSHA256, err = mapString(m, "schemaSha256"); err != nil {
+			return nil, err
+		}
+		if b.SchemaBytes, err = mapInt64(m, "schemaBytes"); err != nil {
+			return nil, err
+		}
+		if b.SchemaBlobPath, err = mapString(m, "schemaBlobPath"); err != nil {
+			return nil, err
+		}
+		if b.SVGSHA256, err = mapString(m, "svgSha256"); err != nil {
+			return nil, err
+		}
+		if b.SVGBytes, err = mapInt64(m, "svgBytes"); err != nil {
+			return nil, err
+		}
+		if b.SVGBlobPath, err = mapString(m, "svgBlobPath"); err != nil {
+			return nil, err
+		}
+		if b.PNGSHA256, err = mapStringPtr(m, "pngSha256"); err != nil {
+			return nil, err
+		}
+		if b.PNGBytes, err = mapInt64Ptr(m, "pngBytes"); err != nil {
+			return nil, err
+		}
+		if b.PNGBlobPath, err = mapStringPtr(m, "pngBlobPath"); err != nil {
+			return nil, err
+		}
+		out[i] = b
+	}
+	return out, nil
 }
 
 func verifyBlobEntryMatch(blobs map[string]FileEntry, blobPath, expectedSHA string, expectedBytes int64) error {
