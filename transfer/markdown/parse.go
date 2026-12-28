@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 
@@ -130,7 +131,7 @@ func Parse(raw []byte, opts ParseOptions) (*ParsedDocument, error) {
 	}
 
 	source := []byte(bodySrc)
-	mdParser := newMarkdownParser()
+	mdParser := getMarkdownParser()
 	docNode := mdParser.Parse(text.NewReader(source))
 
 	builder := &kdocBuilder{
@@ -252,6 +253,18 @@ func extractYAMLFrontmatter(src string) (title string, body string, found bool) 
 	rest := strings.Join(lines[endIdx+1:], "\n")
 	rest = strings.TrimLeft(rest, "\n")
 	return title, rest, true
+}
+
+var (
+	defaultMarkdownParserOnce sync.Once
+	defaultMarkdownParser     parser.Parser
+)
+
+func getMarkdownParser() parser.Parser {
+	defaultMarkdownParserOnce.Do(func() {
+		defaultMarkdownParser = newMarkdownParser()
+	})
+	return defaultMarkdownParser
 }
 
 func newMarkdownParser() parser.Parser {
