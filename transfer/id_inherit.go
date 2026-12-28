@@ -1,10 +1,17 @@
 package transfer
 
 import (
+	"bytes"
 	"encoding/json"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/jacktea/kdoc/transfer/internal/kdocclone"
 )
 
 const (
@@ -107,8 +114,8 @@ func BlockReadableText(node map[string]any) string {
 
 // BigramDiceSimilarity computes whitespace-normalized Unicode bigram Dice similarity in [0, 1].
 func BigramDiceSimilarity(a, b string) float64 {
-	na := strings.Join(strings.Fields(a), " ")
-	nb := strings.Join(strings.Fields(b), " ")
+	na := collapseInheritWhitespace(a)
+	nb := collapseInheritWhitespace(b)
 	if na == "" && nb == "" {
 		return 1.0
 	}
@@ -117,11 +124,6 @@ func BigramDiceSimilarity(a, b string) float64 {
 	}
 	if na == nb {
 		return 1.0
-	}
-	ra := []rune(na)
-	rb := []rune(nb)
-	if len(ra) < 2 || len(rb) < 2 {
-		return 0.0
 	}
 	pa, lenA := inheritBigramProfile(na)
 	pb, lenB := inheritBigramProfile(nb)
@@ -193,15 +195,7 @@ func InheritBlockIDsWithOptions(existingBody, importedBody map[string]any, opts 
 }
 
 func cloneGenericMap(src map[string]any) map[string]any {
-	raw, err := json.Marshal(src)
-	if err != nil {
-		return src
-	}
-	var out map[string]any
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return src
-	}
-	return out
+	return kdocclone.CloneMap(src)
 }
 
 func inheritAlignList(existing, imported []any, parentPath string, claimed map[string]bool, inherited map[string]string) {
@@ -227,10 +221,13 @@ func inheritAlignListWithOpts(
 	leftSig := make([]string, nL)
 	rightSig := make([]string, nR)
 	leftIdxByID := make(map[string]int, nL)
+	enc := acquireCanonicalEncoder()
+	defer releaseCanonicalEncoder(enc)
+
 	for i := 0; i < nL; i++ {
 		if m, ok := existing[i].(map[string]any); ok {
 			leftNodes[i] = m
-			leftSig[i] = canonicalInheritSignature(m)
+			leftSig[i] = enc.signature(m)
 			if eID, ok := m["id"].(string); ok && eID != "" {
 				if _, exists := leftIdxByID[eID]; !exists {
 					leftIdxByID[eID] = i
@@ -241,7 +238,7 @@ func inheritAlignListWithOpts(
 	for j := 0; j < nR; j++ {
 		if m, ok := imported[j].(map[string]any); ok {
 			rightNodes[j] = m
-			rightSig[j] = canonicalInheritSignature(m)
+			rightSig[j] = enc.signature(m)
 		}
 	}
 
@@ -405,9 +402,9 @@ func inheritAlignListWithOpts(
 		return float64(prevR) + float64(lIdx-prevL)/float64(spanL)*float64(nextR-prevR)
 	}
 
-	leftText := make([]map[string]int, nL)
+	leftText := make([]map[uint64]int, nL)
 	leftLen := make([]int, nL)
-	rightText := make([]map[string]int, nR)
+	rightText := make([]map[uint64]int, nR)
 	rightLen := make([]int, nR)
 	for i := 0; i < nL; i++ {
 		if !usedL[i] && leftNodes[i] != nil {
@@ -671,19 +668,800 @@ func inheritImageAssetID(node map[string]any) string {
 	return id
 }
 
+var canonicalEncoderPool = sync.Pool{
+	New: func() any {
+		return &canonicalEncoder{}
+	},
+}
+
+type canonicalEncoder struct {
+	buf     bytes.Buffer
+	markBuf bytes.Buffer
+	candBuf bytes.Buffer
+}
+
+func acquireCanonicalEncoder() *canonicalEncoder {
+	enc := canonicalEncoderPool.Get().(*canonicalEncoder)
+	enc.buf.Reset()
+	enc.markBuf.Reset()
+	enc.candBuf.Reset()
+	return enc
+}
+
+func releaseCanonicalEncoder(enc *canonicalEncoder) {
+	// Drop oversized buffers to avoid retaining unbounded memory in the pool.
+	if enc.buf.Cap() > 1<<20 || enc.markBuf.Cap() > 256<<10 || enc.candBuf.Cap() > 256<<10 {
+		return
+	}
+	canonicalEncoderPool.Put(enc)
+}
+
 func canonicalInheritSignature(node map[string]any) string {
-	raw, err := json.Marshal(canonicalizeInheritNode(node))
-	if err != nil {
+	enc := acquireCanonicalEncoder()
+	sig := enc.signature(node)
+	releaseCanonicalEncoder(enc)
+	return sig
+}
+
+func (e *canonicalEncoder) signature(node map[string]any) string {
+	e.buf.Reset()
+	e.markBuf.Reset()
+	e.candBuf.Reset()
+	if err := e.writeCanonicalNodeMap(node); err != nil {
 		return ""
 	}
-	return string(raw)
+	return e.buf.String()
+}
+
+func sortSmallStrings(keys []string) {
+	if len(keys) <= 24 {
+		for i := 1; i < len(keys); i++ {
+			k := keys[i]
+			j := i - 1
+			for j >= 0 && keys[j] > k {
+				keys[j+1] = keys[j]
+				j--
+			}
+			keys[j+1] = k
+		}
+		return
+	}
+	sort.Strings(keys)
+}
+
+const canonicalHexDigits = "0123456789abcdef"
+
+func writeJSONStringTo(dst *bytes.Buffer, s string) {
+	// Fast path: check if s requires no escaping and is valid UTF-8.
+	needsEscape := false
+	for i := 0; i < len(s); {
+		b := s[i]
+		if b < utf8.RuneSelf {
+			if b < 0x20 || b == '"' || b == '\\' || b == '<' || b == '>' || b == '&' {
+				needsEscape = true
+				break
+			}
+			i++
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if (r == utf8.RuneError && size == 1) || r == '\u2028' || r == '\u2029' {
+			needsEscape = true
+			break
+		}
+		i += size
+	}
+	if !needsEscape {
+		dst.WriteByte('"')
+		dst.WriteString(s)
+		dst.WriteByte('"')
+		return
+	}
+
+	dst.WriteByte('"')
+	start := 0
+	for i := 0; i < len(s); {
+		b := s[i]
+		if b < utf8.RuneSelf {
+			if b >= 0x20 && b != '"' && b != '\\' && b != '<' && b != '>' && b != '&' {
+				i++
+				continue
+			}
+			if start < i {
+				dst.WriteString(s[start:i])
+			}
+			switch b {
+			case '\\', '"':
+				dst.WriteByte('\\')
+				dst.WriteByte(b)
+			case '\b':
+				dst.WriteString(`\b`)
+			case '\f':
+				dst.WriteString(`\f`)
+			case '\n':
+				dst.WriteString(`\n`)
+			case '\r':
+				dst.WriteString(`\r`)
+			case '\t':
+				dst.WriteString(`\t`)
+			default:
+				dst.WriteString(`\u00`)
+				dst.WriteByte(canonicalHexDigits[b>>4])
+				dst.WriteByte(canonicalHexDigits[b&0x0f])
+			}
+			i++
+			start = i
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError && size == 1 {
+			if start < i {
+				dst.WriteString(s[start:i])
+			}
+			dst.WriteString("\xef\xbf\xbd")
+			i++
+			start = i
+			continue
+		}
+		if r == '\u2028' || r == '\u2029' {
+			if start < i {
+				dst.WriteString(s[start:i])
+			}
+			if r == '\u2028' {
+				dst.WriteString(`\u2028`)
+			} else {
+				dst.WriteString(`\u2029`)
+			}
+			i += size
+			start = i
+			continue
+		}
+		i += size
+	}
+	if start < len(s) {
+		dst.WriteString(s[start:])
+	}
+	dst.WriteByte('"')
+}
+
+func writeJSONFloatTo(dst *bytes.Buffer, f float64, bits int) error {
+	if math.IsInf(f, 0) || math.IsNaN(f) {
+		return &json.UnsupportedValueError{Str: strconv.FormatFloat(f, 'g', -1, bits)}
+	}
+	abs := math.Abs(f)
+	fmtByte := byte('f')
+	if abs != 0 {
+		if bits == 64 && (abs < 1e-6 || abs >= 1e21) || bits == 32 && (float32(abs) < 1e-6 || float32(abs) >= 1e21) {
+			fmtByte = 'e'
+		}
+	}
+	var scratch [32]byte
+	b := strconv.AppendFloat(scratch[:0], f, fmtByte, -1, bits)
+	if fmtByte == 'e' {
+		// Match encoding/json: strip leading zero in negative two-digit exponents (e-07 -> e-7).
+		n := len(b)
+		if n >= 4 && b[n-4] == 'e' && b[n-3] == '-' && b[n-2] == '0' {
+			b[n-2] = b[n-1]
+			b = b[:n-1]
+		}
+	}
+	dst.Write(b)
+	return nil
+}
+
+func writeJSONRawFallback(dst *bytes.Buffer, val any) error {
+	raw, err := json.Marshal(val)
+	if err != nil {
+		return err
+	}
+	dst.Write(raw)
+	return nil
+}
+
+func (e *canonicalEncoder) writeCanonicalNode(value any) error {
+	switch v := value.(type) {
+	case nil:
+		e.buf.WriteString("null")
+		return nil
+	case string:
+		writeJSONStringTo(&e.buf, v)
+		return nil
+	case bool:
+		if v {
+			e.buf.WriteString("true")
+		} else {
+			e.buf.WriteString("false")
+		}
+		return nil
+	case float64:
+		return writeJSONFloatTo(&e.buf, v, 64)
+	case float32:
+		return writeJSONFloatTo(&e.buf, float64(v), 32)
+	case int:
+		var scratch [24]byte
+		e.buf.Write(strconv.AppendInt(scratch[:0], int64(v), 10))
+		return nil
+	case int64:
+		var scratch [24]byte
+		e.buf.Write(strconv.AppendInt(scratch[:0], v, 10))
+		return nil
+	case int32:
+		var scratch [16]byte
+		e.buf.Write(strconv.AppendInt(scratch[:0], int64(v), 10))
+		return nil
+	case []any:
+		return e.writeCanonicalNodeSlice(v)
+	case map[string]any:
+		return e.writeCanonicalNodeMap(v)
+	default:
+		return writeJSONRawFallback(&e.buf, v)
+	}
+}
+
+func (e *canonicalEncoder) writeCanonicalNodeSlice(items []any) error {
+	e.buf.WriteByte('[')
+	markBase := e.markBuf.Len()
+	wroteAny := false
+
+	hasPending := false
+	var pendingNode map[string]any
+	var pendingText string
+	var pendingMerged strings.Builder
+	pendingMarkStart := markBase
+	pendingMarkEnd := markBase
+
+	flushPending := func() error {
+		if !hasPending {
+			return nil
+		}
+		if wroteAny {
+			e.buf.WriteByte(',')
+		}
+		textVal := pendingText
+		if pendingMerged.Len() > 0 {
+			textVal = pendingMerged.String()
+		}
+		marksBytes := e.markBuf.Bytes()[pendingMarkStart:pendingMarkEnd]
+		if err := e.writeCanonicalTextNode(pendingNode, textVal, marksBytes); err != nil {
+			return err
+		}
+		wroteAny = true
+		hasPending = false
+		pendingNode = nil
+		pendingText = ""
+		pendingMerged.Reset()
+		e.markBuf.Truncate(markBase)
+		pendingMarkStart = markBase
+		pendingMarkEnd = markBase
+		return nil
+	}
+
+	for _, item := range items {
+		if m, ok := item.(map[string]any); ok && canonicalBlockType(m) == "text" {
+			txt, _ := m["text"].(string)
+			if txt == "" {
+				continue
+			}
+			curStart := e.markBuf.Len()
+			if rawMarks, ok := m["marks"].([]any); ok {
+				if err := e.writeCanonicalMarksTo(&e.markBuf, rawMarks); err != nil {
+					e.markBuf.Truncate(markBase)
+					return err
+				}
+			}
+			curEnd := e.markBuf.Len()
+			if hasPending && bytes.Equal(e.markBuf.Bytes()[pendingMarkStart:pendingMarkEnd], e.markBuf.Bytes()[curStart:curEnd]) {
+				if pendingMerged.Len() == 0 {
+					pendingMerged.WriteString(pendingText)
+				}
+				pendingMerged.WriteString(txt)
+				e.markBuf.Truncate(curStart)
+				continue
+			}
+			if hasPending {
+				// Copy current marks before flushPending truncates markBuf back to markBase.
+				curLen := curEnd - curStart
+				var curCopyBuf [128]byte
+				var curCopy []byte
+				if curLen <= len(curCopyBuf) {
+					curCopy = curCopyBuf[:curLen]
+				} else {
+					curCopy = make([]byte, curLen)
+				}
+				copy(curCopy, e.markBuf.Bytes()[curStart:curEnd])
+				if err := flushPending(); err != nil {
+					e.markBuf.Truncate(markBase)
+					return err
+				}
+				e.markBuf.Write(curCopy)
+				pendingMarkStart = markBase
+				pendingMarkEnd = markBase + curLen
+			} else {
+				pendingMarkStart = curStart
+				pendingMarkEnd = curEnd
+			}
+			pendingNode = m
+			pendingText = txt
+			hasPending = true
+			continue
+		}
+
+		if err := flushPending(); err != nil {
+			e.markBuf.Truncate(markBase)
+			return err
+		}
+		if wroteAny {
+			e.buf.WriteByte(',')
+		}
+		if err := e.writeCanonicalNode(item); err != nil {
+			e.markBuf.Truncate(markBase)
+			return err
+		}
+		wroteAny = true
+	}
+
+	if err := flushPending(); err != nil {
+		e.markBuf.Truncate(markBase)
+		return err
+	}
+	e.markBuf.Truncate(markBase)
+	e.buf.WriteByte(']')
+	return nil
+}
+
+func (e *canonicalEncoder) writeCanonicalTextNode(node map[string]any, text string, marksBytes []byte) error {
+	// Fast path for standard text nodes containing only type/text/marks/id/nil entries.
+	hasExtra := false
+	for k, v := range node {
+		if k == "id" || v == nil || k == "type" || k == "text" || k == "marks" {
+			continue
+		}
+		hasExtra = true
+		break
+	}
+	if !hasExtra {
+		e.buf.WriteByte('{')
+		if len(marksBytes) > 0 {
+			e.buf.WriteString(`"marks":`)
+			e.buf.Write(marksBytes)
+			e.buf.WriteByte(',')
+		}
+		e.buf.WriteString(`"text":`)
+		writeJSONStringTo(&e.buf, text)
+		e.buf.WriteString(`,"type":"text"}`)
+		return nil
+	}
+
+	var keyBuf [12]string
+	keys := keyBuf[:0]
+	for k, v := range node {
+		if k == "id" || v == nil {
+			continue
+		}
+		if k == "marks" {
+			if len(marksBytes) == 0 {
+				continue
+			}
+		}
+		keys = append(keys, k)
+	}
+	sortSmallStrings(keys)
+
+	e.buf.WriteByte('{')
+	wroteAny := false
+	for _, k := range keys {
+		val := node[k]
+		savedLen := e.buf.Len()
+		if wroteAny {
+			e.buf.WriteByte(',')
+		}
+		switch k {
+		case "type":
+			writeJSONStringTo(&e.buf, "type")
+			e.buf.WriteString(`:"text"`)
+		case "text":
+			writeJSONStringTo(&e.buf, "text")
+			e.buf.WriteByte(':')
+			writeJSONStringTo(&e.buf, text)
+		case "marks":
+			writeJSONStringTo(&e.buf, "marks")
+			e.buf.WriteByte(':')
+			e.buf.Write(marksBytes)
+		case "attrs":
+			am, ok := val.(map[string]any)
+			if !ok {
+				e.buf.Truncate(savedLen)
+				continue
+			}
+			writeJSONStringTo(&e.buf, "attrs")
+			e.buf.WriteByte(':')
+			wroteAttrs, err := e.writeCanonicalAttrsTo(&e.buf, "text", am)
+			if err != nil {
+				return err
+			}
+			if !wroteAttrs {
+				e.buf.Truncate(savedLen)
+				continue
+			}
+		default:
+			writeJSONStringTo(&e.buf, k)
+			e.buf.WriteByte(':')
+			if err := e.writeCanonicalNode(val); err != nil {
+				return err
+			}
+		}
+		wroteAny = true
+	}
+	e.buf.WriteByte('}')
+	return nil
+}
+
+func (e *canonicalEncoder) writeCanonicalNodeMap(v map[string]any) error {
+	typ := canonicalBlockType(v)
+	needEmptyContent := inheritInlineHostTypes[typ]
+	hasValidContent := false
+	var keyBuf [12]string
+	keys := keyBuf[:0]
+	for k, val := range v {
+		if k == "id" || val == nil {
+			continue
+		}
+		if k == "content" {
+			if _, ok := val.([]any); ok {
+				hasValidContent = true
+			} else if needEmptyContent {
+				continue
+			}
+		}
+		keys = append(keys, k)
+	}
+	if needEmptyContent && !hasValidContent {
+		keys = append(keys, "content")
+	}
+	sortSmallStrings(keys)
+
+	e.buf.WriteByte('{')
+	wroteAny := false
+	for _, k := range keys {
+		if k == "content" && needEmptyContent && !hasValidContent {
+			if wroteAny {
+				e.buf.WriteByte(',')
+			}
+			e.buf.WriteString(`"content":[]`)
+			wroteAny = true
+			continue
+		}
+		val := v[k]
+		savedLen := e.buf.Len()
+		if wroteAny {
+			e.buf.WriteByte(',')
+		}
+		switch k {
+		case "type":
+			writeJSONStringTo(&e.buf, "type")
+			e.buf.WriteByte(':')
+			writeJSONStringTo(&e.buf, typ)
+		case "attrs":
+			am, ok := val.(map[string]any)
+			if !ok {
+				e.buf.Truncate(savedLen)
+				continue
+			}
+			writeJSONStringTo(&e.buf, "attrs")
+			e.buf.WriteByte(':')
+			wroteAttrs, err := e.writeCanonicalAttrsTo(&e.buf, typ, am)
+			if err != nil {
+				return err
+			}
+			if !wroteAttrs {
+				e.buf.Truncate(savedLen)
+				continue
+			}
+		case "marks":
+			if typ == "text" {
+				rawMarks, ok := val.([]any)
+				if !ok {
+					e.buf.Truncate(savedLen)
+					continue
+				}
+				writeJSONStringTo(&e.buf, "marks")
+				e.buf.WriteByte(':')
+				marksStart := e.buf.Len()
+				if err := e.writeCanonicalMarksTo(&e.buf, rawMarks); err != nil {
+					return err
+				}
+				if e.buf.Len() == marksStart {
+					e.buf.Truncate(savedLen)
+					continue
+				}
+			} else {
+				writeJSONStringTo(&e.buf, "marks")
+				e.buf.WriteByte(':')
+				if err := e.writeCanonicalNode(val); err != nil {
+					return err
+				}
+			}
+		default:
+			writeJSONStringTo(&e.buf, k)
+			e.buf.WriteByte(':')
+			if err := e.writeCanonicalNode(val); err != nil {
+				return err
+			}
+		}
+		wroteAny = true
+	}
+	e.buf.WriteByte('}')
+	return nil
+}
+
+func isDefaultInheritAttr(typ, k string, v any, numberingEnabled bool) bool {
+	if inheritOpacityAttrs[k] && isJSONNumEqual(v, 100) {
+		return true
+	}
+	switch typ {
+	case "paragraph":
+		if k == "align" && v == "left" {
+			return true
+		}
+		if k == "indent" && isJSONNumEqual(v, 0) {
+			return true
+		}
+	case "heading":
+		if k == "align" && v == "left" {
+			return true
+		}
+		if k == "indent" && isJSONNumEqual(v, 0) {
+			return true
+		}
+		if k == "numbering" && v == false {
+			return true
+		}
+		if k == "numberingStart" && !numberingEnabled {
+			return true
+		}
+	case "orderedList":
+		if k == "start" && isJSONNumEqual(v, 1) {
+			return true
+		}
+	case "codeBlock":
+		if (k == "wrap" && v == false) ||
+			(k == "collapsed" && v == false) ||
+			(k == "title" && v == "") ||
+			(k == "language" && v == "") {
+			return true
+		}
+	case "documentInclude":
+		if k == "headingOffset" && isJSONNumEqual(v, 0) {
+			return true
+		}
+	case "tableCell", "tableHeader":
+		if (k == "colspan" || k == "rowspan") && isJSONNumEqual(v, 1) {
+			return true
+		}
+	case "image":
+		if k == "align" && v == "left" {
+			return true
+		}
+	case "mathBlock", "mermaidBlock", "drawingBlock":
+		if k == "align" && v == "center" {
+			return true
+		}
+	}
+	return false
+}
+
+func (e *canonicalEncoder) writeCanonicalAttrsTo(dst *bytes.Buffer, typ string, attrs map[string]any) (bool, error) {
+	numberingEnabled, _ := attrs["numbering"].(bool)
+	var keyBuf [12]string
+	keys := keyBuf[:0]
+	for k, v := range attrs {
+		if k == "id" || v == nil {
+			continue
+		}
+		if isDefaultInheritAttr(typ, k, v, numberingEnabled) {
+			continue
+		}
+		keys = append(keys, k)
+	}
+	if len(keys) == 0 {
+		return false, nil
+	}
+	sortSmallStrings(keys)
+
+	dst.WriteByte('{')
+	for i, k := range keys {
+		if i > 0 {
+			dst.WriteByte(',')
+		}
+		writeJSONStringTo(dst, k)
+		dst.WriteByte(':')
+		if err := writeNormalizedJSONValueTo(dst, attrs[k], k); err != nil {
+			return false, err
+		}
+	}
+	dst.WriteByte('}')
+	return true, nil
+}
+
+func writeNormalizedJSONValueTo(dst *bytes.Buffer, value any, key string) error {
+	if value == nil {
+		dst.WriteString("null")
+		return nil
+	}
+	switch v := value.(type) {
+	case string:
+		if key != "" && inheritHexColorAttrs[key] && IsValidKDocHex6(v) {
+			writeJSONStringTo(dst, strings.ToUpper(v))
+			return nil
+		}
+		writeJSONStringTo(dst, v)
+		return nil
+	case bool:
+		if v {
+			dst.WriteString("true")
+		} else {
+			dst.WriteString("false")
+		}
+		return nil
+	case float64:
+		return writeJSONFloatTo(dst, v, 64)
+	case float32:
+		return writeJSONFloatTo(dst, float64(v), 32)
+	case int:
+		var scratch [24]byte
+		dst.Write(strconv.AppendInt(scratch[:0], int64(v), 10))
+		return nil
+	case int64:
+		var scratch [24]byte
+		dst.Write(strconv.AppendInt(scratch[:0], v, 10))
+		return nil
+	case int32:
+		var scratch [16]byte
+		dst.Write(strconv.AppendInt(scratch[:0], int64(v), 10))
+		return nil
+	case []any:
+		dst.WriteByte('[')
+		for i, item := range v {
+			if i > 0 {
+				dst.WriteByte(',')
+			}
+			if err := writeNormalizedJSONValueTo(dst, item, ""); err != nil {
+				return err
+			}
+		}
+		dst.WriteByte(']')
+		return nil
+	case map[string]any:
+		var keyBuf [12]string
+		keys := keyBuf[:0]
+		for k, item := range v {
+			if item == nil {
+				continue
+			}
+			keys = append(keys, k)
+		}
+		sortSmallStrings(keys)
+		dst.WriteByte('{')
+		for i, k := range keys {
+			if i > 0 {
+				dst.WriteByte(',')
+			}
+			writeJSONStringTo(dst, k)
+			dst.WriteByte(':')
+			if err := writeNormalizedJSONValueTo(dst, v[k], k); err != nil {
+				return err
+			}
+		}
+		dst.WriteByte('}')
+		return nil
+	default:
+		return writeJSONRawFallback(dst, v)
+	}
+}
+
+func (e *canonicalEncoder) writeCanonicalMarksTo(dst *bytes.Buffer, marks []any) error {
+	if len(marks) == 0 {
+		return nil
+	}
+	type markSpan struct {
+		start int
+		end   int
+	}
+	candBase := e.candBuf.Len()
+	defer e.candBuf.Truncate(candBase)
+
+	var spanBuf [8]markSpan
+	spans := spanBuf[:0]
+	for _, raw := range marks {
+		m, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		typ, _ := m["type"].(string)
+		if typ == "" {
+			continue
+		}
+		if typ == "strong" {
+			typ = "bold"
+		} else if typ == "em" {
+			typ = "italic"
+		}
+
+		start := e.candBuf.Len()
+		e.candBuf.WriteByte('{')
+		wroteAttrs := false
+		if am, ok := m["attrs"].(map[string]any); ok {
+			e.candBuf.WriteString(`"attrs":`)
+			var err error
+			wroteAttrs, err = e.writeCanonicalAttrsTo(&e.candBuf, typ, am)
+			if err != nil {
+				return err
+			}
+			if wroteAttrs {
+				e.candBuf.WriteByte(',')
+			} else {
+				e.candBuf.Truncate(start + 1)
+			}
+		}
+		if typ == "textStyle" && !wroteAttrs {
+			e.candBuf.Truncate(start)
+			continue
+		}
+		e.candBuf.WriteString(`"type":`)
+		writeJSONStringTo(&e.candBuf, typ)
+		e.candBuf.WriteByte('}')
+		end := e.candBuf.Len()
+
+		allBytes := e.candBuf.Bytes()
+		cand := allBytes[start:end]
+		dup := false
+		for _, prev := range spans {
+			if bytes.Equal(allBytes[prev.start:prev.end], cand) {
+				dup = true
+				break
+			}
+		}
+		if dup {
+			e.candBuf.Truncate(start)
+			continue
+		}
+		spans = append(spans, markSpan{start: start, end: end})
+	}
+	if len(spans) == 0 {
+		return nil
+	}
+
+	allBytes := e.candBuf.Bytes()
+	if len(spans) > 1 {
+		for i := 1; i < len(spans); i++ {
+			cur := spans[i]
+			curBytes := allBytes[cur.start:cur.end]
+			j := i - 1
+			for j >= 0 && bytes.Compare(allBytes[spans[j].start:spans[j].end], curBytes) > 0 {
+				spans[j+1] = spans[j]
+				j--
+			}
+			spans[j+1] = cur
+		}
+	}
+
+	dst.WriteByte('[')
+	for i, sp := range spans {
+		if i > 0 {
+			dst.WriteByte(',')
+		}
+		dst.Write(allBytes[sp.start:sp.end])
+	}
+	dst.WriteByte(']')
+	return nil
 }
 
 func canonicalizeInheritNode(value any) any {
 	switch v := value.(type) {
 	case []any:
 		out := make([]any, 0, len(v))
-		prevMarkKey := ""
+		var enc canonicalEncoder
+		var prevMarks []byte
 		prevIsText := false
 		for _, item := range v {
 			c := canonicalizeInheritNode(item)
@@ -693,24 +1471,24 @@ func canonicalizeInheritNode(value any) any {
 				if txt == "" {
 					continue
 				}
-				markKey := ""
+				enc.markBuf.Reset()
 				if marks, ok := m["marks"].([]any); ok {
-					rawMarks, _ := json.Marshal(marks)
-					markKey = string(rawMarks)
+					_ = enc.writeCanonicalMarksTo(&enc.markBuf, marks)
 				}
-				if prevIsText && markKey == prevMarkKey {
+				curMarks := enc.markBuf.Bytes()
+				if prevIsText && bytes.Equal(curMarks, prevMarks) {
 					prev := out[len(out)-1].(map[string]any)
 					prevTxt, _ := prev["text"].(string)
 					prev["text"] = prevTxt + txt
 					continue
 				}
 				out = append(out, m)
-				prevMarkKey = markKey
+				prevMarks = append(prevMarks[:0], curMarks...)
 				prevIsText = true
 				continue
 			}
 			prevIsText = false
-			prevMarkKey = ""
+			prevMarks = prevMarks[:0]
 			out = append(out, c)
 		}
 		return out
@@ -799,57 +1577,8 @@ func canonicalizeInheritAttrs(typ string, attrs map[string]any) map[string]any {
 		if k == "id" || v == nil {
 			continue
 		}
-		if inheritOpacityAttrs[k] && isJSONNumEqual(v, 100) {
+		if isDefaultInheritAttr(typ, k, v, numberingEnabled) {
 			continue
-		}
-		switch typ {
-		case "paragraph":
-			if k == "align" && v == "left" {
-				continue
-			}
-			if k == "indent" && isJSONNumEqual(v, 0) {
-				continue
-			}
-		case "heading":
-			if k == "align" && v == "left" {
-				continue
-			}
-			if k == "indent" && isJSONNumEqual(v, 0) {
-				continue
-			}
-			if k == "numbering" && v == false {
-				continue
-			}
-			if k == "numberingStart" && !numberingEnabled {
-				continue
-			}
-		case "orderedList":
-			if k == "start" && isJSONNumEqual(v, 1) {
-				continue
-			}
-		case "codeBlock":
-			if (k == "wrap" && v == false) ||
-				(k == "collapsed" && v == false) ||
-				(k == "title" && v == "") ||
-				(k == "language" && v == "") {
-				continue
-			}
-		case "documentInclude":
-			if k == "headingOffset" && isJSONNumEqual(v, 0) {
-				continue
-			}
-		case "tableCell", "tableHeader":
-			if (k == "colspan" || k == "rowspan") && isJSONNumEqual(v, 1) {
-				continue
-			}
-		case "image":
-			if k == "align" && v == "left" {
-				continue
-			}
-		case "mathBlock", "mermaidBlock", "drawingBlock":
-			if k == "align" && v == "center" {
-				continue
-			}
 		}
 		if norm, ok := normalizeInheritJSONValue(v, k); ok {
 			out[k] = norm
@@ -863,6 +1592,7 @@ func canonicalizeInheritMarks(marks []any) []any {
 		key string
 		val map[string]any
 	}
+	var enc canonicalEncoder
 	seen := make(map[string]bool, len(marks))
 	items := make([]keyedMark, 0, len(marks))
 	for _, raw := range marks {
@@ -887,11 +1617,18 @@ func canonicalizeInheritMarks(marks []any) []any {
 			continue
 		}
 		outMark := map[string]any{"type": typ}
+		enc.candBuf.Reset()
+		enc.candBuf.WriteByte('{')
 		if len(attrs) > 0 {
 			outMark["attrs"] = attrs
+			enc.candBuf.WriteString(`"attrs":`)
+			_, _ = enc.writeCanonicalAttrsTo(&enc.candBuf, typ, attrs)
+			enc.candBuf.WriteByte(',')
 		}
-		rawKey, _ := json.Marshal(outMark)
-		key := string(rawKey)
+		enc.candBuf.WriteString(`"type":`)
+		writeJSONStringTo(&enc.candBuf, typ)
+		enc.candBuf.WriteByte('}')
+		key := enc.candBuf.String()
 		if !seen[key] {
 			seen[key] = true
 			items = append(items, keyedMark{key: key, val: outMark})
@@ -974,23 +1711,96 @@ func inheritReadableText(node map[string]any) string {
 		}
 	}
 	walk(node)
-	return strings.Join(strings.Fields(b.String()), " ")
+	return collapseInheritWhitespace(b.String())
 }
 
-func inheritBigramProfile(normalized string) (map[string]int, int) {
-	runes := []rune(normalized)
-	if len(runes) < 2 {
-		return nil, len(runes)
+func collapseInheritWhitespace(s string) string {
+	// Fast check: if s contains no leading/trailing/repeated/non-space whitespace,
+	// return s directly with zero allocations.
+	needsCollapse := false
+	prevSpace := true
+	lastNonSpace := -1
+	for i := 0; i < len(s); {
+		b := s[i]
+		if b < utf8.RuneSelf {
+			if b == ' ' {
+				if prevSpace {
+					needsCollapse = true
+					break
+				}
+				prevSpace = true
+			} else if b == '\t' || b == '\n' || b == '\v' || b == '\f' || b == '\r' {
+				needsCollapse = true
+				break
+			} else {
+				prevSpace = false
+				lastNonSpace = i
+			}
+			i++
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if unicode.IsSpace(r) {
+			needsCollapse = true
+			break
+		}
+		prevSpace = false
+		lastNonSpace = i + size - 1
+		i += size
 	}
-	grams := make(map[string]int, len(runes)-1)
-	for i := 0; i < len(runes)-1; i++ {
-		g := string(runes[i : i+2])
-		grams[g]++
+	if !needsCollapse {
+		if lastNonSpace < 0 {
+			return ""
+		}
+		if prevSpace {
+			return s[:lastNonSpace+1]
+		}
+		return s
 	}
-	return grams, len(runes)
+
+	var b strings.Builder
+	b.Grow(len(s))
+	pendingSpace := false
+	wrote := false
+	for _, r := range s {
+		if unicode.IsSpace(r) {
+			if wrote {
+				pendingSpace = true
+			}
+			continue
+		}
+		if pendingSpace {
+			b.WriteByte(' ')
+			pendingSpace = false
+		}
+		b.WriteRune(r)
+		wrote = true
+	}
+	return b.String()
 }
 
-func inheritDiceScore(a map[string]int, lenA int, b map[string]int, lenB int) float64 {
+func inheritBigramProfile(normalized string) (map[uint64]int, int) {
+	runeCount := utf8.RuneCountInString(normalized)
+	if runeCount < 2 {
+		return nil, runeCount
+	}
+	grams := make(map[uint64]int, runeCount-1)
+	var prev rune
+	first := true
+	for _, r := range normalized {
+		if first {
+			prev = r
+			first = false
+			continue
+		}
+		key := (uint64(uint32(prev)) << 32) | uint64(uint32(r))
+		grams[key]++
+		prev = r
+	}
+	return grams, runeCount
+}
+
+func inheritDiceScore(a map[uint64]int, lenA int, b map[uint64]int, lenB int) float64 {
 	if lenA == 0 || lenB == 0 {
 		return 0
 	}
