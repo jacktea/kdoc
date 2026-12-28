@@ -82,20 +82,10 @@ jobs:
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "dry_run=${DRY_RUN}" >> "$GITHUB_OUTPUT"
           echo "Resolved version=${VERSION} dry_run=${DRY_RUN}"
-      - name: Validate NPM_TOKEN secret
-        if: steps.meta.outputs.dry_run != 'true'
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          if [[ -z "${NPM_TOKEN}" ]]; then
-            echo "::error::Missing NPM_TOKEN secret. Configure it in GitHub repository Settings -> Secrets and variables -> Actions -> NPM_TOKEN."
-            exit 1
-          fi
-      - name: Install pinned Node (npmjs registry)
+      - name: Install pinned Node
         uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-          registry-url: "https://registry.npmjs.org"
       - name: Install pinned pnpm
         run: npm install --global "$(node -p 'require("./package.json").packageManager')"
       - name: Install dependencies (frozen lockfile)
@@ -103,8 +93,6 @@ jobs:
       - name: Build all 5 SDK packages
         run: pnpm run build:packages
       - name: Pack and publish @jacktea/kdoc-* packages
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           EXTRA_ARGS=()
           if [[ "${{ steps.meta.outputs.dry_run }}" == "true" ]]; then
