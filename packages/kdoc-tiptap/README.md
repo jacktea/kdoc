@@ -1,62 +1,97 @@
 # KDoc / Tiptap Adapter
 
-`@jacktea/kdoc-tiptap` 提供纯数据双向转换，KDoc V1 是唯一持久领域格式。
-Tiptap JSON 只供编辑器内存使用，提交 Working Copy 前必须反向转换并经过服务端校验。
+`@jacktea/kdoc-tiptap` 提供 KDoc V1 与 Tiptap JSON 之间的纯数据双向转换、KDoc 校验辅助、块权限与文档组合工具。KDoc V1 是唯一持久领域格式；Tiptap JSON 只供编辑器内存使用，提交前必须反向转换为 KDoc 并经过校验。
 
-## 接口与映射
+## 安装
 
-`kdocToTiptap(unknown): AdapterResult<TiptapDocument>` 与
-`tiptapToKdoc(unknown): AdapterResult<KDocDocument>` 同步返回
-`{ok:true,value}` 或 `{ok:false,issues:[{path,code,message}]}`。失败无部分结果，
-`path` 是输入上的 JSON Pointer（根为 `""`）。导出正文、节点、Mark、JSON、
-诊断与结果类型；节点的严格属性/父子规则由运行时正式 Schema 校验，TypeScript
-的结构类型不能替代该校验。
+```bash
+pnpm add @jacktea/kdoc-tiptap
+```
+
+## 子路径导出
+
+| 入口                               | 内容                                                                                      |
+| ---------------------------------- | ----------------------------------------------------------------------------------------- |
+| `@jacktea/kdoc-tiptap`             | `validateKdocDocument`、`kdocToTiptap`、`tiptapToKdoc`、`nodeSpecs` 与 KDoc/Tiptap 类型   |
+| `@jacktea/kdoc-tiptap/permissions` | 块权限位、权限配置/解析器、`resolveBlockPermissions`、`validateBlockPermissionChanges` 等 |
+| `@jacktea/kdoc-tiptap/compose`     | `composeKdocDocuments`、`decomposeKdocDocument` 及来源映射/权限/边界策略类型              |
+| `@jacktea/kdoc-tiptap/schema.json` | 构建时复制的 KDoc V1 JSON Schema，可离线读取                                              |
+
+## 双向转换
+
+```ts
+import {
+  validateKdocDocument,
+  kdocToTiptap,
+  tiptapToKdoc,
+  type AdapterResult,
+  type KDocDocument,
+  type TiptapDocument,
+} from "@jacktea/kdoc-tiptap";
+
+const kdoc: KDocDocument = {
+  schema: "kdoc",
+  version: 1,
+  type: "document",
+  content: [
+    {
+      type: "paragraph",
+      id: "p-1",
+      content: [{ type: "text", text: "Hello" }],
+    },
+  ],
+};
+
+const checked = validateKdocDocument(kdoc);
+if (!checked.ok) {
+  console.error(checked.issues);
+}
+
+const forward: AdapterResult<TiptapDocument> = kdocToTiptap(kdoc);
+if (forward.ok) {
+  const backward: AdapterResult<KDocDocument> = tiptapToKdoc(forward.value);
+  if (backward.ok) console.log(backward.value);
+}
+```
+
+三个函数都同步返回 `{ ok: true, value }` 或 `{ ok: false, issues: [{ path, code, message }] }`。失败时没有部分结果，`path` 是输入上的 JSON Pointer（根为 `""`）。`validateKdocDocument` 只做校验并返回输入副本，不转换为 Tiptap 结构。
+
+## 映射规则
 
 - 根 `document` ↔ `doc`；`divider` ↔ `horizontalRule`。
-- 全部块（包括 listItem/tableRow/tableCell/step/tab）`id` ↔ `attrs.id`；
-  其余 30 类节点与 9 类 Marks 的名称、属性、数组顺序和文本分段保持。
-- `documentLink` 保留作者文字、格式和 occurrence 属性。适配器在两个方向拒绝重叠或不连续的 occurrence。
-- 空 doc/paragraph/heading/codeBlock 可以省略编辑器 content，反向恢复正式空数组。
-  其他未知/额外/空值属性均不自动清洗或修复；缺失 ID 不自动生成。
-- Snippet 固定精确正整数 revision。Image 只保留 assetId 与可选 altText：
-  省略、显式空字符串、具体文本三态不同；不复制默认 AltText、不存 URL 或版本字段。
-- 非法父子关系、重复 ID、未知节点/Mark/属性、任意 HTML 节点、
-  javascript/协议相对链接、非白名单 Embed 均 fail-closed。普通文本中的 HTML
-  字符只是文本，本包不渲染 HTML。
-- 输入必须为有限、无环 JSON，最大嵌套深度 128；拒绝访问器、稀疏数组及非 JSON 值。
-  转换结果与输入独立，无 I/O、随机 ID、引用解析或业务权限判断。
+- 所有块节点（含 `listItem`、`tableRow`、`tableCell`、`step`、`tab`、`column`）的 `id` ↔ `attrs.id`；其余节点与 Marks 的名称、属性、数组顺序和文本分段保持不变。
+- 空 `doc` / `paragraph` / `heading` / `codeBlock` 可以省略编辑器 `content`，反向转换恢复为空数组。缺失的 ID 不会自动生成；未知节点、Mark、属性、空值属性或非法父子关系均 fail-closed，不做静默清洗。
+- `documentLink` 保留作者文字、格式与 occurrence 属性；两个方向都会拒绝重叠或不连续的 occurrence。
+- `snippetRef` 固定精确正整数 `revision`；`image` 只保留 `assetId` 与可选 `altText`（省略、显式空字符串、具体文本三态不同），不接受 URL 或素材版本字段。
+- 链接仅接受 KDoc 允许的协议；非白名单 Embed、HTML 节点、重复块 ID、嵌套超限等都会返回结构化诊断。
+- 输入必须是有限、无环的 JSON 值，最大嵌套深度 128；拒绝访问器、稀疏数组及非 JSON 值。转换结果与输入独立，不执行 I/O、随机 ID 生成、引用解析或业务权限判断。
 
-这是编辑器 JSON 合同，后续 P2-T005 的 Tiptap extensions 必须显式注册这些名称和
-严格属性（尤其稳定 id 与可省略的 AltText），并验证真实编辑器事务/序列化行为。
-本项没有创建编辑器、DOM、粘贴 HTML 解析器或保存 API；不能由 JSON 往返测试推断
-浏览器编辑、权限、引用批准或发布解析已经完成。
+## 权限与组合
+
+`@jacktea/kdoc-tiptap/permissions` 定义与 Go `kdoc` 包一致的块级权限模型：
+
+- `BlockPermissionBits` 包含 `edit`、`delete`、`move`、`insertBefore`、`insertAfter`、`insertChild` 六个位。
+- 预设 `editable` / `readonly`，支持按 `blockId` 静态覆盖与动态 `resolve` 回调。
+- `validateBlockPermissionChanges(baseDoc, nextDoc, policy, options)` 校验变更文档中是否出现越权修改，并支持宿主提供的 `structureConstraint`。
+
+`@jacktea/kdoc-tiptap/compose` 用于将多个来源文档（可固定 revision、只读、带模板头 section）组装为合法 KDoc，并生成可逆的 `sourceMap`；`decomposeKdocDocument` 可按来源拆回并返回插入块与权限违规。
 
 ## 正式合同与生成
 
-唯一领域来源为 [KDoc Schema](../kdoc-schema/schema.json)。
-`scripts/kdoc-tiptap-codegen.mjs` 从其生成静态 Ajv 校验器与节点元数据；
-discriminator 只选择既有互斥 const 分支，不改变验证集合。
-生成器内联等价 Unicode 长度辅助函数，输出无 Node、require、eval 或运行时编译依赖。
-`src/generated/validator.d.ts` 声明生成函数的诊断接口。
+领域来源为 [schema/kdoc/schema.json](../../schema/kdoc/schema.json)（说明见 [schema/kdoc/README.md](../../schema/kdoc/README.md)）。`scripts/kdoc-tiptap-codegen.mjs` 生成静态 Ajv 校验器与节点元数据，生成文件位于 `src/generated/` 并随仓库提交；生成器输出无 Node、`require`、`eval` 或运行时编译依赖。
 
-生成文件需提交；`node scripts/kdoc-tiptap-codegen.mjs write` 更新，
-`node scripts/kdoc-tiptap-codegen.mjs check` 精确复验，已接入根 validate-contracts。
-构建产物为 `dist/index.js` / `dist/index.d.ts`，生成文件保留在 dist/generated。
-本包不依赖 Tiptap 或 Node API，供未来编辑器包导入。
-
-## 验证
-
-从仓库根执行：
-
-```sh
-pnpm --dir packages/kdoc-tiptap test
-pnpm --dir packages/kdoc-tiptap build
-pnpm lint
-pnpm test
-pnpm build
-pnpm validate-contracts
+```bash
+node scripts/kdoc-tiptap-codegen.mjs write   # 更新生成产物
+node scripts/kdoc-tiptap-codegen.mjs check   # 校验生成产物与 Schema 一致
 ```
 
-测试覆盖共享 fixture 全矩阵、30 节点/9 Marks、已有 validator 交叉校验、嵌套 ID、
-引用与 AltText 三态、输入隔离、空容器、非法节点/属性/Mark/链接等诊断。
-业务批准状态、实体存在/作用域/权限、素材版本绑定继续由 Core/Publication 处理。
+## 测试与构建
+
+```bash
+pnpm --dir packages/kdoc-tiptap test
+pnpm --dir packages/kdoc-tiptap lint
+pnpm --dir packages/kdoc-tiptap build
+pnpm test:contracts   # 根目录，覆盖 TS/Go 跨语言矩阵
+```
+
+测试覆盖共享 fixture 全矩阵、所有节点与 Marks、嵌套 ID、空容器、AltText 三态、输入隔离、非法节点/属性/链接诊断，以及权限解析和文档组合/拆解。业务批准状态、实体存在、作用域/权限与素材版本绑定仍由宿主或发布流程处理。

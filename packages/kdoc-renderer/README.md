@@ -1,45 +1,110 @@
-# KDoc Renderer
+# `@jacktea/kdoc-renderer`
 
-KDoc V1 的**唯一内容呈现层**。四端（编辑器只读预览、修订历史全文、站点草稿预览、发布站点读者端）共享这一套块结构、类名、降级文案与样式表；宿主只提供数据解析与主题变量。
+KDoc V1 的共享呈现层：把 KDoc 块数组渲染为规范 HTML、在 HTML 与 KDoc 之间转换、序列化为 Markdown，并提供资源解析适配器、KaTeX 公式与 Mermaid 图表渲染能力。渲染器是同步、无服务访问的；宿主负责解析素材、引用与权限数据。编辑器预览、修订历史、站点渲染等场景应共享同一套块结构、类名、降级文案与样式表。
 
-## 导出
+## 安装
 
-- `renderKdocHtml(nodes, options)`：KDoc 块数组 → 规范 HTML 字符串。调用方负责 `.kdoc-body` 容器。
-- `htmlToKdoc(html, options)` / `kdocToHtml(doc, options)` / `kdocToHtmlAsync(doc, options)`（子路径 `./html`）：零 React、零 Tiptap 编辑运行时的 HTML ↔ KDoc 双向封闭 Schema 编解码器（含安全清洗、稳定 `blockId`、`P2-E28` 嵌套归一化与结构化 `KdocHtmlImportWarning` 降级告警）。
-- `KdocResourceAdapter` 与内置策略工厂（子路径 `./resource`）：`createHostUploadResourceAdapter`（含 `createResourceAdapterFromPreviewHost` 桥接）、`createExternalUrlResourceAdapter`、`createInlineBase64ResourceAdapter` 与双轨图片引用适配（Core 默认 `asset-only`，独立嵌入模式支持 `external-allowed`）。
-- `renderLatexToHtml(latex, options)`：使用 KaTeX（`trust: false`、`strict: false`、`output: "htmlAndMathml"`）安全渲染块级与行内 LaTeX 公式。
-- `KdocRenderContext`：素材、附件、片段、文档引用、冻结摘录与嵌入的解析边界。片段经 `resolveSnippet` 返回新的 context 递归展开（默认深度上限 32）。附件卡片统一呈现「附件」标题栏 + 文件名 + `(mediaType, 人类可读大小)`（V3 发布快照可携带可选 `name`/`byteSize`；无该元数据或历史快照时安全退化为标题栏 + `mediaType`）。
-- `resolveExcerpt(blockId)`：Publication V2 的 `documentRef` 冻结摘录。可用时渲染「段落引用」标记 + 浮层（标题、修订/Locale、冻结内容；目标在本 Publication 时附「打开原文」）；不可用时渲染中性「段落摘录不可用。」占位，不携带目标身份、标题或计数。返回 `null` 时回退到 `resolveDocument` 的 V1「相关文档」卡片。
-- `attachExcerptPopovers(container)`：非 React 表面的共享浮层交互（hover/聚焦/点击或点按打开；Escape 与外部点击关闭并把焦点还给标记）。Admin 站点预览复用共享标记标记与内容渲染，但保留 React 事件处理。
-- `blockHref` 可返回 `undefined`：来源正文没有该块时，`#blockId` 链接降级为作者文字，不产生悬空锚点。
-- `collectBlockRefs(nodes)`：收集宿主需要预解析的引用块。
-- `contract.ts`：颜色/透明度/边框/列宽/单元格底色的合同判定与 CSS 生成；admin 的 `color.ts`/`border.ts`/`tableDisplay.ts` 从这里 re-export，避免双份逻辑。
-- `styles.css`：规范样式表，作用域 `.kdoc-body`；`--kdoc-*` 变量桥接 `--reader-*`（读者主题）与 `--preview-*`（站点预览主题），编辑器使用默认值。
+```bash
+pnpm add @jacktea/kdoc-renderer
+```
 
-## 浏览器端 Mermaid 渐进增强
+## 导出与子路径
 
-核心图型（flowchart、sequence、state、class、ER、XY chart）由 `beautiful-mermaid` 在服务端与浏览器同步渲染；扩展图型（pie、gantt、mindmap、gitGraph、timeline 等）由浏览器端 `attachKdocMermaid` / `renderMermaidInBrowser` 动态加载官方 `mermaid` 完成。`mermaid` 因此声明为本包的 **devDependency**：动态 import 写在本包编译产物里，打包器从本包目录向上解析它，构建消费方 bundle 时需要本包 `node_modules` 里的 `mermaid`；生产安装（`pnpm deploy --prod`）不包含它，因为服务端 bundle 会把浏览器分支摇掉，浏览器端的那份已打包进消费方的客户端资源。
+| 入口                     | 内容                                                                                                                                                                                     |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@jacktea/kdoc-renderer` | `renderKdocHtml`、`renderBlocks`、`renderInline`、`collectBlockRefs`、`attachExcerptPopovers`、`attachKdocTabs`、编号/代码高亮/公式/Mermaid 工具、`KdocRenderContext` 与类型             |
+| `./html`                 | `htmlToKdoc`、`kdocToHtml`、`kdocToHtmlAsync`、`kdocToHtmlDetailedAsync` 及 HTML 导入告警类型                                                                                            |
+| `./resource`             | `KdocResourceAdapter`、`createHostUploadResourceAdapter`、`createResourceAdapterFromPreviewHost`、`createExternalUrlResourceAdapter`、`createInlineBase64ResourceAdapter` 与图片来源策略 |
+| `./markdown`             | `renderKdocToMarkdown`、`extractKdocSummary`、`rewriteRouteToMarkdownHref` 与选项类型                                                                                                    |
+| `./styles.css`           | 编译后的自包含样式表（含 KaTeX CSS 与 `.woff2` 字体）                                                                                                                                    |
 
-## 安全边界
+## 快速开始
 
-- 所有文本与属性值转义；不输出原始 HTML。
-- 冻结摘录正文以 `emitIds:false` + `emitBlockIds:false` 渲染，块 ID 不进入宿主页面 ID 空间；摘录内的 `link`/`documentLink` 在构建期与渲染期都被降级为文字。
-- 链接只允许 `http(s)://`、`mailto:`、`#anchor`；非法值渲染为纯文本。
-- mention 只渲染 `@` 中性标记，不暴露 `userId`。
-- 图片/附件 URL 由宿主解析（发布快照 digest、预览 data URL、编辑器 Blob URL），渲染器不拼存储端点。
+```ts
+import "@jacktea/kdoc-renderer/styles.css";
+import {
+  renderKdocHtml,
+  collectBlockRefs,
+  type KdocRenderContext,
+} from "@jacktea/kdoc-renderer";
+import type { KDocDocument } from "@jacktea/kdoc-tiptap";
 
-## 结构契约
+const doc: KDocDocument = {
+  schema: "kdoc",
+  version: 1,
+  type: "document",
+  content: [
+    {
+      type: "paragraph",
+      id: "p-1",
+      content: [{ type: "text", text: "Hello, KDoc!" }],
+    },
+  ],
+};
 
-块级类名：`kdoc-p`、`kdoc-heading`/`kdoc-h1..6`、`kdoc-blockquote`、`kdoc-code`、`kdoc-list`/`kdoc-list-item`、`kdoc-tasklist`/`kdoc-task`、`kdoc-steps`/`kdoc-step`、`kdoc-image`、`kdoc-attachment`、`kdoc-table-scroll`/`kdoc-table`/`kdoc-th`/`kdoc-td`、`kdoc-callout`、`kdoc-tabs`/`kdoc-tab`、`kdoc-details`、`kdoc-snippet`、`kdoc-ref-card`、`kdoc-missing`。
+const refs = collectBlockRefs(doc.content);
 
-编辑器（Tiptap）保留编校能力，但 `renderHTML`/NodeView 输出同一组类名；只读预览与读者端像素一致，编辑态只额外显示作者 chrome（块手柄、气泡、选区、缩放）。
+const context: KdocRenderContext = {
+  resolveImage: (blockId, attrs) => ({
+    src: `/assets/${String(attrs.assetId)}`,
+    alt: "图片",
+  }),
+};
 
-排版、块间距与未来扩展规范见 [KDoc 内容排版、块间距统一与编辑器扩展规范](../../docs/design/kdoc-editor/content-typography-and-block-spacing-standard.md)（Draft）。
+const html = renderKdocHtml(doc.content, { context });
+// 调用方负责包裹 .kdoc-body 容器
+```
+
+`renderKdocHtml(nodes, options)` 接收 KDoc 块数组（不是整个文档对象）并返回 HTML 片段；`kdocToHtml(doc, options)` 可直接接收 `KDocDocument`、`{ content }` 或块数组，并支持传入 `resourceAdapter` 进行异步资源预解析（`kdocToHtmlAsync` / `kdocToHtmlDetailedAsync`）。`kdocToHtmlDetailedAsync` 返回 `{ html, release }`，宿主应在完成挂载或销毁时调用 `release` 释放 Blob URL 等资源。
+
+## 渲染上下文
+
+`KdocRenderContext` 是宿主与渲染器之间的解析边界，所有回调均返回纯数据：
+
+- `resolveImage(blockId, attrs)` / `resolveDrawing(blockId, attrs)`
+- `resolveAttachment(blockId, attrs)`
+- `resolveSnippet(blockId, attrs)`（返回精确修订正文与可选嵌套 context，默认展开深度 32）
+- `resolveDocument(blockId, attrs, occurrenceId?)`（文档链接/相关文档卡片）
+- `resolveExcerpt(blockId)`（冻结摘录；返回 `null` 回退 `resolveDocument`）
+- `resolveInclude(blockId, attrs)`（`documentInclude` 展开；默认最大深度 16）
+- `resolveEmbed(attrs)` / `resolveApiRef(blockId, attrs)`
+
+`collectBlockRefs(nodes)` 可一次性收集 `images`、`drawings`、`attachments`、`snippets`、`documents`、`embeds` 引用块，便于宿主批量预取。宿主还可用 `blockHref` 将 `#blockId` 链接映射为宿主路由；返回 `undefined` 时降级为作者文字。
+
+## HTML 与 Markdown 转换
+
+- `htmlToKdoc(html, options)` 返回 `{ document, warnings }`。导入会清洗不安全的标签/属性与非法链接，过滤或降级不支持的结构，并通过结构化 `KdocHtmlImportWarning`（如 `unsafe_element_stripped`、`nested_table_flattened`、`image_src_rejected`）报告处理结果。默认图片策略为 `asset-only`，可通过 `imageSourceMode` 或 `resourceAdapter` 切换。
+- `renderKdocToMarkdown(docOrNodes, options)` 输出适合阅读器、复制或 `.md` 分发的 Markdown；`extractKdocSummary` 提取纯文本摘要（默认最大 160 字符）。内部复用 `@jacktea/kdoc-markdown` 的语法基元，并处理标题编号、引用解析与图片策略。`documentLinkFormat: "markdown"` 可将内部路由改写为 `.md` 地址。
+
+## 资源适配器与安全边界
+
+- 内置图片策略：
+  - `createHostUploadResourceAdapter`：宿主持久化上传/读取（默认 8 MiB 上限、MIME 校验，支持释放回调与去重）；
+  - `createExternalUrlResourceAdapter`：无后端直连，默认仅接受 `https://` 图片，拒绝 `javascript:`/`vbscript:`/`file:` 及外链 SVG；
+  - `createInlineBase64ResourceAdapter`：受控 Base64 内联，默认 2 MiB、仅光栅图片 MIME，默认拒绝 SVG。
+- `imageSourceMode` 为 `asset-only`（默认）或 `external-allowed`；`allowLoopbackHttp` 仅放行回环地址 HTTP 图片，`allowedImageSchemes` 可显式增加自定义协议白名单，始终拦截危险协议。
+- 所有文本与属性值均转义，不输出原始 HTML；链接只允许 `http(s)://`、`mailto:`、`#anchor`，非法值降级为纯文本或作者文字。
+- 冻结摘录正文以不发射块 ID 的方式渲染，避免进入宿主页面 ID 空间；摘录内链接在渲染期被抑制。
+- `mention` 只渲染中性 `@` 标记，不暴露 `userId`；图片/附件 URL 由宿主解析，渲染器不拼接存储端点。
+- `renderLatexToHtml(latex, options)` 使用 KaTeX（`trust: false`、`strict: false`、`output: "htmlAndMathml"`），永不抛出；无效公式返回 `{ ok: false, html, error }`。`ensureKdocKatexFonts()` 可把 KaTeX 字体样式注入宿主文档。
+
+## Mermaid 图表
+
+核心图型（flowchart、sequence、state、class、ER、XY chart）由 `beautiful-mermaid` 同步渲染；扩展图型或语法变体由浏览器端的 `attachKdocMermaid` / `renderMermaidInBrowser` 动态加载官方 `mermaid` 完成。`mermaid` 是本包运行时依赖，构建消费方 bundle 时会随浏览器分支打包；如果没有执行浏览器端动态渲染，可使用 `renderMermaidToHtml` 等服务端/同步路径。渲染输出会经过 SVG 清洗（`sanitizeMermaidSvg`）。
+
+## 样式与结构
+
+- 样式作用域为 `.kdoc-body`；可覆盖 `--kdoc-*` 变量，或通过 `--reader-*` / `--preview-*` 接入宿主主题。样式表自包含，不要求 Tailwind CSS。
+- 块级类名：`kdoc-p`、`kdoc-heading`/`kdoc-h1..6`、`kdoc-blockquote`、`kdoc-code`、`kdoc-list`/`kdoc-list-item`、`kdoc-tasklist`/`kdoc-task`、`kdoc-steps`/`kdoc-step`、`kdoc-image`、`kdoc-attachment`、`kdoc-table-scroll`/`kdoc-table`/`kdoc-th`/`kdoc-td`、`kdoc-callout`、`kdoc-tabs`/`kdoc-tab`、`kdoc-details`、`kdoc-snippet`、`kdoc-ref-card`、`kdoc-missing`。编辑器复用同一组类名，保证只读预览与读者端排版一致。
+- 代码高亮支持 `SUPPORTED_CODE_LANGUAGES` 中的语言；未知语言安全降级为纯文本代码块。
+- 默认界面文案为中文，可通过 `labels` 或 `locale`（`zh`/`en`）切换。
 
 ## 命令
 
 ```bash
-pnpm --dir packages/kdoc-renderer lint
 pnpm --dir packages/kdoc-renderer test
-pnpm --dir packages/kdoc-renderer build
+pnpm --dir packages/kdoc-renderer lint
+pnpm --dir packages/kdoc-renderer build   # 同时生成 dist/styles.css 与字体
 ```
+
+根目录 `pnpm codegen` 会同步生成 KaTeX 资源与样式产物。

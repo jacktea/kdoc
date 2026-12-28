@@ -1,76 +1,195 @@
-# @jacktea/kdoc-editor
+# `@jacktea/kdoc-editor`
 
-Self-contained KDoc editing engine supporting React (`@jacktea/kdoc-editor`), Vanilla DOM (`@jacktea/kdoc-editor/vanilla`), Web Component (`@jacktea/kdoc-editor/web-component`), and framework-agnostic core (`@jacktea/kdoc-editor/core`).
+Self-contained KDoc rich-text editor with block-style and classic toolbar modes, a Custom Block SDK, and React, Vanilla DOM, and Shadow DOM Web Component entry points. KDoc V1 is the persistent format; the editor handles KDoc, Tiptap JSON, and sanitized HTML inputs.
 
-## Integration Entrypoints
+## Install
 
-### 1. React (`@jacktea/kdoc-editor`)
+```bash
+pnpm add @jacktea/kdoc-editor
+```
 
-Supports React 18.2+ and React 19 (`peerDependencies`). Works standalone with zero host config (`valueFormat="kdoc" | "tiptap" | "html"`), or inside DocFabric hosts with `imageDisplay` / `attachmentDisplay` / `previewHost`.
+`react` and `react-dom` (`>=18.2.0 <20`) are required peer dependencies. The vanilla and Web Component entries mount the same React-based editor shell, so React must be installed even when not writing JSX directly.
+
+## Entry Points
+
+| Entry                                | Contents                                                                                                                                          |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@jacktea/kdoc-editor`               | `KdocEditor`, public editor types, and resource adapter factories                                                                                 |
+| `@jacktea/kdoc-editor/vanilla`       | `mountKdocEditor(target, options)` returning a `KdocEditorInstance`                                                                               |
+| `@jacktea/kdoc-editor/web-component` | `<kdoc-editor>` custom element (`KdocEditorElement`, `defineKdocEditorElement`) with Shadow DOM styles                                            |
+| `@jacktea/kdoc-editor/core`          | Framework-agnostic engine: value codecs, extensions, commands, custom block registry, permission/config helpers, node views, and resource helpers |
+| `@jacktea/kdoc-editor/react`         | Editor shells, hooks, and reusable UI widgets for host composition                                                                                |
+| `@jacktea/kdoc-editor/styles.css`    | Compiled self-contained stylesheet (KaTeX + renderer + theme + editor)                                                                            |
+| `@jacktea/kdoc-editor/theme.css`     | Theme tokens only, for hosts that already load renderer/editor layout separately                                                                  |
+
+## React Usage
 
 ```tsx
 import "@jacktea/kdoc-editor/styles.css";
 import { KdocEditor } from "@jacktea/kdoc-editor";
 
-<KdocEditor
-  defaultValue="<p>Hello KDoc</p>"
-  valueFormat="html"
-  variant="classic"
-  onValueChange={({ kdoc, html }) => console.log(kdoc, html)}
-/>;
+export function Example() {
+  return (
+    <KdocEditor
+      defaultValue="<p>Hello KDoc</p>"
+      valueFormat="html"
+      variant="classic"
+      theme="auto"
+      locale="en"
+      onValueChange={({ kdoc, html }) => {
+        console.log(kdoc, html);
+      }}
+    />
+  );
+}
 ```
 
-### 2. Vanilla DOM (`@jacktea/kdoc-editor/vanilla`)
+### Common Props
 
-Mount inside Vue, Svelte, Angular, or plain HTML without writing React JSX:
+| Prop                                                              | Description                                                                                                                    |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `value` / `defaultValue`                                          | Controlled value or uncontrolled initial content (`KDocDocument`, Tiptap JSON, or HTML string)                                 |
+| `valueFormat`                                                     | `"kdoc" \| "tiptap" \| "html"`; omitted values are auto-detected by structure, so pass `"html"` for HTML strings               |
+| `onChange`                                                        | Callback with editor JSON content                                                                                              |
+| `onValueChange`                                                   | Callback with `{ kdoc, tiptap, html }`                                                                                         |
+| `onKdocChange` / `onHtmlChange`                                   | Format-specific callbacks                                                                                                      |
+| `onImportWarnings`                                                | Receives structured HTML import warnings                                                                                       |
+| `editable` / `mode`                                               | Editable toggle and `"edit" \| "preview"` mode                                                                                 |
+| `variant` / `preset`                                              | `"block"` (default) or `"classic"`; classic preset `"classic-standard"` (default) or `"classic-full"`                          |
+| `theme` / `isolateTheme`                                          | `"light" \| "dark" \| "auto"`; omit `theme` to inherit host tokens                                                             |
+| `locale`                                                          | UI label locale (default Chinese; e.g. `"en"` or `"zh-CN"`)                                                                    |
+| `chrome`                                                          | Toggle block rail/menu/toolbar, table guides, slash menu, selection bubble, drag, upload overlay, image lightbox/crop, and TOC |
+| `resourceAdapter` / `imageSourceMode`                             | Unified resource adapter or source policy (`asset-only` vs `external-allowed`)                                                 |
+| `imageDisplay` / `attachmentDisplay` / `previewHost`              | Legacy host capability slots; can replace or complement `resourceAdapter`                                                      |
+| `uploadImage` / `importExternalImage`                             | Direct upload and external-image import callbacks                                                                              |
+| `onRequestAsset` / `onRequestDocumentRef` / `onRequestSnippetRef` | Host picker requests; editor preserves insert anchors                                                                          |
+| `customBlocks`                                                    | Custom block definitions with React render slots                                                                               |
+| `blockPermissions` / `structureConstraint`                        | Runtime block-level permissions and host structure rules                                                                       |
+| `resetKey`                                                        | Change to rebuild the editor when the host reloads content                                                                     |
+
+A `ref` exposes a `KdocEditorHandle` with `getKdoc()`, `getValue()`, `getHtml()`, `getHtmlAsync()`, `setValue()`, `setHtml()`, `focus()`, undo/redo/history helpers, image/snippet/document insertion helpers, `replaceDocument()`, `scrollToBlock()`, and `setBlockPermissions()`.
+
+## Vanilla DOM
 
 ```ts
 import "@jacktea/kdoc-editor/styles.css";
 import { mountKdocEditor } from "@jacktea/kdoc-editor/vanilla";
 
-const instance = mountKdocEditor("#editor", {
+const editor = mountKdocEditor("#editor", {
   value: "<p>Hello</p>",
   valueFormat: "html",
-  variant: "classic",
+  variant: "block",
+  onValueChange: ({ kdoc }) => console.log(kdoc),
 });
+
+editor.setVariant("classic");
+editor.insertImage("asset-1", "Diagram");
+console.log(editor.getKdoc());
+editor.destroy();
 ```
 
-### 3. Shadow DOM Web Component (`@jacktea/kdoc-editor/web-component`)
+`mountKdocEditor` accepts a selector or `HTMLElement` and returns an instance with `getJSON`, `getKdoc`, `getHtml`, `getHtmlAsync`, `getValue`, `setValue`, `setHtml`, `setVariant`, `setReadOnly`, `insertImage`, `insertExternalImage`, `replaceDocument`, `scrollToBlock`, `update`, `focus`, undo/redo helpers, `setBlockPermissions`, and `destroy`.
 
-Renders inside an open `ShadowRoot` with embedded styling (`KDOC_EDITOR_SHADOW_CSS`) and emits `kdoc-ready`, `kdoc-change`, and `kdoc-import-warnings` composed `CustomEvent`s:
+## Shadow DOM Web Component
 
 ```html
-<kdoc-editor variant="classic" theme="auto" value-format="html"></kdoc-editor>
+<script type="module">
+  import "@jacktea/kdoc-editor/web-component";
+
+  const el = document.querySelector("kdoc-editor");
+  el.addEventListener("kdoc-change", (event) => {
+    console.log(event.detail.kdoc);
+  });
+  el.addEventListener("kdoc-ready", () => {
+    console.log(el.getKdoc());
+  });
+</script>
+
+<kdoc-editor variant="classic" theme="light" value-format="html">
+  &lt;p&gt;Hello KDoc&lt;/p&gt;
+</kdoc-editor>
 ```
 
-## Boundary & Host Services
+The element renders inside an open `ShadowRoot` with embedded styles and auto-registers on import (`defineKdocEditorElement(tagName?)` supports a custom tag name). Observed attributes include `value`, `value-format`, `input-format`, `variant`, `preset`, `readonly`, `theme`, `isolate-theme`, `locale`, `aria-label`, `empty-hint`, `image-source-mode`, `allow-loopback-http`, `allowed-image-schemes`, `sticky-header`, and `include-embedded-headings`. It emits composed `CustomEvent`s: `kdoc-ready`, `kdoc-change`, `kdoc-import-warnings`, `kdoc-permission-denied`, `kdoc-blocks-created`, `kdoc-section-inserted`, `kdoc-section-updated`, and `kdoc-section-deleted`. Convenience methods mirror the React handle (`getKdoc`, `getValue`, `getHtml`, `setValue`, `setHtml`, `undo`, `redo`, `setBlockPermissions`, etc.).
 
-- `src/core`: framework-agnostic editor core (KDoc ↔ Tiptap adapter wiring, HTML codec, DOM root/Shadow DOM helpers, extension/block registry, NodeViews, theme/styles). It must not import `apps/admin-web` modules or depend on `@docfabric/ui` / Radix primitives.
-- `src/react`: self-contained interaction shell (`KdocEditor`, `BlockEditorShell`, `ClassicEditorShell`) built from pure semantic `.kdoc-ui-*` primitives (zero Tailwind utilities, zero `tw-animate-css`, zero `:where(...)` / `@layer` wrappers) and CSS variables (`--kdoc-editor-*`, `--console-*` fallback).
-- `src/vanilla` & `src/web-component`: cross-framework adapters wrapping `KdocEditor`.
-- Optional host capability slots (`imageDisplay`, `attachmentDisplay`, `previewHost`, `resourceAdapter`, `uploadImage`, `onRequestAsset`, `onRequestDocumentRef`, `onRequestSnippetRef`, `aiAssistant`, `annotations`) degrade cleanly when unconfigured.
+## Custom Blocks
 
-## Styling Architecture, Portals & Theme Modes
+Register business blocks through `customBlocks`. Each definition declares a unique `name`, `kind` (`"container"` or `"leaf"`), `placement` (`"root-only"`, `"body"`, or `"any"`), attributes, optional insert/handle/menu metadata, and lossless conversion callbacks to/from standard KDoc V1. React definitions can provide `renderHeader`, `renderFooter`, `renderLeaf`, `getMenuItems`, and `renderMenu`.
 
-- **Zero-Tailwind Stylesheet Pipeline**: Source partials live in `src/core/styles/01-primitives.css` through `06-classic-shell.css` (unlayered `(0,1,0)` selectors with `01-primitives.css` loaded first so specialized chrome overrides primitives deterministically). Run `pnpm --filter @jacktea/kdoc-editor generate:styles` after editing CSS partials or `src/core/theme.css` to regenerate `src/core/styles.css` (`./styles.css`) and `src/web-component/shadowCss.ts`, and `pnpm --filter @jacktea/kdoc-editor check:styles` to verify synchronization and dark/`auto` token parity.
-- **Unified Portal & Focus Restoration**: Popovers, dropdowns, floating color/border panels, dialogs, and inline math popovers mount through `<KdocEditorPortal>` (`data-kdoc-editor-portal=""` + `data-kdoc-editor-theme`), resolving to `ShadowRoot` inside `<kdoc-editor>` and `document.body` in Light DOM. `DialogContent` captures external focus before `autoFocus` and restores focus synchronously on unmount across Light DOM and Shadow DOM.
-- **Theme Inheritance vs Explicit Control**: `KdocEditor` leaves `theme` `undefined` by default so host `.dark` / `[data-theme="dark"]` / `[data-console-appearance="dark"]` or `[data-mode="dark"]` tokens cascade cleanly. Passing `theme="dark"`, `theme="auto"` (prefers-color-scheme), or `theme="light"` pins light/dark polarity while continuing to read host `--console-*` variables (so custom light themes such as warm paper or sky blue apply under `theme="light"`). When `theme="light"` is embedded inside a dark Light DOM host, pure literal light isolation activates automatically so dark `--console-*` tokens never bleed through; to force built-in default white/green light tokens inside a custom light host or Shadow DOM (including dark-host `<kdoc-editor>`), pass `isolateTheme` (or `isolate-theme` on `<kdoc-editor>`). Code block and syntax tokens can be customized via `--kdoc-editor-code-*` / `--console-code-*` and `--kdoc-editor-tok-*`, and inline code follows `--console-inline-code-*` → `--kdoc-editor-recessed` / `--kdoc-editor-border` in both light and dark modes. `<kdoc-editor>` defaults its `theme` attribute to `"light"`.
+```tsx
+import {
+  KdocEditor,
+  type KdocReactCustomBlockDefinition,
+} from "@jacktea/kdoc-editor";
 
-## Host Layout & Standalone Block Rail
+const requirementBlock: KdocReactCustomBlockDefinition = {
+  name: "sampleRequirement",
+  kind: "leaf",
+  placement: "root-only",
+  attrs: {
+    code: { default: "REQ-001" },
+    title: { default: "Requirement" },
+  },
+  handle: { label: "Requirement", tone: "emerald" },
+  insertable: {
+    label: "Requirement block",
+    createDefault: (newId) => ({
+      type: "sampleRequirement",
+      attrs: { id: newId(), code: "REQ-002", title: "New requirement" },
+    }),
+  },
+  toKdoc: (node) => {
+    const attrs = (node.attrs ?? {}) as Record<string, unknown>;
+    return {
+      type: "paragraph",
+      id: typeof attrs.id === "string" ? attrs.id : "req-fallback",
+      content: [
+        {
+          type: "text",
+          text: `[${String(attrs.code ?? "REQ")}] ${String(attrs.title ?? "")}`.trim(),
+        },
+      ],
+    };
+  },
+  renderLeaf: ({ attrs }) => (
+    <div className="my-requirement">
+      <strong>{String(attrs.code)}</strong> {String(attrs.title)}
+    </div>
+  ),
+};
 
-- **Inside `.editor-page` (DocFabric Console)**: Mount inside `.editor-page` (`position: relative`); `.editor-page` owns the 64px left gutter and resets `--kdoc-editor-rail-gutter: 0px` and `--kdoc-editor-rail-top-gutter: 0px`.
-- **Standalone `variant="block"`**: `.kdoc-editor-shell` sets `data-has-rail="true"` when editable and `chrome.blockRail` is active (`!disabled && chromeOptions.blockRail`), automatically reserving `--kdoc-editor-rail-gutter` (`64px`, `52px` at `<=640px`) and `--kdoc-editor-rail-top-gutter` (`40px`) on `.editor-body` so outer handles and first-block table column-0 handles are never clipped. Read-only / preview / `classic` shells set `data-has-rail="false"` with `0px` rail gutter.
+export function Example() {
+  return <KdocEditor customBlocks={[requirementBlock]} />;
+}
+```
 
-## One-Command Acceptance Demo
+`@jacktea/kdoc-editor/core` also exports `validateCustomBlockDefinitions`, `CustomBlockNodeView`, and the Tiptap ↔ KDoc custom block converters. Top-level/section/custom block lifecycle callbacks (`onTopBlockInserted`, `onTopBlockUpdated`, `onTopBlockDeleted`, `onSectionInserted`, etc.) help hosts persist structural changes; `customBlockDataVersion` triggers partial refreshes without rebuilding the editor.
 
-`node scripts/classic-editor-demo.mjs` builds the workspace packages, bundles a zero-Tailwind host page, and starts a local server with React / Vanilla / Shadow DOM classic editors side by side. On-page controls cover theme switching (including explicit light inside a dark host), toolbar breakpoints, conflicting host global CSS, and sample content reset.
+## Permissions and Host Services
 
-- Three-form page: `http://127.0.0.1:<port>/`
-- Shadow-DOM self-contained (`?wc=only`): `http://127.0.0.1:<port>/?wc=only`
-- Dark start: `http://127.0.0.1:<port>/?theme=dark`
+- `blockPermissions` uses the same six-bit model as `@jacktea/kdoc-tiptap/permissions` (`edit`, `delete`, `move`, `insertBefore`, `insertAfter`, `insertChild`) with static overrides, dynamic resolvers, and `newBlockPolicy`. `structureConstraint` can reject inserts/conversions or validate the whole structure; `onPermissionDenied` receives blocked transactions.
+- Optional capabilities degrade cleanly when unconfigured: image/attachment display, preview host, snippet approval lists, document/snippet pickers, AI authoring, annotations, attachment download actions, and block header/footer chrome slots (`blockChrome`, `renderBlockHeader`, `renderBlockFooter`).
+- Images default to `external-allowed` in standalone use; passing `imageDisplay` or `previewHost` switches the default to `asset-only`. Override explicitly with `imageSourceMode` when needed.
 
-## Standards & Extension Guide
+## Styling and Theme
 
-- [KDoc Editor Engine Spec](../../docs/design/kdoc-editor/spec.md)
-- [Embeddable Editor & Standalone Diff Spec](../../docs/design/embeddable-editor-and-standalone-diff-spec.md)
-- [ADR-066](../../docs/adr/ADR-066-classic-editor-embeddable-components-and-standalone-diff.md)
+- `styles.css` bundles KaTeX CSS/fonts, renderer layout, theme tokens, and editor chrome; `theme.css` exposes only the token layer. All styling is plain CSS with `--kdoc-editor-*` variables falling back to `--console-*`; no Tailwind CSS is required.
+- `theme` omitted inherits host dark/light tokens; `theme="light" | "dark" | "auto"` pins polarity, and `isolateTheme` forces built-in light tokens when embedding a light editor inside a dark host. `<kdoc-editor>` defaults its `theme` attribute to `"light"`.
+- Source partials live in `src/core/styles/01-primitives.css` through `06-classic-shell.css`, with tokens in `src/core/theme.css`. Regenerate `src/core/styles.css` and `src/web-component/shadowCss.ts` after editing CSS partials:
+
+```bash
+pnpm --dir packages/kdoc-editor run generate:styles
+pnpm --dir packages/kdoc-editor run check:styles
+```
+
+- In editable block mode, the shell reserves `--kdoc-editor-rail-gutter` (64px, 52px at `<=640px`) and `--kdoc-editor-rail-top-gutter` (40px) on `.editor-body` for block handles. Override these variables (or place the editor inside `.editor-page`, which resets them to `0px`) if the host provides its own gutter.
+
+## Verification
+
+```bash
+pnpm --dir packages/kdoc-editor test
+pnpm --dir packages/kdoc-editor lint
+pnpm --dir packages/kdoc-editor build
+```
+
+Tests cover React/Vanilla/Web Component shells, input/output formats, HTML import warnings, custom block conversion, block permissions, theme/style generation sync, and Shadow DOM behavior.

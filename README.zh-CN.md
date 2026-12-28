@@ -9,7 +9,7 @@
 - **严谨、编辑器无关的文档契约**：基于 JSON Schema 2020-12 定义封闭的节点/标记/属性集合、稳定块 ID 与文档引用，并在 Go 与 TypeScript 双端通过同一套测试矩阵保持校验语义一致。
 - **双模式富文本编辑器（`@jacktea/kdoc-editor`）**：同时提供现代块式编辑体验（块手柄、拖拽排序、斜杠菜单、选区气泡）与传统顶部工具栏模式（`variant="classic"`），并内置 **Custom Block SDK**，支持业务自定义块在导出时无损映射为标准 KDoc V1。
 - **语义级多视图对比与合并（`@jacktea/kdoc-diff`）**：提供融合、并排与 Markdown 源码三视图对比，支持逐块合并决策、章节大纲与变更步进。
-- **跨框架嵌入与自包含样式**：提供 React 组件、框架无关命令式挂载（`vanilla`）以及 Shadow DOM Web Component（`<kdoc-editor>`、`<kdoc-diff>`）；内置编译后 CSS 与 KaTeX `.woff2` 字体，宿主无需配置 Tailwind CSS。
+- **跨框架嵌入与自包含样式**：提供 React 组件、框架无关命令式挂载（`vanilla`）以及 Shadow DOM Web Component（`<kdoc-editor>`、`<kdoc-diff>`）；样式与 KaTeX `.woff2` 字体已编译打包，宿主无需配置 Tailwind CSS。
 - **纯 Go 内核与多格式编解码（`CGO_ENABLED=0`）**：支持校验、迁移、块级索引提取、Copy-on-Write 块级 Patch、权限规则检查，以及 Markdown、DOCX、Word 往返差异对齐、Typst PDF、EPUB、OMG ReqIF 1.2 和 `.dfpkg` 归档格式转换。
 
 ## 包与模块
@@ -18,9 +18,9 @@
 
 | 包名                     | 说明                                                                   |
 | ------------------------ | ---------------------------------------------------------------------- |
-| `@jacktea/kdoc-markdown` | 共享 Markdown 转义、围栏、Mark 排序与容器语法基元                      |
-| `@jacktea/kdoc-tiptap`   | KDoc ↔ Tiptap 适配器、权限与组合工具，导出 `./schema.json`             |
-| `@jacktea/kdoc-renderer` | HTML/Markdown 渲染器、资源适配器、HTML 双向编解码及自包含 KaTeX 样式   |
+| `@jacktea/kdoc-markdown` | 共享 Markdown 语法基元与容器块序列化工具                               |
+| `@jacktea/kdoc-tiptap`   | KDoc ↔ Tiptap 适配器、校验、权限与组合工具，导出 `./schema.json`       |
+| `@jacktea/kdoc-renderer` | HTML/Markdown 渲染器、HTML 编解码、资源适配器及自包含 KaTeX 样式       |
 | `@jacktea/kdoc-diff`     | 语义级多视图文档对比与合并（React / Vanilla / Web Component）          |
 | `@jacktea/kdoc-editor`   | 块式/传统双模式富文本编辑器与 Custom Block SDK（React / Vanilla / WC） |
 
@@ -47,11 +47,12 @@
 pnpm add @jacktea/kdoc-editor @jacktea/kdoc-diff @jacktea/kdoc-renderer @jacktea/kdoc-tiptap
 ```
 
+各包样式均为自包含产物（内置字体与渲染布局）。使用时按需引入对应包的样式文件：
+
 ```tsx
 import "@jacktea/kdoc-renderer/styles.css";
 import "@jacktea/kdoc-diff/styles.css";
 import "@jacktea/kdoc-editor/styles.css";
-import "@jacktea/kdoc-editor/theme.css";
 
 import { KdocEditor } from "@jacktea/kdoc-editor";
 import { KdocDiffView } from "@jacktea/kdoc-diff";
@@ -76,11 +77,16 @@ const html = renderKdocHtml(doc.content);
 export function Example() {
   return (
     <>
-      <KdocEditor defaultValue={doc} variant="block" />
+      <KdocEditor
+        defaultValue={doc}
+        variant="block"
+        onKdocChange={(next) => console.log(next)}
+      />
       <KdocDiffView
         left={{ label: "修改前", format: "kdoc", content: doc }}
         right={{ label: "修改后", format: "kdoc", content: doc }}
       />
+      <div className="kdoc-body" dangerouslySetInnerHTML={{ __html: html }} />
     </>
   );
 }
@@ -129,6 +135,21 @@ func main() {
 }
 ```
 
+常用 Go 核心入口：
+
+- `kdoc.NewFormal().Validate(doc)` — 完整写入/编写校验；`ValidateIntegrity` 校验已存内容兼容性；`ValidateStructure` 仅校验结构。
+- `kdoc.NewMigrator(kdoc.FormalSchemaResource()).Migrate(doc)` — 版本分发校验，并返回深拷贝的 V1 文档。
+- `kdoc.ExtractIndex(doc)` — 提取纯文本、标题、文档链接、素材与画板引用。
+- `kdoc.ApplyBlockOps(doc, ops, parser)` — Copy-on-Write 块级插入/替换/删除/移动操作。
+- `kdoc.ResolveBlockPermissions` / `ValidateBlockPermissionChanges` — 共享块权限策略与变更校验。
+
+## 文档导航
+
+- [KDoc V1 规范](./schema/kdoc/README.md) — 节点契约、Marks、校验分层与示例。
+- [KDoc 迁移边界](./schema/kdoc/MIGRATION.md) — 版本分发与当前版本无损处理。
+- [`.dfpkg` 包契约](./schema/dfpkg/README.md) — 归档载荷 Schema 与校验入口。
+- 各包指南：[markdown](./packages/kdoc-markdown/README.md)、[tiptap](./packages/kdoc-tiptap/README.md)、[renderer](./packages/kdoc-renderer/README.md)、[diff](./packages/kdoc-diff/README.md)、[editor](./packages/kdoc-editor/README.md)。
+
 ## 本地开发
 
 环境要求：Go `1.27+`、Node.js `24+`、`pnpm`（`12.21.0`）。
@@ -138,16 +159,26 @@ pnpm install          # 安装工作区依赖
 pnpm dev:playground   # 启动交互演示 Playground（http://localhost:5190）
 pnpm codegen          # 重新生成 Go/TS 校验器、KaTeX 资源与样式产物
 pnpm build            # 构建全部 5 个 SDK 包与 Playground
-pnpm verify           # 运行构建、Lint、Go/TS 测试、跨语言契约校验与打包冒烟
+pnpm test             # 运行包构建、Go/TS 测试与契约校验
+pnpm verify           # 运行构建、Lint、Go/TS 测试、契约校验与打包冒烟
+```
+
+常用定向命令：
+
+```bash
+pnpm test:go          # Go vet 与测试
+pnpm test:ts          # 各包单元测试
+pnpm test:contracts   # TS/Go Schema、校验、迁移与 .dfpkg 一致性测试
+pnpm pack:sdk         # 打包 5 个 SDK 包的离线 tarball
 ```
 
 ## 目录结构
 
 ```text
-schema/       规范 JSON Schema 与跨语言一致性测试矩阵
+schema/       规范 JSON Schema（KDoc V1、.dfpkg）、fixtures 与迁移用例
 kdoc/         Go 核心库（校验、迁移、索引提取、块级 Patch、权限规则）
 transfer/     Go 多格式转换器（Markdown、DOCX、Typst、EPUB、ReqIF、.dfpkg）
-cmd/          跨语言一致性校验 CLI
+cmd/          跨语言契约矩阵 CLI 工具
 packages/     5 个 @jacktea/kdoc-* TypeScript SDK 包
 playground/   独立的 React + Vite 交互演示应用
 scripts/      代码生成、样式编译、契约测试与打包脚本
