@@ -1,0 +1,544 @@
+{
+  "exportId": "sample-collab-001",
+  "protocolVersion": 1,
+  "sourceFormat": "docx",
+  "exportMode": "collaboration",
+  "scopeType": "specification",
+  "scopeId": "spec-srs-001",
+  "baseRevision": 12,
+  "createdAt": "2026-01-01T00:00:00Z",
+  "createdBy": "docfabric-sample-generator",
+  "bookmarkMap": {
+    "_df_b_087e35500b": {
+      "kind": "block",
+      "targetId": "blk-risk1-p1",
+      "sectionId": "sec-risk-1"
+    },
+    "_df_b_25d7a639d8": {
+      "kind": "block",
+      "targetId": "blk-req1-cb",
+      "sectionId": "sec-req-1"
+    },
+    "_df_b_34c77623e5": {
+      "kind": "block",
+      "targetId": "blk-h1",
+      "sectionId": "sec-h1"
+    },
+    "_df_b_3711419f7d": {
+      "kind": "block",
+      "targetId": "blk-info-p1",
+      "sectionId": "sec-info-1"
+    },
+    "_df_b_3e627c09ac": {
+      "kind": "block",
+      "targetId": "blk-req11-p1",
+      "sectionId": "sec-req-1-1"
+    },
+    "_df_b_59122bf7ab": {
+      "kind": "block",
+      "targetId": "blk-h2",
+      "sectionId": "sec-h2"
+    },
+    "_df_b_594dfb99a6": {
+      "kind": "block",
+      "targetId": "blk-req1-tbl",
+      "sectionId": "sec-req-1"
+    },
+    "_df_b_814203ece5": {
+      "kind": "block",
+      "targetId": "blk-req1-img-png",
+      "sectionId": "sec-req-1"
+    },
+    "_df_b_82b974898e": {
+      "kind": "block",
+      "targetId": "blk-tc1-p1",
+      "sectionId": "sec-tc-1"
+    },
+    "_df_b_9c58449adb": {
+      "kind": "block",
+      "targetId": "blk-req1-ul",
+      "sectionId": "sec-req-1"
+    },
+    "_df_b_9d696fd612": {
+      "kind": "block",
+      "targetId": "blk-req1-p1",
+      "sectionId": "sec-req-1"
+    },
+    "_df_b_c54b11cd1b": {
+      "kind": "block",
+      "targetId": "blk-reqro-p1",
+      "sectionId": "sec-req-ro"
+    },
+    "_df_b_e7a58629f0": {
+      "kind": "block",
+      "targetId": "blk-req1-img-svg",
+      "sectionId": "sec-req-1"
+    },
+    "_df_b_eb490a3b09": {
+      "kind": "block",
+      "targetId": "blk-req1-callout",
+      "sectionId": "sec-req-1"
+    },
+    "_df_s_1375c17813": {
+      "kind": "section",
+      "targetId": "sec-info-1",
+      "sectionId": "sec-info-1"
+    },
+    "_df_s_194d62b2f8": {
+      "kind": "section",
+      "targetId": "sec-h2",
+      "sectionId": "sec-h2"
+    },
+    "_df_s_3cc47190b2": {
+      "kind": "section",
+      "targetId": "sec-req-ro",
+      "sectionId": "sec-req-ro"
+    },
+    "_df_s_4782aa4284": {
+      "kind": "section",
+      "targetId": "sec-tc-1",
+      "sectionId": "sec-tc-1"
+    },
+    "_df_s_4ca0ed919a": {
+      "kind": "section",
+      "targetId": "sec-risk-1",
+      "sectionId": "sec-risk-1"
+    },
+    "_df_s_5fc7a78307": {
+      "kind": "section",
+      "targetId": "sec-h1",
+      "sectionId": "sec-h1"
+    },
+    "_df_s_8d67128de6": {
+      "kind": "section",
+      "targetId": "sec-req-1",
+      "sectionId": "sec-req-1"
+    },
+    "_df_s_fbd9d16379": {
+      "kind": "section",
+      "targetId": "sec-req-1-1",
+      "sectionId": "sec-req-1-1"
+    }
+  },
+  "sectionMeta": {
+    "sec-h1": {
+      "sectionId": "sec-h1",
+      "objectId": "obj-h1",
+      "roleKind": "heading",
+      "sourceSpecId": "spec-srs-001",
+      "hierarchyDepth": 1,
+      "reqNestingLevel": 0,
+      "title": "系统总体要求"
+    },
+    "sec-h2": {
+      "sectionId": "sec-h2",
+      "objectId": "obj-h2",
+      "roleKind": "heading",
+      "sourceSpecId": "spec-srs-001",
+      "hierarchyDepth": 2,
+      "reqNestingLevel": 0,
+      "title": "验证与风险"
+    },
+    "sec-info-1": {
+      "sectionId": "sec-info-1",
+      "objectId": "obj-info-1",
+      "roleKind": "information",
+      "sourceSpecId": "spec-srs-001",
+      "reqNestingLevel": 0
+    },
+    "sec-req-1": {
+      "sectionId": "sec-req-1",
+      "objectId": "obj-req-1",
+      "roleKind": "requirement",
+      "sourceSpecId": "spec-srs-001",
+      "reqNestingLevel": 0,
+      "foreignKey": "SYS-001",
+      "title": "供电电压要求"
+    },
+    "sec-req-1-1": {
+      "sectionId": "sec-req-1-1",
+      "objectId": "obj-req-1-1",
+      "roleKind": "requirement",
+      "sourceSpecId": "spec-srs-001",
+      "reqNestingLevel": 1,
+      "foreignKey": "SYS-001-1",
+      "title": "纹波与反接保护"
+    },
+    "sec-req-ro": {
+      "sectionId": "sec-req-ro",
+      "objectId": "obj-req-ro",
+      "roleKind": "requirement",
+      "sourceSpecId": "spec-srs-001",
+      "reqNestingLevel": 0,
+      "foreignKey": "SYS-002",
+      "title": "安全合规约束",
+      "readOnly": true
+    },
+    "sec-risk-1": {
+      "sectionId": "sec-risk-1",
+      "objectId": "obj-risk-1",
+      "roleKind": "risk",
+      "sourceSpecId": "spec-srs-001",
+      "reqNestingLevel": 0,
+      "foreignKey": "RSK-001",
+      "title": "散热失效风险"
+    },
+    "sec-tc-1": {
+      "sectionId": "sec-tc-1",
+      "objectId": "obj-tc-1",
+      "roleKind": "testcase",
+      "sourceSpecId": "spec-srs-001",
+      "reqNestingLevel": 0,
+      "foreignKey": "TC-001",
+      "title": "满载供电验证"
+    }
+  },
+  "baseDocument": {
+    "content": [
+      {
+        "content": [
+          {
+            "attrs": {
+              "level": 1,
+              "numbering": true
+            },
+            "content": [
+              {
+                "text": "系统总体要求",
+                "type": "text"
+              }
+            ],
+            "id": "blk-h1",
+            "type": "heading"
+          }
+        ],
+        "id": "sec-h1",
+        "type": "section"
+      },
+      {
+        "content": [
+          {
+            "content": [
+              {
+                "text": "本说明段用于介绍供电与散热指标的适用范围，无需求编号且不计入覆盖率。",
+                "type": "text"
+              }
+            ],
+            "id": "blk-info-p1",
+            "type": "paragraph"
+          }
+        ],
+        "id": "sec-info-1",
+        "type": "section"
+      },
+      {
+        "content": [
+          {
+            "content": [
+              {
+                "text": "系统应在全工况下提供稳定的 ",
+                "type": "text"
+              },
+              {
+                "marks": [
+                  {
+                    "type": "bold"
+                  }
+                ],
+                "text": "12V DC",
+                "type": "text"
+              },
+              {
+                "text": " 供电输出。",
+                "type": "text"
+              }
+            ],
+            "id": "blk-req1-p1",
+            "type": "paragraph"
+          },
+          {
+            "content": [
+              {
+                "content": [
+                  {
+                    "content": [
+                      {
+                        "text": "额定电流 \u003e= 5A",
+                        "type": "text"
+                      }
+                    ],
+                    "id": "blk-req1-lip1",
+                    "type": "paragraph"
+                  }
+                ],
+                "id": "blk-req1-li1",
+                "type": "listItem"
+              },
+              {
+                "content": [
+                  {
+                    "content": [
+                      {
+                        "text": "过压保护响应 \u003c= 10ms",
+                        "type": "text"
+                      }
+                    ],
+                    "id": "blk-req1-lip2",
+                    "type": "paragraph"
+                  }
+                ],
+                "id": "blk-req1-li2",
+                "type": "listItem"
+              }
+            ],
+            "id": "blk-req1-ul",
+            "type": "bulletList"
+          },
+          {
+            "content": [
+              {
+                "content": [
+                  {
+                    "content": [
+                      {
+                        "content": [
+                          {
+                            "text": "参数",
+                            "type": "text"
+                          }
+                        ],
+                        "id": "blk-req1-thp1",
+                        "type": "paragraph"
+                      }
+                    ],
+                    "id": "blk-req1-th1",
+                    "type": "tableHeader"
+                  },
+                  {
+                    "content": [
+                      {
+                        "content": [
+                          {
+                            "text": "要求",
+                            "type": "text"
+                          }
+                        ],
+                        "id": "blk-req1-thp2",
+                        "type": "paragraph"
+                      }
+                    ],
+                    "id": "blk-req1-th2",
+                    "type": "tableHeader"
+                  }
+                ],
+                "id": "blk-req1-tr1",
+                "type": "tableRow"
+              },
+              {
+                "content": [
+                  {
+                    "content": [
+                      {
+                        "content": [
+                          {
+                            "text": "电压精度",
+                            "type": "text"
+                          }
+                        ],
+                        "id": "blk-req1-tdp1",
+                        "type": "paragraph"
+                      }
+                    ],
+                    "id": "blk-req1-td1",
+                    "type": "tableCell"
+                  },
+                  {
+                    "content": [
+                      {
+                        "content": [
+                          {
+                            "text": "±2%",
+                            "type": "text"
+                          }
+                        ],
+                        "id": "blk-req1-tdp2",
+                        "type": "paragraph"
+                      }
+                    ],
+                    "id": "blk-req1-td2",
+                    "type": "tableCell"
+                  }
+                ],
+                "id": "blk-req1-tr2",
+                "type": "tableRow"
+              }
+            ],
+            "id": "blk-req1-tbl",
+            "type": "table"
+          },
+          {
+            "attrs": {
+              "language": "go",
+              "title": "电压校验示例"
+            },
+            "content": [
+              {
+                "text": "// 检查输入电压是否处于安全区间\nif voltage \u003c 11.76 || voltage \u003e 12.24 {\n    return ErrOutOfRange\n}",
+                "type": "text"
+              }
+            ],
+            "id": "blk-req1-cb",
+            "type": "codeBlock"
+          },
+          {
+            "attrs": {
+              "altText": "电源模块拓扑图",
+              "assetId": "sample-asset-png"
+            },
+            "id": "blk-req1-img-png",
+            "type": "image"
+          },
+          {
+            "attrs": {
+              "altText": "保护逻辑矢量图",
+              "assetId": "sample-asset-svg"
+            },
+            "id": "blk-req1-img-svg",
+            "type": "image"
+          },
+          {
+            "attrs": {
+              "kind": "warning"
+            },
+            "content": [
+              {
+                "content": [
+                  {
+                    "text": "该提示块为非白名单扩展块，导出时记入 degradedBlockIds。",
+                    "type": "text"
+                  }
+                ],
+                "id": "blk-req1-co-p1",
+                "type": "paragraph"
+              }
+            ],
+            "id": "blk-req1-callout",
+            "type": "callout"
+          }
+        ],
+        "id": "sec-req-1",
+        "type": "section"
+      },
+      {
+        "content": [
+          {
+            "content": [
+              {
+                "text": "满载纹波峰峰值应小于 50mV，并支持反接保护。",
+                "type": "text"
+              }
+            ],
+            "id": "blk-req11-p1",
+            "type": "paragraph"
+          }
+        ],
+        "id": "sec-req-1-1",
+        "type": "section"
+      },
+      {
+        "content": [
+          {
+            "content": [
+              {
+                "text": "该条款已获批准基线冻结，仅供查阅或添加批注。",
+                "type": "text"
+              }
+            ],
+            "id": "blk-reqro-p1",
+            "type": "paragraph"
+          }
+        ],
+        "id": "sec-req-ro",
+        "type": "section"
+      },
+      {
+        "content": [
+          {
+            "attrs": {
+              "level": 2,
+              "numbering": true,
+              "numberingStart": 5
+            },
+            "content": [
+              {
+                "text": "验证与风险",
+                "type": "text"
+              }
+            ],
+            "id": "blk-h2",
+            "type": "heading"
+          }
+        ],
+        "id": "sec-h2",
+        "type": "section"
+      },
+      {
+        "content": [
+          {
+            "content": [
+              {
+                "text": "在 5A 恒流负载下连续运行 4 小时，确认电压稳定在 11.76V～12.24V。",
+                "type": "text"
+              }
+            ],
+            "id": "blk-tc1-p1",
+            "type": "paragraph"
+          }
+        ],
+        "id": "sec-tc-1",
+        "type": "section"
+      },
+      {
+        "content": [
+          {
+            "content": [
+              {
+                "text": "高温密闭环境下风扇堵转可能导致电源热保护关断。",
+                "type": "text"
+              }
+            ],
+            "id": "blk-risk1-p1",
+            "type": "paragraph"
+          }
+        ],
+        "id": "sec-risk-1",
+        "type": "section"
+      }
+    ],
+    "schema": "kdoc",
+    "type": "document",
+    "version": 1
+  },
+  "assetFingerprints": {
+    "sample-asset-png": {
+      "sha256": "416736956f435f401945e1276276b0b0ea52a554d181c8d01a38d6960cb9f04e",
+      "mimeType": "image/png",
+      "width": 240,
+      "height": 120,
+      "dHash": "0000006060600000"
+    },
+    "sample-asset-svg": {
+      "sha256": "9aee37a7b3716f569755214122f3d04321fdcd4fca69ff79c494c742b8bc87f3",
+      "mimeType": "image/svg+xml",
+      "width": 120,
+      "height": 60,
+      "dHash": "2449272323232449"
+    }
+  },
+  "readonlyMarkers": [
+    "〔只读〕"
+  ],
+  "degradedBlockIds": [
+    "blk-req1-callout"
+  ]
+}

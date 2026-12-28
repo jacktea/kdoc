@@ -1,0 +1,29 @@
+{
+  "name": "@jacktea/kdoc-playground",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "lint": "prettier --no-error-on-unmatched-pattern --check package.json tsconfig.json vite.config.ts index.html \"src/**/*.{ts,tsx,css}\" && tsc --noEmit",
+    "format": "prettier --no-error-on-unmatched-pattern --write package.json tsconfig.json vite.config.ts index.html \"src/**/*.{ts,tsx,css}\""
+  },
+  "dependencies": {
+    "@jacktea/kdoc-diff": "workspace:*",
+    "@jacktea/kdoc-editor": "workspace:*",
+    "@jacktea/kdoc-markdown": "workspace:*",
+    "@jacktea/kdoc-renderer": "workspace:*",
+    "@jacktea/kdoc-tiptap": "workspace:*",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "prettier": "3.10.1",
+    "typescript": "5.9.3",
+    "vite": "8.3.8"
+  }
+}

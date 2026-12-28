@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.cache/
+.vite/
+go.work
+go.work.sum
+*.tgz
+.DS_Store
+coverage/
+tmp/

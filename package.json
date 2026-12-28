@@ -1,0 +1,43 @@
+{
+  "name": "@jacktea/kdoc-workspace",
+  "private": true,
+  "version": "0.0.1",
+  "description": "Standalone KDoc schema, Go core/transfer codecs, and @jacktea/kdoc-* TypeScript SDK packages",
+  "license": "AGPL-3.0-only",
+  "packageManager": "pnpm@12.21.0",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jacktea/kdoc.git"
+  },
+  "scripts": {
+    "codegen": "node scripts/kdoc-go-codegen.mjs write && node scripts/kdoc-tiptap-codegen.mjs write && node scripts/generate-katex-assets.mjs write && node scripts/generate-kdoc-editor-styles.mjs write && node scripts/build-kdoc-styles.mjs sync-diff-shadow",
+    "codegen:check": "node scripts/kdoc-go-codegen.mjs check && node scripts/kdoc-tiptap-codegen.mjs check && node scripts/generate-katex-assets.mjs check && node scripts/generate-kdoc-editor-styles.mjs check",
+    "build:packages": "pnpm --dir packages/kdoc-markdown run build && pnpm --dir packages/kdoc-tiptap run build && pnpm --dir packages/kdoc-renderer run build && pnpm --dir packages/kdoc-diff run build && pnpm --dir packages/kdoc-editor run build",
+    "build": "pnpm run build:packages && pnpm --dir playground run build",
+    "lint:scripts": "prettier --check package.json pnpm-workspace.yaml tsconfig.json \"scripts/**/*.mjs\" && tsc --noEmit",
+    "lint": "node scripts/check-sdk-boundaries.mjs && pnpm run codegen:check && pnpm run lint:scripts && pnpm -r run lint",
+    "format": "prettier --write package.json pnpm-workspace.yaml tsconfig.json \"scripts/**/*.mjs\" && pnpm -r run format",
+    "test:go": "GOTOOLCHAIN=local CGO_ENABLED=0 go vet ./... && GOTOOLCHAIN=local CGO_ENABLED=0 go test -count=1 ./...",
+    "test:ts": "pnpm -r --filter \"./packages/*\" run test",
+    "test:contracts": "GOTOOLCHAIN=local CGO_ENABLED=0 node --test scripts/kdoc-contract.test.mjs scripts/kdoc-validator.test.mjs scripts/kdoc-migration.test.mjs scripts/package-contract.test.mjs",
+    "test": "pnpm run build:packages && pnpm run test:go && pnpm run test:ts && pnpm run test:contracts",
+    "pack:sdk": "node scripts/pack-sdk.mjs",
+    "smoke:pack": "node scripts/smoke-pack.mjs",
+    "dev:watch": "node scripts/dev-watch.mjs",
+    "dev:playground": "pnpm --dir playground run dev",
+    "verify": "pnpm run build && pnpm run lint && pnpm run test:go && pnpm run test:ts && pnpm run test:contracts && pnpm run smoke:pack"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "@vitejs/plugin-react": "6.3.0",
+    "ajv": "8.17.1",
+    "prettier": "3.10.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "5.9.3",
+    "vite": "8.3.8"
+  }
+}

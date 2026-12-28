@@ -1,0 +1,139 @@
+:root {
+  color-scheme: light;
+  --pg-bg: #f6f7f9;
+  --pg-surface: #ffffff;
+  --pg-border: #d9dee5;
+  --pg-text: #1c2430;
+  --pg-accent: #1a5e48;
+  --pg-accent-fg: #ffffff;
+}
+
+.pg-shell[data-theme="dark"] {
+  color-scheme: dark;
+  --pg-bg: #11161d;
+  --pg-surface: #18202a;
+  --pg-border: #2c3846;
+  --pg-text: #e6edf3;
+  --pg-accent: #3fb984;
+  --pg-accent-fg: #0c1317;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  font-family:
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    "PingFang SC",
+    sans-serif;
+}
+
+.pg-shell {
+  min-height: 100vh;
+  background: var(--pg-bg);
+  color: var(--pg-text);
+  display: flex;
+  flex-direction: column;
+}
+
+.pg-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px;
+  background: var(--pg-surface);
+  border-bottom: 1px solid var(--pg-border);
+}
+
+.pg-brand {
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.pg-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.pg-controls button {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: 1px solid var(--pg-border);
+  background: var(--pg-surface);
+  color: var(--pg-text);
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.pg-controls button.is-active {
+  background: var(--pg-accent);
+  border-color: var(--pg-accent);
+  color: var(--pg-accent-fg);
+}
+
+.pg-sep {
+  width: 1px;
+  height: 18px;
+  background: var(--pg-border);
+}
+
+.pg-main {
+  max-width: 1120px;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 20px auto;
+  padding: 20px;
+  background: var(--pg-surface);
+  border: 1px solid var(--pg-border);
+  border-radius: 10px;
+}
+
+.pg-custom-block {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--pg-border);
+  border-radius: 8px;
+  background: var(--pg-bg);
+}
+
+.pg-custom-badge {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--pg-accent);
+  color: var(--pg-accent-fg);
+}
+
+.pg-html-split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.pg-html-source {
+  margin: 0;
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid var(--pg-border);
+  background: var(--pg-bg);
+  overflow: auto;
+  font-size: 12px;
+}
+
+@media (max-width: 768px) {
+  .pg-html-split {
+    grid-template-columns: 1fr;
+  }
+}
