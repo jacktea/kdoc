@@ -103,6 +103,77 @@ func TestParseXMLTree_MultiChunkCharData(t *testing.T) {
 	}
 }
 
+func TestParseXMLTree_MultiChunkFrameReuseNoLeak(t *testing.T) {
+	// Repeated sibling and nested elements at the same stack depths exercise
+	// frame reuse across single-chunk, empty, multi-chunk, and >4096-byte texts.
+	var b strings.Builder
+	b.WriteString(`<root>`)
+	const repeats = 40
+	for i := 0; i < repeats; i++ {
+		if i%4 == 0 {
+			fmt.Fprintf(&b, `<item>head-%d<!--c1-->mid-%d<!--c2-->tail-%d</item>`, i, i, i)
+		} else if i%4 == 1 {
+			fmt.Fprintf(&b, `<item>s%d</item>`, i)
+		} else if i%4 == 2 {
+			b.WriteString(`<item/>`)
+		} else {
+			fmt.Fprintf(&b, `<item>x<!--c-->y-%d</item>`, i)
+		}
+	}
+	b.WriteString(`<huge>`)
+	b.WriteString(strings.Repeat("H", 2500))
+	b.WriteString(`<!--split-->`)
+	b.WriteString(strings.Repeat("T", 2500))
+	b.WriteString(`</huge>`)
+	b.WriteString(`<after>ok<!--c-->1</after>`)
+	b.WriteString(`<group><nested>g1a<!--c-->g1b</nested></group>`)
+	b.WriteString(`<group><nested>g2<!--c-->!</nested></group>`)
+	b.WriteString(`<group><nested>solo</nested></group>`)
+	b.WriteString(`</root>`)
+
+	root, err := parseXMLTree([]byte(b.String()))
+	if err != nil {
+		t.Fatalf("parseXMLTree failed: %v", err)
+	}
+	items := root.children("item")
+	if len(items) != repeats {
+		t.Fatalf("len(items) = %d, want %d", len(items), repeats)
+	}
+	for i, it := range items {
+		var want string
+		switch i % 4 {
+		case 0:
+			want = fmt.Sprintf("head-%dmid-%dtail-%d", i, i, i)
+		case 1:
+			want = fmt.Sprintf("s%d", i)
+		case 2:
+			want = ""
+		case 3:
+			want = fmt.Sprintf("xy-%d", i)
+		}
+		if it.Text != want {
+			t.Fatalf("item[%d].Text = %q, want %q", i, it.Text, want)
+		}
+	}
+	wantHuge := strings.Repeat("H", 2500) + strings.Repeat("T", 2500)
+	if got := root.child("huge").Text; got != wantHuge {
+		t.Fatalf("huge.Text len=%d, want %d", len(got), len(wantHuge))
+	}
+	if got := root.child("after").Text; got != "ok1" {
+		t.Fatalf("after.Text = %q, want %q", got, "ok1")
+	}
+	groups := root.children("group")
+	wantNested := []string{"g1ag1b", "g2!", "solo"}
+	if len(groups) != len(wantNested) {
+		t.Fatalf("len(groups) = %d, want %d", len(groups), len(wantNested))
+	}
+	for i, want := range wantNested {
+		if got := groups[i].child("nested").Text; got != want {
+			t.Fatalf("group[%d].nested.Text = %q, want %q", i, got, want)
+		}
+	}
+}
+
 func TestParseXMLTree_MaxDepthEnforcement(t *testing.T) {
 	buildNested := func(depth int) []byte {
 		var b strings.Builder

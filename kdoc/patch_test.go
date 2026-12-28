@@ -556,6 +556,7 @@ func TestNormalizeArraysInPlacePreservesNormalizedPointers(t *testing.T) {
 				"type": "custom",
 				"meta": map[string]any{
 					"i64": int64(3),
+					"uptr": uintptr(7),
 					"f32": float32(4.5),
 					"bad": json.Number("not-a-number"),
 				},
@@ -592,7 +593,10 @@ func TestNormalizeArraysInPlacePreservesNormalizedPointers(t *testing.T) {
 		t.Fatalf("nil []Block not normalized to empty []any: %#v", content[2].(map[string]any)["content"])
 	}
 	meta := content[3].(map[string]any)["meta"].(map[string]any)
-	if meta["i64"] != float64(3) || meta["f32"] != float64(4.5) || meta["bad"] != "not-a-number" {
+	if meta["i64"] != float64(3) || meta["uptr"] != float64(7) || meta["f32"] != float64(4.5) || meta["bad"] != "not-a-number" {
 		t.Fatalf("scalar meta not normalized: %#v", meta)
+	}
+	if got := cloneNormalized(uintptr(11)); got != float64(11) {
+		t.Fatalf("cloneNormalized(uintptr(11)) = %#v, want float64(11)", got)
 	}
 }

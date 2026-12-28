@@ -11,6 +11,7 @@ import (
 	"github.com/jacktea/kdoc/kdoc"
 	"github.com/jacktea/kdoc/transfer"
 	"github.com/jacktea/kdoc/transfer/docx"
+	"github.com/jacktea/kdoc/transfer/internal/kdocclone"
 )
 
 const (
@@ -547,7 +548,7 @@ func Analyze(docxBytes []byte, opts AnalyzeOptions) (*ImportReport, error) {
 				rewriteRatio = 1.0 - sim
 			}
 
-			impForDiff := cloneMap(candNormByIdx[ci])
+			impForDiff := kdocclone.CloneMap(candNormByIdx[ci])
 			impForDiff["id"] = baseID
 			// Align base/imported child block IDs directly at section level so
 			// PinnedRightToLeftID (_df_b_* indices) matches section children 1:1.

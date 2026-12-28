@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"sort"
 	"testing"
+
+	"github.com/jacktea/kdoc/transfer/internal/kdocclone"
 )
 
 func referenceLIS(pairs []inheritPair) int {
@@ -136,7 +138,7 @@ func TestSharedCanonicalNormalizationFixture(t *testing.T) {
 			}
 			if entry.KDocValid && entry.ExpectEqual {
 				leftID, _ := entry.LeftBlock["id"].(string)
-				rightCopy := cloneGenericMap(entry.RightBlock)
+				rightCopy := kdocclone.CloneMap(entry.RightBlock)
 				rightCopy["id"] = "b_imp_reassigned"
 				existing := map[string]any{
 					"schema":  "kdoc",

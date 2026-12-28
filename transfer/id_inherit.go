@@ -165,7 +165,7 @@ func InheritBlockIDsWithOptions(existingBody, importedBody map[string]any, opts 
 	if importedBody == nil {
 		return nil
 	}
-	cloned := cloneGenericMap(importedBody)
+	cloned := kdocclone.CloneMap(importedBody)
 	if existingBody == nil {
 		return cloned
 	}
@@ -192,10 +192,6 @@ func InheritBlockIDsWithOptions(existingBody, importedBody map[string]any, opts 
 	alloc := NewBlockIDAllocatorWithUsed(allocUsed)
 	assignInheritedBlockIDs(importedContent, "", inherited, alloc)
 	return cloned
-}
-
-func cloneGenericMap(src map[string]any) map[string]any {
-	return kdocclone.CloneMap(src)
 }
 
 func inheritAlignList(existing, imported []any, parentPath string, claimed map[string]bool, inherited map[string]string) {
@@ -675,22 +671,22 @@ var canonicalEncoderPool = sync.Pool{
 }
 
 type canonicalEncoder struct {
-	buf     bytes.Buffer
-	markBuf bytes.Buffer
-	candBuf bytes.Buffer
+	buf        bytes.Buffer
+	markBuf    bytes.Buffer
+	scratchBuf bytes.Buffer
 }
 
 func acquireCanonicalEncoder() *canonicalEncoder {
 	enc := canonicalEncoderPool.Get().(*canonicalEncoder)
 	enc.buf.Reset()
 	enc.markBuf.Reset()
-	enc.candBuf.Reset()
+	enc.scratchBuf.Reset()
 	return enc
 }
 
 func releaseCanonicalEncoder(enc *canonicalEncoder) {
 	// Drop oversized buffers to avoid retaining unbounded memory in the pool.
-	if enc.buf.Cap() > 1<<20 || enc.markBuf.Cap() > 256<<10 || enc.candBuf.Cap() > 256<<10 {
+	if enc.buf.Cap() > 1<<20 || enc.markBuf.Cap() > 256<<10 || enc.scratchBuf.Cap() > 256<<10 {
 		return
 	}
 	canonicalEncoderPool.Put(enc)
@@ -706,7 +702,7 @@ func canonicalInheritSignature(node map[string]any) string {
 func (e *canonicalEncoder) signature(node map[string]any) string {
 	e.buf.Reset()
 	e.markBuf.Reset()
-	e.candBuf.Reset()
+	e.scratchBuf.Reset()
 	if err := e.writeCanonicalNodeMap(node); err != nil {
 		return ""
 	}
@@ -1367,8 +1363,8 @@ func (e *canonicalEncoder) writeCanonicalMarksTo(dst *bytes.Buffer, marks []any)
 		start int
 		end   int
 	}
-	candBase := e.candBuf.Len()
-	defer e.candBuf.Truncate(candBase)
+	candBase := e.scratchBuf.Len()
+	defer e.scratchBuf.Truncate(candBase)
 
 	var spanBuf [8]markSpan
 	spans := spanBuf[:0]
@@ -1387,32 +1383,32 @@ func (e *canonicalEncoder) writeCanonicalMarksTo(dst *bytes.Buffer, marks []any)
 			typ = "italic"
 		}
 
-		start := e.candBuf.Len()
-		e.candBuf.WriteByte('{')
+		start := e.scratchBuf.Len()
+		e.scratchBuf.WriteByte('{')
 		wroteAttrs := false
 		if am, ok := m["attrs"].(map[string]any); ok {
-			e.candBuf.WriteString(`"attrs":`)
+			e.scratchBuf.WriteString(`"attrs":`)
 			var err error
-			wroteAttrs, err = e.writeCanonicalAttrsTo(&e.candBuf, typ, am)
+			wroteAttrs, err = e.writeCanonicalAttrsTo(&e.scratchBuf, typ, am)
 			if err != nil {
 				return err
 			}
 			if wroteAttrs {
-				e.candBuf.WriteByte(',')
+				e.scratchBuf.WriteByte(',')
 			} else {
-				e.candBuf.Truncate(start + 1)
+				e.scratchBuf.Truncate(start + 1)
 			}
 		}
 		if typ == "textStyle" && !wroteAttrs {
-			e.candBuf.Truncate(start)
+			e.scratchBuf.Truncate(start)
 			continue
 		}
-		e.candBuf.WriteString(`"type":`)
-		writeJSONStringTo(&e.candBuf, typ)
-		e.candBuf.WriteByte('}')
-		end := e.candBuf.Len()
+		e.scratchBuf.WriteString(`"type":`)
+		writeJSONStringTo(&e.scratchBuf, typ)
+		e.scratchBuf.WriteByte('}')
+		end := e.scratchBuf.Len()
 
-		allBytes := e.candBuf.Bytes()
+		allBytes := e.scratchBuf.Bytes()
 		cand := allBytes[start:end]
 		dup := false
 		for _, prev := range spans {
@@ -1422,7 +1418,7 @@ func (e *canonicalEncoder) writeCanonicalMarksTo(dst *bytes.Buffer, marks []any)
 			}
 		}
 		if dup {
-			e.candBuf.Truncate(start)
+			e.scratchBuf.Truncate(start)
 			continue
 		}
 		spans = append(spans, markSpan{start: start, end: end})
@@ -1431,7 +1427,7 @@ func (e *canonicalEncoder) writeCanonicalMarksTo(dst *bytes.Buffer, marks []any)
 		return nil
 	}
 
-	allBytes := e.candBuf.Bytes()
+	allBytes := e.scratchBuf.Bytes()
 	if len(spans) > 1 {
 		for i := 1; i < len(spans); i++ {
 			cur := spans[i]
@@ -1617,18 +1613,18 @@ func canonicalizeInheritMarks(marks []any) []any {
 			continue
 		}
 		outMark := map[string]any{"type": typ}
-		enc.candBuf.Reset()
-		enc.candBuf.WriteByte('{')
+		enc.scratchBuf.Reset()
+		enc.scratchBuf.WriteByte('{')
 		if len(attrs) > 0 {
 			outMark["attrs"] = attrs
-			enc.candBuf.WriteString(`"attrs":`)
-			_, _ = enc.writeCanonicalAttrsTo(&enc.candBuf, typ, attrs)
-			enc.candBuf.WriteByte(',')
+			enc.scratchBuf.WriteString(`"attrs":`)
+			_, _ = enc.writeCanonicalAttrsTo(&enc.scratchBuf, typ, attrs)
+			enc.scratchBuf.WriteByte(',')
 		}
-		enc.candBuf.WriteString(`"type":`)
-		writeJSONStringTo(&enc.candBuf, typ)
-		enc.candBuf.WriteByte('}')
-		key := enc.candBuf.String()
+		enc.scratchBuf.WriteString(`"type":`)
+		writeJSONStringTo(&enc.scratchBuf, typ)
+		enc.scratchBuf.WriteByte('}')
+		key := enc.scratchBuf.String()
 		if !seen[key] {
 			seen[key] = true
 			items = append(items, keyedMark{key: key, val: outMark})

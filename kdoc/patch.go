@@ -176,6 +176,8 @@ func normalizeValueInPlace(value any) (any, bool) {
 		return float64(typed), true
 	case uint64:
 		return float64(typed), true
+	case uintptr:
+		return float64(typed), true
 	case float32:
 		return float64(typed), true
 	case json.Number:
@@ -233,6 +235,8 @@ func cloneNormalized(value any) any {
 	case uint32:
 		return float64(typed)
 	case uint64:
+		return float64(typed)
+	case uintptr:
 		return float64(typed)
 	case float32:
 		return float64(typed)

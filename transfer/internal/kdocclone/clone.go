@@ -56,10 +56,13 @@ func CloneValue(val any) any {
 		}
 		return cloneJSONFallback(v)
 	case map[string]any:
+		if v == nil {
+			return nil
+		}
 		return CloneMap(v)
 	case []any:
 		if v == nil {
-			return []any(nil)
+			return nil
 		}
 		out := make([]any, len(v))
 		for i, item := range v {
@@ -68,16 +71,20 @@ func CloneValue(val any) any {
 		return out
 	case []map[string]any:
 		if v == nil {
-			return []any(nil)
+			return nil
 		}
 		out := make([]any, len(v))
 		for i, item := range v {
+			if item == nil {
+				out[i] = nil
+				continue
+			}
 			out[i] = CloneMap(item)
 		}
 		return out
 	case []string:
 		if v == nil {
-			return []any(nil)
+			return nil
 		}
 		out := make([]any, len(v))
 		for i, item := range v {
@@ -86,7 +93,7 @@ func CloneValue(val any) any {
 		return out
 	case map[string]string:
 		if v == nil {
-			return map[string]any(nil)
+			return nil
 		}
 		out := make(map[string]any, len(v))
 		for k, item := range v {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/jacktea/kdoc/transfer"
 	"github.com/jacktea/kdoc/transfer/docx"
+	"github.com/jacktea/kdoc/transfer/internal/kdocclone"
 )
 
 var defaultSectionKeyRe = regexp.MustCompile(`^\[([A-Za-z][A-Za-z0-9_-]*[0-9A-Za-z])\]\s*(.*)$`)
@@ -46,7 +47,7 @@ type reconstructedSection struct {
 func (rs *reconstructedSection) toKDocSection(id string, opts NormalizeOptions) map[string]any {
 	content := make([]any, 0, len(rs.blocks))
 	for _, b := range rs.blocks {
-		content = append(content, cloneMap(b))
+		content = append(content, kdocclone.CloneMap(b))
 	}
 	if len(content) == 0 {
 		content = []any{emptyParagraphNode(id + "-empty")}
