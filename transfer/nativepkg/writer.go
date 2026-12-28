@@ -2,6 +2,7 @@ package nativepkg
 
 import (
 	"archive/zip"
+	"bufio"
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
@@ -88,12 +89,16 @@ type PackageInput struct {
 	BlobStreams map[string]func() (io.ReadCloser, error)
 }
 
+const streamWriterBufferSize = 64 * 1024
+
 // StreamWriter streams a .dfpkg archive directly to an io.Writer in a single
 // pass while deduplicating blobs by SHA-256 and validating all JSON payloads
 // against pkgschema and kdoc contracts.
 type StreamWriter struct {
-	zw  *zip.Writer
-	cfg WriterConfig
+	zw      *zip.Writer
+	bw      *bufio.Writer
+	copyBuf []byte
+	cfg     WriterConfig
 
 	writtenBlobs    map[string]int64
 	referencedBlobs map[string]bool
@@ -149,8 +154,10 @@ func NewStreamWriter(dst io.Writer, cfg WriterConfig) (*StreamWriter, error) {
 		return nil, newPackageError(ErrCodeValidationFailed, ErrValidationFailed, "/stats/skippedUnapprovedCount", "skippedUnapprovedCount cannot be negative", nil)
 	}
 
+	bw := bufio.NewWriterSize(dst, streamWriterBufferSize)
 	return &StreamWriter{
-		zw:              zip.NewWriter(dst),
+		zw:              zip.NewWriter(bw),
+		bw:              bw,
 		cfg:             cfg,
 		writtenBlobs:    make(map[string]int64),
 		referencedBlobs: make(map[string]bool),
@@ -229,8 +236,10 @@ func (w *StreamWriter) writeBlobWithMethod(expectedSHA256 string, r io.Reader, m
 	}
 	hasher := sha256.New()
 	limited := io.LimitReader(r, maxBytes+1)
-	buf := make([]byte, 32<<10)
-	written, copyErr := io.CopyBuffer(io.MultiWriter(entryWriter, hasher), limited, buf)
+	if w.copyBuf == nil {
+		w.copyBuf = make([]byte, 32<<10)
+	}
+	written, copyErr := io.CopyBuffer(io.MultiWriter(entryWriter, hasher), limited, w.copyBuf)
 	if copyErr != nil {
 		return BlobRef{}, fmt.Errorf("nativepkg: write blob %s: %w", blobPath, copyErr)
 	}
@@ -820,6 +829,11 @@ func (w *StreamWriter) Close() (*Manifest, error) {
 	if err := w.zw.Close(); err != nil {
 		return nil, fmt.Errorf("nativepkg: close zip writer: %w", err)
 	}
+	if w.bw != nil {
+		if err := w.bw.Flush(); err != nil {
+			return nil, fmt.Errorf("nativepkg: flush zip buffer: %w", err)
+		}
+	}
 	return &manifest, nil
 }
 
@@ -976,13 +990,9 @@ func (w *StreamWriter) verifyBlobWritten(sha256Hex string, expectedBytes int64, 
 }
 
 func (w *StreamWriter) validateAndMarshal(target, entryPath string, value any) ([]byte, error) {
-	rawBytes, err := json.Marshal(value)
+	generic, err := projectForValidation(value)
 	if err != nil {
 		return nil, newPackageError(ErrCodeValidationFailed, ErrValidationFailed, entryPath, fmt.Sprintf("marshal %s failed", target), err)
-	}
-	var generic any
-	if err := json.Unmarshal(rawBytes, &generic); err != nil {
-		return nil, newPackageError(ErrCodeValidationFailed, ErrValidationFailed, entryPath, fmt.Sprintf("decode %s failed", target), err)
 	}
 	verdict, issues, err := pkgschema.Validate(target, generic)
 	if err != nil {
@@ -991,7 +1001,462 @@ func (w *StreamWriter) validateAndMarshal(target, entryPath string, value any) (
 	if verdict != kdoc.VerdictValid || len(issues) > 0 {
 		return nil, newPackageError(ErrCodeValidationFailed, ErrValidationFailed, entryPath, fmt.Sprintf("%s failed schema validation (%s)", target, issues[0].Message), nil, issues...)
 	}
+	rawBytes, err := json.Marshal(value)
+	if err != nil {
+		return nil, newPackageError(ErrCodeValidationFailed, ErrValidationFailed, entryPath, fmt.Sprintf("marshal %s failed", target), err)
+	}
 	return rawBytes, nil
+}
+
+func projectForValidation(value any) (any, error) {
+	switch v := value.(type) {
+	case SpaceSnapshot:
+		return projectSpaceSnapshot(v), nil
+	case DocumentMetadata:
+		return projectDocumentMetadata(v), nil
+	case Variant:
+		return projectVariant(v)
+	case []AssetEntry:
+		return projectAssets(v), nil
+	case []DrawingEntry:
+		return projectDrawings(v), nil
+	case []SnippetEntry:
+		return projectSnippets(v)
+	case []FileDocumentEntry:
+		return projectFiles(v), nil
+	case []BoardDocumentEntry:
+		return projectBoards(v), nil
+	case Manifest:
+		return projectManifest(v), nil
+	default:
+		rawBytes, err := json.Marshal(value)
+		if err != nil {
+			return nil, err
+		}
+		var generic any
+		if err := json.Unmarshal(rawBytes, &generic); err != nil {
+			return nil, err
+		}
+		return generic, nil
+	}
+}
+
+func setOptString(dst map[string]any, key string, p *string) {
+	if p != nil {
+		dst[key] = *p
+	}
+}
+
+func setOptInt(dst map[string]any, key string, p *int) {
+	if p != nil {
+		dst[key] = float64(*p)
+	}
+}
+
+func setOptInt64(dst map[string]any, key string, p *int64) {
+	if p != nil {
+		dst[key] = float64(*p)
+	}
+}
+
+func optStringOrNil(p *string) any {
+	if p == nil {
+		return nil
+	}
+	return *p
+}
+
+func projectManifest(m Manifest) map[string]any {
+	var locales any
+	if m.Locales != nil {
+		arr := make([]any, len(m.Locales))
+		for i, loc := range m.Locales {
+			arr[i] = loc
+		}
+		locales = arr
+	}
+	src := make(map[string]any, 5)
+	setOptString(src, "organizationId", m.Source.OrganizationID)
+	setOptString(src, "projectId", m.Source.ProjectID)
+	setOptString(src, "spaceId", m.Source.SpaceID)
+	setOptString(src, "rootNodeId", m.Source.RootNodeID)
+	setOptString(src, "rootDocumentId", m.Source.RootDocumentID)
+
+	stats := map[string]any{
+		"documentCount":          float64(m.Stats.DocumentCount),
+		"variantCount":           float64(m.Stats.VariantCount),
+		"folderCount":            float64(m.Stats.FolderCount),
+		"assetCount":             float64(m.Stats.AssetCount),
+		"drawingCount":           float64(m.Stats.DrawingCount),
+		"snippetCount":           float64(m.Stats.SnippetCount),
+		"blobCount":              float64(m.Stats.BlobCount),
+		"skippedUnapprovedCount": float64(m.Stats.SkippedUnapprovedCount),
+	}
+	if m.Stats.FileCount != 0 {
+		stats["fileCount"] = float64(m.Stats.FileCount)
+	}
+	if m.Stats.BoardCount != 0 {
+		stats["boardCount"] = float64(m.Stats.BoardCount)
+	}
+
+	var files any
+	if m.Files != nil {
+		arr := make([]any, len(m.Files))
+		for i, fe := range m.Files {
+			arr[i] = map[string]any{
+				"path":   fe.Path,
+				"sha256": fe.SHA256,
+				"bytes":  float64(fe.Bytes),
+			}
+		}
+		files = arr
+	}
+
+	out := map[string]any{
+		"format":            m.Format,
+		"formatVersion":     float64(m.FormatVersion),
+		"kind":              string(m.Kind),
+		"scope":             string(m.Scope),
+		"kdocSchemaVersion": float64(m.KDocSchemaVersion),
+		"exportedAt":        m.ExportedAt,
+		"contentMode":       string(m.ContentMode),
+		"locales":           locales,
+		"source":            src,
+		"stats":             stats,
+		"files":             files,
+	}
+	if m.TemplateMeta != nil {
+		out["templateMeta"] = map[string]any{
+			"name":         m.TemplateMeta.Name,
+			"description":  m.TemplateMeta.Description,
+			"category":     m.TemplateMeta.Category,
+			"titlePattern": m.TemplateMeta.TitlePattern,
+		}
+	}
+	return out
+}
+
+func projectSpaceSnapshot(sp SpaceSnapshot) map[string]any {
+	meta := map[string]any{
+		"originalId":      sp.Space.OriginalID,
+		"name":            sp.Space.Name,
+		"slug":            sp.Space.Slug,
+		"description":     sp.Space.Description,
+		"defaultAudience": sp.Space.DefaultAudience,
+		"defaultLocale":   optStringOrNil(sp.Space.DefaultLocale),
+	}
+	setOptString(meta, "coverImageAssetId", sp.Space.CoverImageAssetID)
+	setOptString(meta, "ownerUserId", sp.Space.OwnerUserID)
+	setOptString(meta, "ownerTeamId", sp.Space.OwnerTeamID)
+
+	var nodes any
+	if sp.Nodes != nil {
+		arr := make([]any, len(sp.Nodes))
+		for i, n := range sp.Nodes {
+			nm := map[string]any{
+				"originalId":       n.OriginalID,
+				"kind":             string(n.Kind),
+				"parentOriginalId": optStringOrNil(n.ParentOriginalID),
+				"position":         float64(n.Position),
+			}
+			if n.DocumentKind != "" {
+				nm["documentKind"] = string(n.DocumentKind)
+			}
+			setOptString(nm, "name", n.Name)
+			setOptString(nm, "slug", n.Slug)
+			if len(n.Labels) > 0 {
+				labels := make(map[string]any, len(n.Labels))
+				for k, v := range n.Labels {
+					labels[k] = v
+				}
+				nm["labels"] = labels
+			}
+			setOptString(nm, "documentId", n.DocumentID)
+			arr[i] = nm
+		}
+		nodes = arr
+	}
+	return map[string]any{
+		"space": meta,
+		"nodes": nodes,
+	}
+}
+
+func projectDocumentMetadata(doc DocumentMetadata) map[string]any {
+	out := map[string]any{
+		"originalId": doc.OriginalID,
+	}
+	if doc.DocumentKind != "" {
+		out["documentKind"] = string(doc.DocumentKind)
+	}
+	if doc.Description != "" {
+		out["description"] = doc.Description
+	}
+	setOptString(out, "slug", doc.Slug)
+	setOptString(out, "reviewDate", doc.ReviewDate)
+	setOptString(out, "expirationDate", doc.ExpirationDate)
+	setOptString(out, "ownerUserId", doc.OwnerUserID)
+	setOptString(out, "createdAt", doc.CreatedAt)
+	setOptString(out, "updatedAt", doc.UpdatedAt)
+	return out
+}
+
+func projectVariant(v Variant) (map[string]any, error) {
+	body, err := projectBodyForValidation(v.Body)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]any{
+		"locale":      v.Locale,
+		"title":       v.Title,
+		"audience":    v.Audience,
+		"sourceState": string(v.SourceState),
+		"body":        body,
+	}
+	setOptInt(out, "sourceRevisionNo", v.SourceRevisionNo)
+	return out, nil
+}
+
+func projectAssets(assets []AssetEntry) any {
+	if assets == nil {
+		return nil
+	}
+	arr := make([]any, len(assets))
+	for i, a := range assets {
+		m := map[string]any{
+			"originalId": a.OriginalID,
+			"name":       a.Name,
+			"mediaType":  a.MediaType,
+			"byteSize":   float64(a.ByteSize),
+			"sha256":     a.SHA256,
+			"blobPath":   a.BlobPath,
+		}
+		setOptString(m, "defaultAltText", a.DefaultAltText)
+		setOptString(m, "folderName", a.FolderName)
+		arr[i] = m
+	}
+	return arr
+}
+
+func projectDrawings(drawings []DrawingEntry) any {
+	if drawings == nil {
+		return nil
+	}
+	arr := make([]any, len(drawings))
+	for i, d := range drawings {
+		m := map[string]any{
+			"originalId":     d.OriginalID,
+			"version":        float64(d.Version),
+			"title":          d.Title,
+			"widthPx":        float64(d.WidthPx),
+			"heightPx":       float64(d.HeightPx),
+			"schemaSha256":   d.SchemaSHA256,
+			"schemaBytes":    float64(d.SchemaBytes),
+			"schemaBlobPath": d.SchemaBlobPath,
+			"svgSha256":      d.SVGSHA256,
+			"svgBytes":       float64(d.SVGBytes),
+			"svgBlobPath":    d.SVGBlobPath,
+		}
+		setOptString(m, "extractedText", d.ExtractedText)
+		setOptString(m, "pngSha256", d.PNGSHA256)
+		setOptInt64(m, "pngBytes", d.PNGBytes)
+		setOptString(m, "pngBlobPath", d.PNGBlobPath)
+		arr[i] = m
+	}
+	return arr
+}
+
+func projectSnippets(snippets []SnippetEntry) (any, error) {
+	if snippets == nil {
+		return nil, nil
+	}
+	arr := make([]any, len(snippets))
+	for i, s := range snippets {
+		var variants any
+		if s.Variants != nil {
+			vArr := make([]any, len(s.Variants))
+			for j, sv := range s.Variants {
+				body, err := projectBodyForValidation(sv.Body)
+				if err != nil {
+					return nil, err
+				}
+				vArr[j] = map[string]any{
+					"locale":     sv.Locale,
+					"bodySha256": sv.BodySHA256,
+					"body":       body,
+				}
+			}
+			variants = vArr
+		}
+		arr[i] = map[string]any{
+			"originalId": s.OriginalID,
+			"name":       s.Name,
+			"revision":   float64(s.Revision),
+			"variants":   variants,
+		}
+	}
+	return arr, nil
+}
+
+func projectFiles(files []FileDocumentEntry) any {
+	if files == nil {
+		return nil
+	}
+	arr := make([]any, len(files))
+	for i, f := range files {
+		m := map[string]any{
+			"documentId":        f.DocumentID,
+			"title":             f.Title,
+			"originalFilename":  f.OriginalFilename,
+			"extension":         f.Extension,
+			"declaredMediaType": f.DeclaredMediaType,
+			"mediaType":         f.MediaType,
+			"byteSize":          float64(f.ByteSize),
+			"sha256":            f.SHA256,
+			"blobPath":          f.BlobPath,
+			"sourceState":       string(f.SourceState),
+			"sourceVersion":     float64(f.SourceVersion),
+		}
+		setOptString(m, "note", f.Note)
+		arr[i] = m
+	}
+	return arr
+}
+
+func projectBoards(boards []BoardDocumentEntry) any {
+	if boards == nil {
+		return nil
+	}
+	arr := make([]any, len(boards))
+	for i, b := range boards {
+		m := map[string]any{
+			"documentId":     b.DocumentID,
+			"title":          b.Title,
+			"sourceState":    string(b.SourceState),
+			"widthPx":        float64(b.WidthPx),
+			"heightPx":       float64(b.HeightPx),
+			"schemaSha256":   b.SchemaSHA256,
+			"schemaBytes":    float64(b.SchemaBytes),
+			"schemaBlobPath": b.SchemaBlobPath,
+			"svgSha256":      b.SVGSHA256,
+			"svgBytes":       float64(b.SVGBytes),
+			"svgBlobPath":    b.SVGBlobPath,
+		}
+		setOptInt(m, "sourceVersion", b.SourceVersion)
+		setOptString(m, "note", b.Note)
+		setOptString(m, "extractedText", b.ExtractedText)
+		setOptString(m, "pngSha256", b.PNGSHA256)
+		setOptInt64(m, "pngBytes", b.PNGBytes)
+		setOptString(m, "pngBlobPath", b.PNGBlobPath)
+		arr[i] = m
+	}
+	return arr
+}
+
+func projectBodyForValidation(body map[string]any) (any, error) {
+	if body == nil {
+		return nil, nil
+	}
+	normalized, _, err := normalizeJSONValueForValidate(body)
+	return normalized, err
+}
+
+// normalizeJSONValueForValidate converts non-float64 numeric scalars inside
+// arbitrary KDoc body trees to float64 without mutating caller containers.
+// Already-canonical float64/string/bool/nil trees allocate zero bytes.
+func normalizeJSONValueForValidate(v any) (any, bool, error) {
+	switch x := v.(type) {
+	case nil, bool, string, float64:
+		return x, false, nil
+	case int:
+		return float64(x), true, nil
+	case int8:
+		return float64(x), true, nil
+	case int16:
+		return float64(x), true, nil
+	case int32:
+		return float64(x), true, nil
+	case int64:
+		return float64(x), true, nil
+	case uint:
+		return float64(x), true, nil
+	case uint8:
+		return float64(x), true, nil
+	case uint16:
+		return float64(x), true, nil
+	case uint32:
+		return float64(x), true, nil
+	case uint64:
+		return float64(x), true, nil
+	case uintptr:
+		return float64(x), true, nil
+	case float32:
+		return float64(x), true, nil
+	case json.Number:
+		f, err := x.Float64()
+		if err != nil {
+			return nil, false, err
+		}
+		return f, true, nil
+	case []any:
+		if x == nil {
+			return nil, true, nil
+		}
+		var copied []any
+		for i, elem := range x {
+			nv, changed, err := normalizeJSONValueForValidate(elem)
+			if err != nil {
+				return nil, false, err
+			}
+			if changed {
+				if copied == nil {
+					copied = make([]any, len(x))
+					copy(copied, x[:i])
+				}
+				copied[i] = nv
+			} else if copied != nil {
+				copied[i] = elem
+			}
+		}
+		if copied != nil {
+			return copied, true, nil
+		}
+		return x, false, nil
+	case map[string]any:
+		if x == nil {
+			return nil, true, nil
+		}
+		var copied map[string]any
+		for k, val := range x {
+			nv, changed, err := normalizeJSONValueForValidate(val)
+			if err != nil {
+				return nil, false, err
+			}
+			if changed {
+				if copied == nil {
+					copied = make(map[string]any, len(x))
+					for pk, pv := range x {
+						copied[pk] = pv
+					}
+				}
+				copied[k] = nv
+			}
+		}
+		if copied != nil {
+			return copied, true, nil
+		}
+		return x, false, nil
+	default:
+		raw, err := json.Marshal(v)
+		if err != nil {
+			return nil, false, err
+		}
+		var generic any
+		if err := json.Unmarshal(raw, &generic); err != nil {
+			return nil, false, err
+		}
+		return generic, true, nil
+	}
 }
 
 func validateSpaceTree(nodes []SpaceNode, maxDepth int) (map[string]int, int, map[string]bool, error) {
