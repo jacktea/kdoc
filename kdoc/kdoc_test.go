@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -385,5 +386,238 @@ func TestSectionExemptFromStructuralNestingAndPreservedInIntegrity(t *testing.T)
 	}
 	if verdict, issues := validator.ValidateIntegrity(parsed); verdict != VerdictValid || len(issues) != 0 {
 		t.Fatalf("ValidateIntegrity = (%q, %v); want valid", verdict, issues)
+	}
+}
+
+func TestInvalidPatternFailsClosedAtValidate(t *testing.T) {
+	schema := map[string]any{
+		"type":      "string",
+		"minLength": float64(5),
+		"pattern":   "[unclosed",
+	}
+	v := New(schema)
+	if issues := v.ValidateStructure("hi"); len(issues) != 1 ||
+		issues[0].Code != "schema" ||
+		!strings.HasPrefix(issues[0].Message, "schema pattern failed to compile: ") {
+		t.Fatalf("ValidateStructure(string) = %v; want single pattern compile error", issues)
+	}
+	issuesNonStr := v.ValidateStructure(float64(42))
+	if len(issuesNonStr) != 1 || issuesNonStr[0].Message != "must be string" {
+		t.Fatalf("ValidateStructure(number) = %v; want [must be string]", issuesNonStr)
+	}
+}
+
+func TestMultipleUnsupportedKeywordsFailClosedDeterministically(t *testing.T) {
+	schema := map[string]any{
+		"type":        "string",
+		"zebraKw":     true,
+		"alphaKw":     true,
+		"middleKw":    true,
+	}
+	v := New(schema)
+	for i := 0; i < 10; i++ {
+		issues := v.ValidateStructure("ok")
+		want := Issue{Path: "", Code: "schema", Message: "unsupported schema keyword 'alphaKw'"}
+		if len(issues) != 1 || issues[0] != want {
+			t.Fatalf("iter %d: issues = %v; want [%v]", i, issues, want)
+		}
+	}
+}
+
+func TestValidatorCompiledEdgeSemantics(t *testing.T) {
+	t.Run("utf16 minLength vs rune maxLength", func(t *testing.T) {
+		v := New(map[string]any{"type": "string", "minLength": float64(2), "maxLength": float64(1)})
+		if issues := v.ValidateStructure("😀"); len(issues) != 0 {
+			t.Fatalf("expected surrogate-pair emoji to satisfy minLength=2 (utf16) and maxLength=1 (rune), got %v", issues)
+		}
+		if issues := v.ValidateStructure("a"); len(issues) != 1 || issues[0].Message != "must have at least 2 characters" {
+			t.Fatalf("expected minLength error for 'a', got %v", issues)
+		}
+		if issues := v.ValidateStructure("ab"); len(issues) != 1 || issues[0].Message != "must have at most 1 characters" {
+			t.Fatalf("expected maxLength error for 'ab', got %v", issues)
+		}
+	})
+
+	t.Run("uniqueItems strings and objects", func(t *testing.T) {
+		v := New(map[string]any{"type": "array", "uniqueItems": true})
+		if issues := v.ValidateStructure([]any{"a", "b", "c"}); len(issues) != 0 {
+			t.Fatalf("unique short strings failed: %v", issues)
+		}
+		if issues := v.ValidateStructure([]any{"a", "b", "a"}); len(issues) != 1 || issues[0].Message != "must have unique items" {
+			t.Fatalf("duplicate short strings = %v", issues)
+		}
+		many := make([]any, 20)
+		for i := range many {
+			many[i] = string(rune('a' + i))
+		}
+		if issues := v.ValidateStructure(many); len(issues) != 0 {
+			t.Fatalf("unique 20 strings failed: %v", issues)
+		}
+		many[19] = "a"
+		if issues := v.ValidateStructure(many); len(issues) != 1 || issues[0].Message != "must have unique items" {
+			t.Fatalf("duplicate 20 strings = %v", issues)
+		}
+		if issues := v.ValidateStructure([]any{map[string]any{"k": float64(1)}, map[string]any{"k": float64(1)}}); len(issues) != 1 || issues[0].Message != "must have unique items" {
+			t.Fatalf("duplicate objects = %v", issues)
+		}
+		if issues := v.ValidateStructure([]any{float64(1), float64(2), "1"}); len(issues) != 0 {
+			t.Fatalf("distinct mixed scalars failed: %v", issues)
+		}
+	})
+
+	t.Run("cyclic oneOf ref terminates", func(t *testing.T) {
+		schema := map[string]any{
+			"oneOf": []any{
+				map[string]any{"$ref": "#/$defs/self"},
+				map[string]any{"type": "string"},
+			},
+			"$defs": map[string]any{
+				"self": map[string]any{
+					"oneOf": []any{
+						map[string]any{"$ref": "#/$defs/self"},
+					},
+				},
+			},
+		}
+		v := New(schema)
+		if issues := v.ValidateStructure("ok"); len(issues) != 0 {
+			t.Fatalf("cyclic oneOf valid string = %v", issues)
+		}
+		if issues := v.ValidateStructure(float64(1)); len(issues) != 1 || issues[0].Message != "must match one allowed node schema" {
+			t.Fatalf("cyclic oneOf invalid number = %v", issues)
+		}
+	})
+
+	t.Run("non-discriminated oneOf overlap and null", func(t *testing.T) {
+		vOverlap := New(map[string]any{
+			"oneOf": []any{
+				map[string]any{"type": "number"},
+				map[string]any{"type": "integer"},
+			},
+		})
+		if issues := vOverlap.ValidateStructure(float64(2)); len(issues) != 1 || issues[0].Message != "must match exactly one allowed schema" {
+			t.Fatalf("overlapping oneOf = %v", issues)
+		}
+		if issues := vOverlap.ValidateStructure(float64(2.5)); len(issues) != 0 {
+			t.Fatalf("non-integer number = %v", issues)
+		}
+	})
+
+	t.Run("escaped json pointer tokens and additionalProperties", func(t *testing.T) {
+		v := New(map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"a/b~c": map[string]any{"type": "string"},
+			},
+			"additionalProperties": false,
+		})
+		issues := v.ValidateStructure(map[string]any{"a/b~c": float64(1), "z/y": true, "x~w": true})
+		want := []Issue{
+			{Path: "/a~1b~0c", Code: "schema", Message: "must be string"},
+			{Path: "/x~0w", Code: "schema", Message: "unexpected property"},
+			{Path: "/z~1y", Code: "schema", Message: "unexpected property"},
+		}
+		if !reflect.DeepEqual(issues, want) {
+			t.Fatalf("issues = %v; want %v", issues, want)
+		}
+	})
+
+	t.Run("const and enum edge values", func(t *testing.T) {
+		vNil := New(map[string]any{"const": nil})
+		if issues := vNil.ValidateStructure(nil); len(issues) != 0 {
+			t.Fatalf("const nil failed: %v", issues)
+		}
+		if issues := vNil.ValidateStructure(false); len(issues) != 1 {
+			t.Fatalf("const nil accepted false")
+		}
+		vFalse := New(map[string]any{"const": false})
+		if issues := vFalse.ValidateStructure(false); len(issues) != 0 {
+			t.Fatalf("const false failed: %v", issues)
+		}
+		vZero := New(map[string]any{"const": float64(0)})
+		if issues := vZero.ValidateStructure(float64(0)); len(issues) != 0 {
+			t.Fatalf("const 0 failed: %v", issues)
+		}
+		vEnum := New(map[string]any{"enum": []any{"left", "right"}})
+		if issues := vEnum.ValidateStructure("left"); len(issues) != 0 {
+			t.Fatalf("string enum valid failed: %v", issues)
+		}
+		if issues := vEnum.ValidateStructure("center"); len(issues) != 1 {
+			t.Fatalf("string enum invalid passed")
+		}
+		if issues := vEnum.ValidateStructure(float64(1)); len(issues) != 1 {
+			t.Fatalf("string enum non-string passed")
+		}
+	})
+
+	t.Run("provider discriminator and non-string discriminator", func(t *testing.T) {
+		v := NewFormal()
+		var badEmbed any
+		if err := json.Unmarshal([]byte(doc(`{"type":"embed","id":"e1","attrs":{"provider":"other","resourceId":"abc"}}`)), &badEmbed); err != nil {
+			t.Fatal(err)
+		}
+		verdict, issues := v.Validate(badEmbed)
+		want := Issue{Path: "/content/0/attrs", Code: "schema", Message: "no allowed node schema matches provider 'other'"}
+		if verdict != VerdictInvalid || len(issues) != 1 || issues[0] != want {
+			t.Fatalf("bad provider = (%q, %v); want [%v]", verdict, issues, want)
+		}
+		var nonStrDisc any
+		if err := json.Unmarshal([]byte(doc(`{"type":123,"id":"e2"}`)), &nonStrDisc); err != nil {
+			t.Fatal(err)
+		}
+		verdict, issues = v.Validate(nonStrDisc)
+		want = Issue{Path: "/content/0", Code: "schema", Message: "must match one allowed node schema"}
+		if verdict != VerdictInvalid || len(issues) != 1 || issues[0] != want {
+			t.Fatalf("non-string type = (%q, %v); want [%v]", verdict, issues, want)
+		}
+	})
+}
+
+func TestNewFormalCachedSingletonAndConcurrentValidate(t *testing.T) {
+	v1 := NewFormal()
+	v2 := FormalSchema(FormalSchemaID)
+	if v1 != v2 {
+		t.Fatalf("expected NewFormal() and FormalSchema(FormalSchemaID) to return the same cached *Validator")
+	}
+
+	var validDoc, invalidDoc any
+	if err := json.Unmarshal([]byte(doc(`{"type":"paragraph","id":"p1","content":[{"type":"text","text":"hello","marks":[{"type":"link","attrs":{"href":"https://example.org"}}]}]}`)), &validDoc); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(doc(`{"type":"html","id":"bad"}`)), &invalidDoc); err != nil {
+		t.Fatal(err)
+	}
+
+	var wg sync.WaitGroup
+	errs := make(chan string, 32)
+	for i := 0; i < 16; i++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for j := 0; j < 20; j++ {
+				v := NewFormal()
+				if v != v1 {
+					errs <- "NewFormal returned different pointer"
+					return
+				}
+				if verdict, issues := v.Validate(validDoc); verdict != VerdictValid || len(issues) != 0 {
+					errs <- "validDoc failed"
+					return
+				}
+				if verdict, issues := v.ValidateIntegrity(validDoc); verdict != VerdictValid || len(issues) != 0 {
+					errs <- "ValidateIntegrity failed"
+					return
+				}
+				if verdict, issues := v.Validate(invalidDoc); verdict != VerdictInvalid || len(issues) != 1 {
+					errs <- "invalidDoc failed"
+					return
+				}
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for msg := range errs {
+		t.Fatal(msg)
 	}
 }
