@@ -9,6 +9,7 @@ import (
 
 	"github.com/jacktea/kdoc/kdoc"
 	"github.com/jacktea/kdoc/transfer"
+	"github.com/jacktea/kdoc/transfer/internal/kdocclone"
 )
 
 const (
@@ -887,7 +888,7 @@ func BuildAndValidateNextDocument(
 			})
 			continue
 		}
-		candidate, err := applyItemMutation(cloneMap(currentDoc), it, dec, cloneBoolMap(baseIDs))
+		candidate, err := applyItemMutation(kdocclone.CloneMap(currentDoc), it, dec, cloneBoolMap(baseIDs))
 		if err != nil {
 			out.OK = false
 			out.ItemResults = append(out.ItemResults, ApplyItemResult{
@@ -916,7 +917,7 @@ func BuildAndValidateNextDocument(
 		}{item: it, dec: dec})
 	}
 
-	finalDoc := cloneMap(currentDoc)
+	finalDoc := kdocclone.CloneMap(currentDoc)
 	usedIDs := collectAllDocIDs(finalDoc)
 	for _, entry := range accepted {
 		var err error
@@ -1632,7 +1633,7 @@ func diffRelations(
 
 func sectionForObject(existingSec map[string]any, secID string, body map[string]any, assetDims map[string][2]int) map[string]any {
 	if existingSec != nil {
-		out := cloneMap(existingSec)
+		out := kdocclone.CloneMap(existingSec)
 		denoiseImageNaturalDims(out, assetDims)
 		return out
 	}
@@ -1643,7 +1644,7 @@ func sectionForObject(existingSec map[string]any, secID string, body map[string]
 	content := make([]any, 0, len(rawContent))
 	for _, c := range rawContent {
 		if m, ok := c.(map[string]any); ok {
-			content = append(content, cloneMap(m))
+			content = append(content, kdocclone.CloneMap(m))
 		}
 	}
 	if len(content) == 0 {
@@ -1658,7 +1659,7 @@ func canonicalBodySignature(body map[string]any, assetDims map[string][2]int) st
 	if body == nil {
 		return ""
 	}
-	cloned := cloneMap(body)
+	cloned := kdocclone.CloneMap(body)
 	denoiseImageNaturalDims(cloned, assetDims)
 	children, _ := cloned["content"].([]any)
 	sigs := make([]string, 0, len(children))
@@ -1739,7 +1740,7 @@ func applyReqIFPermissionPreChecks(
 		default:
 			continue
 		}
-		candidate, err := applyItemMutation(cloneMap(currentDoc), *it, dec, cloneBoolMap(allIDs))
+		candidate, err := applyItemMutation(kdocclone.CloneMap(currentDoc), *it, dec, cloneBoolMap(allIDs))
 		if err != nil {
 			continue
 		}
@@ -1774,9 +1775,9 @@ func applyItemMutation(doc map[string]any, it RoundTripItemDiff, dec RoundTripAp
 		doc["content"] = next
 		return doc, nil
 	case ActionCreateNew:
-		newSec := cloneMap(dec.MergedSection)
+		newSec := kdocclone.CloneMap(dec.MergedSection)
 		if newSec == nil {
-			newSec = cloneMap(it.ImportedSection)
+			newSec = kdocclone.CloneMap(it.ImportedSection)
 		}
 		if newSec == nil {
 			return nil, fmt.Errorf("missing importedSection for added item %q", it.ItemID)
@@ -1806,9 +1807,9 @@ func applyItemMutation(doc map[string]any, it RoundTripItemDiff, dec RoundTripAp
 			return nil, fmt.Errorf("target section %q not found in currentDoc", targetID)
 		}
 		curSec, _ := content[idx].(map[string]any)
-		srcSec := cloneMap(dec.MergedSection)
+		srcSec := kdocclone.CloneMap(dec.MergedSection)
 		if srcSec == nil {
-			srcSec = cloneMap(it.ImportedSection)
+			srcSec = kdocclone.CloneMap(it.ImportedSection)
 		}
 		if srcSec == nil {
 			return nil, fmt.Errorf("missing importedSection for item %q", it.ItemID)
@@ -2088,21 +2089,6 @@ func convertKDocViolations(in []kdoc.PermissionViolation) []PermissionViolation 
 		out[i] = PermissionViolation{
 			BlockID: v.BlockID, Code: v.Code, Path: v.Path, Message: v.Message,
 		}
-	}
-	return out
-}
-
-func cloneMap(src map[string]any) map[string]any {
-	if src == nil {
-		return nil
-	}
-	raw, err := json.Marshal(src)
-	if err != nil {
-		return src
-	}
-	var out map[string]any
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return src
 	}
 	return out
 }

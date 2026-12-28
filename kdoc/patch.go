@@ -117,8 +117,9 @@ var nestingIssueCodes = map[string]bool{
 }
 
 // NormalizeArrays recursively converts nil slice values inside doc into
-// non-nil empty []any slices so JSON round-trips preserve empty arrays instead
-// of emitting null.
+// non-nil empty []any slices, converts []Block slices to []any, and normalizes
+// integer/float32/json.Number scalars to float64 in place without cloning
+// already-normalized maps or slices.
 func NormalizeArrays(doc Document) {
 	if doc == nil {
 		return
@@ -126,45 +127,66 @@ func NormalizeArrays(doc Document) {
 	normalizeValueInPlace(doc)
 }
 
-func normalizeValueInPlace(value any) {
+func normalizeValueInPlace(value any) (any, bool) {
 	switch typed := value.(type) {
 	case map[string]any:
 		for key, child := range typed {
-			if normalized, changed := normalizeSlice(child); changed {
-				typed[key] = normalized
-				continue
+			if replacement, changed := normalizeValueInPlace(child); changed {
+				typed[key] = replacement
 			}
-			normalizeValueInPlace(child)
 		}
+		return nil, false
 	case []any:
-		for i, item := range typed {
-			if normalized, changed := normalizeSlice(item); changed {
-				typed[i] = normalized
-				continue
-			}
-			normalizeValueInPlace(item)
-		}
-	}
-}
-
-func normalizeSlice(value any) (any, bool) {
-	switch list := value.(type) {
-	case []any:
-		if list == nil {
+		if typed == nil {
 			return []any{}, true
 		}
-		for i, item := range list {
-			list[i] = cloneNormalized(item)
+		for i, item := range typed {
+			if replacement, changed := normalizeValueInPlace(item); changed {
+				typed[i] = replacement
+			}
 		}
-		return list, true
+		return nil, false
 	case []Block:
-		out := make([]any, len(list))
-		for i, item := range list {
-			out[i] = cloneNormalized(item)
+		out := make([]any, len(typed))
+		for i, item := range typed {
+			if replacement, changed := normalizeValueInPlace(item); changed {
+				out[i] = replacement
+			} else {
+				out[i] = item
+			}
 		}
 		return out, true
+	case int:
+		return float64(typed), true
+	case int8:
+		return float64(typed), true
+	case int16:
+		return float64(typed), true
+	case int32:
+		return float64(typed), true
+	case int64:
+		return float64(typed), true
+	case uint:
+		return float64(typed), true
+	case uint8:
+		return float64(typed), true
+	case uint16:
+		return float64(typed), true
+	case uint32:
+		return float64(typed), true
+	case uint64:
+		return float64(typed), true
+	case uintptr:
+		return float64(typed), true
+	case float32:
+		return float64(typed), true
+	case json.Number:
+		if f, err := typed.Float64(); err == nil {
+			return f, true
+		}
+		return typed.String(), true
 	default:
-		return value, false
+		return nil, false
 	}
 }
 
@@ -213,6 +235,8 @@ func cloneNormalized(value any) any {
 	case uint32:
 		return float64(typed)
 	case uint64:
+		return float64(typed)
+	case uintptr:
 		return float64(typed)
 	case float32:
 		return float64(typed)

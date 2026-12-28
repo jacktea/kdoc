@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/jacktea/kdoc/kdoc"
 )
@@ -180,7 +181,7 @@ func Validate(target string, input any) (string, []kdoc.Issue, error) {
 		if state == "working_copy" && hasRev && revVal != nil {
 			addSemantic("/sourceRevisionNo", "unexpected_source_revision", "working_copy variant must omit or null sourceRevisionNo")
 		}
-		kdocVal := kdoc.NewFormal()
+		kdocVal := kdocFormalValidator()
 		_, kdocIssues := kdocVal.Validate(v["body"])
 		for _, iss := range kdocIssues {
 			iss.Path = "/body" + iss.Path
@@ -241,7 +242,7 @@ func Validate(target string, input any) (string, []kdoc.Issue, error) {
 	case "snippets":
 		arr := input.([]any)
 		seen := make(map[string]bool, len(arr))
-		kdocVal := kdoc.NewFormal()
+		kdocVal := kdocFormalValidator()
 		for sIdx, raw := range arr {
 			s, _ := raw.(map[string]any)
 			origID, _ := s["originalId"].(string)
@@ -392,29 +393,37 @@ func RunMatrix(casesPath string) (*MatrixReport, error) {
 	return report, nil
 }
 
+var (
+	validatorsOnce   sync.Once
+	cachedValidators map[string]*kdoc.Validator
+	cachedKDocFormal *kdoc.Validator
+)
+
+func initValidators() {
+	validatorsOnce.Do(func() {
+		cachedKDocFormal = kdoc.NewFormal()
+		cachedValidators = map[string]*kdoc.Validator{
+			"manifest": FormalSchema(ManifestSchemaID),
+			"space":    FormalSchema(SpaceSchemaID),
+			"document": FormalSchema(DocumentSchemaID),
+			"variant":  FormalSchema(VariantSchemaID),
+			"assets":   FormalSubschema(ResourcesSchemaID, "assets"),
+			"drawings": FormalSubschema(ResourcesSchemaID, "drawings"),
+			"snippets": FormalSubschema(ResourcesSchemaID, "snippets"),
+			"files":    FormalSubschema(ResourcesSchemaID, "files"),
+			"boards":   FormalSubschema(ResourcesSchemaID, "boards"),
+		}
+	})
+}
+
 func structuralValidator(target string) *kdoc.Validator {
-	switch target {
-	case "manifest":
-		return FormalSchema(ManifestSchemaID)
-	case "space":
-		return FormalSchema(SpaceSchemaID)
-	case "document":
-		return FormalSchema(DocumentSchemaID)
-	case "variant":
-		return FormalSchema(VariantSchemaID)
-	case "assets":
-		return FormalSubschema(ResourcesSchemaID, "assets")
-	case "drawings":
-		return FormalSubschema(ResourcesSchemaID, "drawings")
-	case "snippets":
-		return FormalSubschema(ResourcesSchemaID, "snippets")
-	case "files":
-		return FormalSubschema(ResourcesSchemaID, "files")
-	case "boards":
-		return FormalSubschema(ResourcesSchemaID, "boards")
-	default:
-		return nil
-	}
+	initValidators()
+	return cachedValidators[target]
+}
+
+func kdocFormalValidator() *kdoc.Validator {
+	initValidators()
+	return cachedKDocFormal
 }
 
 func validatePackageRelPath(p string) string {

@@ -9,7 +9,7 @@ import (
 	"image"
 	_ "image/gif"
 	_ "image/jpeg"
-	"image/png"
+	_ "image/png"
 	"io"
 	"path"
 	"regexp"
@@ -18,8 +18,7 @@ import (
 	"strings"
 
 	"github.com/jacktea/kdoc/transfer"
-	"github.com/srwiley/oksvg"
-	"github.com/srwiley/rasterx"
+	"github.com/jacktea/kdoc/transfer/internal/imgfp"
 	_ "golang.org/x/image/webp"
 )
 
@@ -195,7 +194,7 @@ func (c *kdocToXHTMLConverter) storeMedia(cacheKey string, res MediaResource, fa
 	}
 
 	if (forceRasterizeSVG || c.opts.RasterizeSVG) && (mime == "image/svg+xml" || strings.EqualFold(ext, ".svg")) {
-		if pngBytes, _, _, err := rasterizeSVGToPNG(data); err == nil {
+		if pngBytes, _, _, err := imgfp.RasterizeSVGToPNG(data); err == nil {
 			data = pngBytes
 			mime = "image/png"
 			ext = ".png"
@@ -1646,16 +1645,6 @@ func normalizeCSSHexColor(raw string) string {
 
 // --- Pure-Go asset fingerprinting & SVG rasterization (zero CGO) ---
 
-const (
-	maxDecodeDimension = 16384
-	maxDecodePixels    = int64(25_000_000)
-	maxSVGRasterEdge   = 1200
-)
-
-func withinDecodeLimits(w, h int) bool {
-	return w > 0 && h > 0 && w <= maxDecodeDimension && h <= maxDecodeDimension && int64(w)*int64(h) <= maxDecodePixels
-}
-
 // ComputeAssetFingerprint computes SHA-256, dimensions, and a 64-bit dHash (for images)
 // using pure Go standard library and oksvg/rasterx (zero CGO).
 func ComputeAssetFingerprint(data []byte, mimeType string) AssetFingerprint {
@@ -1674,11 +1663,10 @@ func ComputeAssetFingerprint(data []byte, mimeType string) AssetFingerprint {
 	if fp.MimeType == "image/svg+xml" {
 		w, h := transfer.ExtractSVGDimensions(data)
 		fp.Width, fp.Height = w, h
-		if pngBytes, _, _, err := rasterizeSVGToPNG(data); err == nil {
-			if cfg, _, err := image.DecodeConfig(bytes.NewReader(pngBytes)); err == nil && withinDecodeLimits(cfg.Width, cfg.Height) {
-				if img, _, err := image.Decode(bytes.NewReader(pngBytes)); err == nil {
-					fp.DHash = computeImageDHashHex(img)
-				}
+		if rgba, err := imgfp.RasterizeSVGToRGBA(data); err == nil {
+			b := rgba.Bounds()
+			if imgfp.WithinDecodeLimits(b.Dx(), b.Dy()) {
+				fp.DHash = imgfp.ComputeDHashHex(rgba)
 			}
 		}
 		return fp
@@ -1686,69 +1674,16 @@ func ComputeAssetFingerprint(data []byte, mimeType string) AssetFingerprint {
 	if strings.HasPrefix(fp.MimeType, "image/") {
 		if cfg, _, err := image.DecodeConfig(bytes.NewReader(data)); err == nil {
 			fp.Width, fp.Height = cfg.Width, cfg.Height
-			if withinDecodeLimits(cfg.Width, cfg.Height) {
+			if imgfp.WithinDecodeLimits(cfg.Width, cfg.Height) {
 				if img, _, err := image.Decode(bytes.NewReader(data)); err == nil {
 					b := img.Bounds()
 					fp.Width, fp.Height = b.Dx(), b.Dy()
-					fp.DHash = computeImageDHashHex(img)
+					fp.DHash = imgfp.ComputeDHashHex(img)
 				}
 			}
 		}
 	}
 	return fp
-}
-
-func computeImageDHashHex(img image.Image) string {
-	const w, h = 9, 8
-	bounds := img.Bounds()
-	srcW := bounds.Dx()
-	srcH := bounds.Dy()
-	if srcW <= 0 || srcH <= 0 {
-		return ""
-	}
-	var gray [h][w]float64
-	for y := 0; y < h; y++ {
-		y0 := bounds.Min.Y + y*srcH/h
-		y1 := bounds.Min.Y + (y+1)*srcH/h
-		if y1 <= y0 {
-			y1 = y0 + 1
-		}
-		if y1 > bounds.Max.Y {
-			y1 = bounds.Max.Y
-		}
-		for x := 0; x < w; x++ {
-			x0 := bounds.Min.X + x*srcW/w
-			x1 := bounds.Min.X + (x+1)*srcW/w
-			if x1 <= x0 {
-				x1 = x0 + 1
-			}
-			if x1 > bounds.Max.X {
-				x1 = bounds.Max.X
-			}
-			var sum float64
-			var count int
-			for sy := y0; sy < y1; sy++ {
-				for sx := x0; sx < x1; sx++ {
-					r, g, b, _ := img.At(sx, sy).RGBA()
-					sum += 0.299*float64(r) + 0.587*float64(g) + 0.114*float64(b)
-					count++
-				}
-			}
-			if count > 0 {
-				gray[y][x] = sum / float64(count)
-			}
-		}
-	}
-	var hash uint64
-	for y := 0; y < h; y++ {
-		for x := 0; x < w-1; x++ {
-			hash <<= 1
-			if gray[y][x] > gray[y][x+1] {
-				hash |= 1
-			}
-		}
-	}
-	return fmt.Sprintf("%016x", hash)
 }
 
 func dHashDistance(a, b string) (int, bool) {
@@ -1809,51 +1744,6 @@ func matchKnownFingerprint(fp AssetFingerprint, known map[string]AssetFingerprin
 		return bestID, true
 	}
 	return "", false
-}
-
-func rasterizeSVGToPNG(svgData []byte) ([]byte, int, int, error) {
-	icon, err := oksvg.ReadIconStream(bytes.NewReader(svgData))
-	if err != nil {
-		return nil, 0, 0, err
-	}
-	w := icon.ViewBox.W
-	h := icon.ViewBox.H
-	if w <= 0 {
-		w = 400
-	}
-	if h <= 0 {
-		h = 300
-	}
-	if w > maxSVGRasterEdge {
-		scale := maxSVGRasterEdge / w
-		w = maxSVGRasterEdge
-		h = h * scale
-	}
-	if h > maxSVGRasterEdge {
-		scale := maxSVGRasterEdge / h
-		h = maxSVGRasterEdge
-		w = w * scale
-	}
-	iw, ih := int(w+0.5), int(h+0.5)
-	if iw < 1 {
-		iw = 1
-	}
-	if ih < 1 {
-		ih = 1
-	}
-	if int64(iw)*int64(ih) > int64(maxSVGRasterEdge)*int64(maxSVGRasterEdge) {
-		return nil, 0, 0, fmt.Errorf("reqif: svg raster dimensions exceed limit: %dx%d", iw, ih)
-	}
-	icon.SetTarget(0, 0, float64(iw), float64(ih))
-	rgba := image.NewRGBA(image.Rect(0, 0, iw, ih))
-	scanner := rasterx.NewScannerGV(iw, ih, rgba, rgba.Bounds())
-	raster := rasterx.NewDasher(iw, ih, scanner)
-	icon.Draw(raster, 1.0)
-	var out bytes.Buffer
-	if err := png.Encode(&out, rgba); err != nil {
-		return nil, 0, 0, err
-	}
-	return out.Bytes(), iw, ih, nil
 }
 
 func extensionForMime(mime, fallback string) string {

@@ -6,6 +6,7 @@ import (
 
 	"github.com/jacktea/kdoc/kdoc"
 	"github.com/jacktea/kdoc/transfer"
+	"github.com/jacktea/kdoc/transfer/internal/kdocclone"
 )
 
 // ApplyOptions configures final permission verification when constructing nextDoc.
@@ -280,7 +281,7 @@ func BuildAndValidateNextDocument(
 	}
 
 	// Step 2: Merge all accepted items into finalNextDoc and execute full-document final check.
-	finalDoc := cloneMap(currentDoc)
+	finalDoc := kdocclone.CloneMap(currentDoc)
 	usedIDs := collectAllDocIDs(finalDoc)
 	for _, entry := range accepted {
 		var err error
@@ -341,7 +342,7 @@ func buildSingleCandidateDoc(currentDoc map[string]any, it ItemDiff, dec ApplyDe
 	for k, v := range reservedIDs {
 		used[k] = v
 	}
-	return applyItemMutation(cloneMap(currentDoc), it, dec, used)
+	return applyItemMutation(kdocclone.CloneMap(currentDoc), it, dec, used)
 }
 
 func applyItemMutation(doc map[string]any, it ItemDiff, dec ApplyDecision, usedIDs map[string]bool) (map[string]any, error) {
@@ -369,9 +370,9 @@ func applyItemMutation(doc map[string]any, it ItemDiff, dec ApplyDecision, usedI
 		return doc, nil
 
 	case ActionCreateNew:
-		newSec := cloneMap(dec.MergedSection)
+		newSec := kdocclone.CloneMap(dec.MergedSection)
 		if newSec == nil {
-			newSec = cloneMap(it.ImportedSection)
+			newSec = kdocclone.CloneMap(it.ImportedSection)
 		}
 		if newSec == nil {
 			return nil, fmt.Errorf("missing importedSection for added item %q", it.ItemID)
@@ -407,9 +408,9 @@ func applyItemMutation(doc map[string]any, it ItemDiff, dec ApplyDecision, usedI
 			return nil, fmt.Errorf("target section %q not found in currentDoc", targetID)
 		}
 		curSec, _ := content[idx].(map[string]any)
-		srcSec := cloneMap(dec.MergedSection)
+		srcSec := kdocclone.CloneMap(dec.MergedSection)
 		if srcSec == nil {
-			srcSec = cloneMap(it.ImportedSection)
+			srcSec = kdocclone.CloneMap(it.ImportedSection)
 		}
 		if srcSec == nil {
 			return nil, fmt.Errorf("missing importedSection for item %q", it.ItemID)

@@ -299,3 +299,99 @@ func TestExportedPrimitivesAndInheritOptions(t *testing.T) {
 		t.Fatalf("expected pinned anchor orig_p2, got %v", got)
 	}
 }
+
+func TestBigramDiceSimilarityExactParity(t *testing.T) {
+	t.Parallel()
+
+	refDice := func(a, b string) float64 {
+		na := ""
+		nb := ""
+		// Independent reference matching spec: collapse Unicode whitespace to single space.
+		collapse := func(s string) string {
+			var out []rune
+			inSpace := false
+			for _, r := range s {
+				if r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '\u00A0' || r == '\u3000' {
+					if len(out) > 0 {
+						inSpace = true
+					}
+					continue
+				}
+				if inSpace {
+					out = append(out, ' ')
+					inSpace = false
+				}
+				out = append(out, r)
+			}
+			return string(out)
+		}
+		na = collapse(a)
+		nb = collapse(b)
+		if na == "" && nb == "" {
+			return 1.0
+		}
+		if na == "" || nb == "" {
+			return 0.0
+		}
+		if na == nb {
+			return 1.0
+		}
+		ra := []rune(na)
+		rb := []rune(nb)
+		if len(ra) < 2 || len(rb) < 2 {
+			return 0.0
+		}
+		ga := map[string]int{}
+		for i := 0; i < len(ra)-1; i++ {
+			ga[string(ra[i:i+2])]++
+		}
+		gb := map[string]int{}
+		for i := 0; i < len(rb)-1; i++ {
+			gb[string(rb[i:i+2])]++
+		}
+		inter := 0
+		for k, va := range ga {
+			vb := gb[k]
+			if va < vb {
+				inter += va
+			} else {
+				inter += vb
+			}
+		}
+		return float64(2*inter) / float64((len(ra)-1)+(len(rb)-1))
+	}
+
+	cases := []struct {
+		name string
+		a, b string
+		want float64
+	}{
+		{"both-empty", "", "", 1.0},
+		{"whitespace-only-equal", " \t\n\u3000 ", "\u00A0\r\n", 1.0},
+		{"one-empty", "abc", "", 0.0},
+		{"one-rune-equal", "😀", "😀", 1.0},
+		{"one-rune-diff", "a", "b", 0.0},
+		{"one-rune-vs-two", "a", "ab", 0.0},
+		{"ascii-worked-example", "night", "nacht", 0.25}, // bigrams: ni,ig,gh,ht vs na,ac,ch,ht -> 2*1/(4+4)=0.25
+		{"ascii-whitespace-collapsed", "  foo \t\n bar ", "foo   bar", 1.0},
+		{"repeated-bigrams", "aaaa", "aa", 0.5}, // aa:3 vs aa:1 -> 2*1/(3+1)=0.5
+		{"cjk", "供电电压要求\t测试", "供电电压约束 测试", refDice("供电电压要求\t测试", "供电电压约束 测试")},
+		{"emoji-supplementary-plane", "😀🚀\u3000🔥𠀀!", "😀🚀 🔥𠀀?", refDice("😀🚀\u3000🔥𠀀!", "😀🚀 🔥𠀀?")},
+		{"emoji-distinct-high-bits", "😀a", "😃a", 0.0},
+		{"mixed-unicode-normalization", " \n 系统  12V\u00A0DC 😀  ", "系统 12V DC 😀", 1.0},
+		{"mixed-long-diff", "αβγδ😀中文\t123", "αβγδ😃中文 123", refDice("αβγδ😀中文\t123", "αβγδ😃中文 123")},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := transfer.BigramDiceSimilarity(tc.a, tc.b)
+			if got != tc.want {
+				t.Fatalf("BigramDiceSimilarity(%q, %q) = %.17g, want %.17g", tc.a, tc.b, got, tc.want)
+			}
+			gotRev := transfer.BigramDiceSimilarity(tc.b, tc.a)
+			if gotRev != tc.want {
+				t.Fatalf("BigramDiceSimilarity(%q, %q) = %.17g, want %.17g", tc.b, tc.a, gotRev, tc.want)
+			}
+		})
+	}
+}

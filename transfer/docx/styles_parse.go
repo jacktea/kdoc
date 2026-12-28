@@ -12,21 +12,53 @@ import (
 	"github.com/jacktea/kdoc/transfer"
 )
 
-const maxXMLTreeDepth = 256
+const (
+	maxXMLTreeDepth = 256
+	xmlNodeSlabSize = 256
+	xmlAttrArenaCap = 256
+)
+
+type xmlAttr struct {
+	space string
+	local string
+	value string
+}
 
 // xmlNode is a lightweight namespace-aware DOM node for OOXML parts.
 type xmlNode struct {
 	Space    string
 	Local    string
-	Attrs    map[string]string // local -> value
+	attrs    []xmlAttr
 	Text     string
 	Children []*xmlNode
 }
 
+type xmlParseFrame struct {
+	node       *xmlNode
+	textBuf    []byte
+	hasTextBuf bool
+}
+
+func (f *xmlParseFrame) flushText() {
+	if f.hasTextBuf {
+		f.node.Text = string(f.textBuf)
+		if cap(f.textBuf) > 4096 {
+			f.textBuf = nil
+		} else {
+			f.textBuf = f.textBuf[:0]
+		}
+		f.hasTextBuf = false
+	}
+}
+
 func parseXMLTree(data []byte) (*xmlNode, error) {
 	dec := xml.NewDecoder(bytes.NewReader(data))
-	var stack []*xmlNode
+	var stack []xmlParseFrame
+	var depth int
 	var root *xmlNode
+	var slab []xmlNode
+	var slabPos int
+	var attrArena []xmlAttr
 
 	for {
 		tok, err := dec.Token()
@@ -38,63 +70,110 @@ func parseXMLTree(data []byte) (*xmlNode, error) {
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
-			if len(stack) >= maxXMLTreeDepth {
+			if depth >= maxXMLTreeDepth {
 				return nil, io.ErrShortBuffer
 			}
-			attrs := make(map[string]string, len(t.Attr))
-			for _, a := range t.Attr {
-				// Store both local name and prefixed key when needed; local covers all w:val, r:id, r:embed, m:val.
-				if _, exists := attrs[a.Name.Local]; !exists {
-					attrs[a.Name.Local] = a.Value
-				}
-				if a.Name.Space != "" {
-					attrs[a.Name.Space+"|"+a.Name.Local] = a.Value
-				}
+			if slabPos >= len(slab) {
+				slab = make([]xmlNode, xmlNodeSlabSize)
+				slabPos = 0
 			}
-			node := &xmlNode{
-				Space: t.Name.Space,
-				Local: t.Name.Local,
-				Attrs: attrs,
+			node := &slab[slabPos]
+			slabPos++
+			node.Space = t.Name.Space
+			node.Local = t.Name.Local
+			if len(t.Attr) > 0 {
+				if len(attrArena)+len(t.Attr) > cap(attrArena) {
+					allocCap := xmlAttrArenaCap
+					if len(t.Attr) > allocCap {
+						allocCap = len(t.Attr)
+					}
+					attrArena = make([]xmlAttr, 0, allocCap)
+				}
+				start := len(attrArena)
+				for _, a := range t.Attr {
+					attrArena = append(attrArena, xmlAttr{
+						space: a.Name.Space,
+						local: a.Name.Local,
+						value: a.Value,
+					})
+				}
+				end := len(attrArena)
+				node.attrs = attrArena[start:end:end]
 			}
-			if len(stack) > 0 {
-				parent := stack[len(stack)-1]
+			if depth > 0 {
+				parent := stack[depth-1].node
 				parent.Children = append(parent.Children, node)
 			} else {
 				root = node
 			}
-			stack = append(stack, node)
+			if depth == len(stack) {
+				stack = append(stack, xmlParseFrame{})
+			}
+			// Preserve stack[depth].textBuf so multi-chunk CharData buffers are reused.
+			stack[depth].node = node
+			stack[depth].hasTextBuf = false
+			depth++
 
 		case xml.EndElement:
-			if len(stack) > 0 {
-				stack = stack[:len(stack)-1]
+			if depth > 0 {
+				depth--
+				top := &stack[depth]
+				top.flushText()
+				top.node = nil
 			}
 
 		case xml.CharData:
-			if len(stack) > 0 {
-				stack[len(stack)-1].Text += string(t)
+			if depth > 0 && len(t) > 0 {
+				top := &stack[depth-1]
+				if top.hasTextBuf {
+					top.textBuf = append(top.textBuf, t...)
+				} else if top.node.Text == "" {
+					top.node.Text = string(t)
+				} else {
+					top.hasTextBuf = true
+					top.textBuf = append(top.textBuf[:0], top.node.Text...)
+					top.textBuf = append(top.textBuf, t...)
+					top.node.Text = ""
+				}
 			}
 		}
+	}
+	for i := 0; i < depth; i++ {
+		stack[i].flushText()
 	}
 	return root, nil
 }
 
 func (n *xmlNode) attr(local string) string {
-	if n == nil || n.Attrs == nil {
+	if n == nil || len(n.attrs) == 0 {
 		return ""
 	}
-	return n.Attrs[local]
+	for i := range n.attrs {
+		if n.attrs[i].local == local {
+			return n.attrs[i].value
+		}
+	}
+	return ""
 }
 
 func (n *xmlNode) attrNS(local string, spaces ...string) string {
-	if n == nil || n.Attrs == nil {
+	if n == nil || len(n.attrs) == 0 {
 		return ""
 	}
 	for _, sp := range spaces {
-		if v := n.Attrs[sp+"|"+local]; v != "" {
-			return v
+		if sp == "" {
+			continue
+		}
+		for i := len(n.attrs) - 1; i >= 0; i-- {
+			if n.attrs[i].space == sp && n.attrs[i].local == local {
+				if n.attrs[i].value != "" {
+					return n.attrs[i].value
+				}
+				break
+			}
 		}
 	}
-	return n.Attrs[local]
+	return n.attr(local)
 }
 
 func (n *xmlNode) child(local string) *xmlNode {

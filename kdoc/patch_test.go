@@ -1,6 +1,7 @@
 package kdoc
 
 import (
+	"encoding/json"
 	"errors"
 	"reflect"
 	"strings"
@@ -499,5 +500,103 @@ func TestApplyBlockOpsSectionAndDocumentInclude(t *testing.T) {
 		content[1].(map[string]any)["id"] != "inc_1" ||
 		content[2].(map[string]any)["id"] != "sec_1" {
 		t.Fatalf("unexpected top-level order: %+v", content)
+	}
+}
+
+func TestNormalizeArraysInPlacePreservesNormalizedPointers(t *testing.T) {
+	cleanPara := testPara("p_clean", "Untouched")
+	cleanContent := cleanPara["content"].([]any)
+	cleanText := cleanContent[0].(map[string]any)
+	doc := testDoc(cleanPara)
+	rootContent := doc["content"].([]any)
+
+	docPtr := reflect.ValueOf(doc).Pointer()
+	rootContentPtr := reflect.ValueOf(rootContent).Pointer()
+	cleanParaPtr := reflect.ValueOf(cleanPara).Pointer()
+	cleanContentPtr := reflect.ValueOf(cleanContent).Pointer()
+	cleanTextPtr := reflect.ValueOf(cleanText).Pointer()
+
+	NormalizeArrays(doc)
+
+	if reflect.ValueOf(doc).Pointer() != docPtr ||
+		reflect.ValueOf(doc["content"].([]any)).Pointer() != rootContentPtr ||
+		reflect.ValueOf(doc["content"].([]any)[0].(map[string]any)).Pointer() != cleanParaPtr ||
+		reflect.ValueOf(cleanPara["content"].([]any)).Pointer() != cleanContentPtr ||
+		reflect.ValueOf(cleanPara["content"].([]any)[0].(map[string]any)).Pointer() != cleanTextPtr {
+		t.Fatal("NormalizeArrays cloned already-normalized maps or slices")
+	}
+
+	var nilAny []any
+	var nilBlocks []Block
+	innerBlock := Block{
+		"type":    "heading",
+		"id":      "h_inner",
+		"attrs":   map[string]any{"level": int(2), "indent": uint32(1)},
+		"content": nilAny,
+	}
+	innerBlockPtr := reflect.ValueOf(innerBlock).Pointer()
+
+	dirtyDoc := Document{
+		"schema":  "kdoc",
+		"version": json.Number("1"),
+		"type":    "document",
+		"content": []any{
+			cleanPara,
+			map[string]any{
+				"type":    "blockquote",
+				"id":      "bq_1",
+				"content": []Block{innerBlock},
+			},
+			map[string]any{
+				"type":    "paragraph",
+				"id":      "p_nil",
+				"content": nilBlocks,
+			},
+			map[string]any{
+				"type": "custom",
+				"meta": map[string]any{
+					"i64": int64(3),
+					"uptr": uintptr(7),
+					"f32": float32(4.5),
+					"bad": json.Number("not-a-number"),
+				},
+			},
+		},
+	}
+
+	NormalizeArrays(dirtyDoc)
+
+	if got := dirtyDoc["version"]; got != float64(1) {
+		t.Fatalf("version = %#v, want float64(1)", got)
+	}
+	content := dirtyDoc["content"].([]any)
+	if reflect.ValueOf(content[0].(map[string]any)).Pointer() != cleanParaPtr ||
+		reflect.ValueOf(cleanPara["content"].([]any)).Pointer() != cleanContentPtr {
+		t.Fatal("NormalizeArrays cloned untouched sibling subtree inside dirty document")
+	}
+	bqContent, ok := content[1].(map[string]any)["content"].([]any)
+	if !ok || len(bqContent) != 1 {
+		t.Fatalf("[]Block was not normalized to []any: %#v", content[1].(map[string]any)["content"])
+	}
+	gotInner := bqContent[0].(map[string]any)
+	if reflect.ValueOf(gotInner).Pointer() != innerBlockPtr {
+		t.Fatal("NormalizeArrays cloned Block map inside []Block instead of normalizing in place")
+	}
+	attrs := gotInner["attrs"].(map[string]any)
+	if attrs["level"] != float64(2) || attrs["indent"] != float64(1) {
+		t.Fatalf("inner attrs not normalized to float64: %#v", attrs)
+	}
+	if got, ok := gotInner["content"].([]any); !ok || got == nil || len(got) != 0 {
+		t.Fatalf("nil []any not normalized to empty slice: %#v", gotInner["content"])
+	}
+	if got, ok := content[2].(map[string]any)["content"].([]any); !ok || got == nil || len(got) != 0 {
+		t.Fatalf("nil []Block not normalized to empty []any: %#v", content[2].(map[string]any)["content"])
+	}
+	meta := content[3].(map[string]any)["meta"].(map[string]any)
+	if meta["i64"] != float64(3) || meta["uptr"] != float64(7) || meta["f32"] != float64(4.5) || meta["bad"] != "not-a-number" {
+		t.Fatalf("scalar meta not normalized: %#v", meta)
+	}
+	if got := cloneNormalized(uintptr(11)); got != float64(11) {
+		t.Fatalf("cloneNormalized(uintptr(11)) = %#v, want float64(11)", got)
 	}
 }

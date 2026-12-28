@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -1232,4 +1233,96 @@ func TestParseArchivePreservesZipOrderAndFolderTitles(t *testing.T) {
 			t.Fatalf("unexpected Beta children order/titles: %+v", beta.Children)
 		}
 	})
+}
+
+func TestParseConcurrentWithAllExtensions(t *testing.T) {
+	inputA := []byte(`---
+title: Concurrent Doc A
+---
+
+<!-- docfabric:heading {"numbering":true,"numberingStart":3} -->
+## 3 Overview
+
+Paragraph with ==highlighted== text and inline math $E = mc^2$.
+
+<!-- id=cols_custom_a -->
+:::columns{gap=16}
+:::column{width=40}
+Left A with **bold** and ~~strike~~.
+:::
+:::column{width=60}
+$$
+a^2 + b^2 = c^2
+$$
+:::
+:::
+
+$$x + y = z$$
+`)
+
+	inputB := []byte(`---
+title: Concurrent Doc B
+---
+
+<!-- kdoc:heading numbering=true start=2 -->
+## 2 Details
+
+Inline math $\alpha + \beta = \gamma$ and ==mark B==.
+
+<!-- docfabric:drawing {"drawingId":"drw_1","version":1,"title":"Arch","width":640,"align":"center"} -->
+![Arch](./arch.svg)
+
+:::columns{gap=24}
+:::column{width=50}
+- [x] Done
+- [ ] Todo
+:::
+:::column{width=50}
+$$
+\sum_{i=1}^{n} i = \frac{n(n+1)}{2}
+$$
+:::
+:::
+`)
+
+	wantA, err := markdown.Parse(inputA, markdown.ParseOptions{FileName: "a.md", EntryPath: "docs/a.md"})
+	if err != nil {
+		t.Fatalf("baseline Parse(A): %v", err)
+	}
+	wantB, err := markdown.Parse(inputB, markdown.ParseOptions{FileName: "b.md", EntryPath: "docs/b.md"})
+	if err != nil {
+		t.Fatalf("baseline Parse(B): %v", err)
+	}
+	jsonWantA, _ := json.Marshal(wantA.Body)
+	jsonWantB, _ := json.Marshal(wantB.Body)
+
+	var wg sync.WaitGroup
+	errs := make(chan string, 32)
+	for g := 0; g < 16; g++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for i := 0; i < 15; i++ {
+				src, wantJSON, name := inputA, jsonWantA, "a.md"
+				if (id+i)%2 == 1 {
+					src, wantJSON, name = inputB, jsonWantB, "b.md"
+				}
+				got, err := markdown.Parse(src, markdown.ParseOptions{FileName: name, EntryPath: "docs/" + name})
+				if err != nil {
+					errs <- name + ": " + err.Error()
+					return
+				}
+				gotJSON, _ := json.Marshal(got.Body)
+				if !bytes.Equal(gotJSON, wantJSON) {
+					errs <- name + ": body mismatch under concurrent Parse"
+					return
+				}
+			}
+		}(g)
+	}
+	wg.Wait()
+	close(errs)
+	for msg := range errs {
+		t.Fatal(msg)
+	}
 }
