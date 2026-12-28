@@ -70,7 +70,7 @@ func NormalizeSectionForCompare(sec map[string]any, opts NormalizeOptions) map[s
 	if sec == nil {
 		return nil
 	}
-	cloned := cloneMap(sec)
+	cloned := kdocclone.CloneMap(sec)
 	rawChildren, _ := cloned["content"].([]any)
 	normChildren := make([]any, 0, len(rawChildren))
 	for _, raw := range rawChildren {
@@ -288,10 +288,6 @@ func emptyParagraphNode(id string) map[string]any {
 		"id":      id,
 		"content": []any{},
 	}
-}
-
-func cloneMap(src map[string]any) map[string]any {
-	return kdocclone.CloneMap(src)
 }
 
 func intVal(v any) int {

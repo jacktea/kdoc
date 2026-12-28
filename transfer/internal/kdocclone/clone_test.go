@@ -23,7 +23,7 @@ func TestCloneMapIsolatesContainersAndNormalizesScalars(t *testing.T) {
 
 	nestedMap := map[string]any{"x": 1, "y": int64(2), "z": float32(3.5)}
 	nestedSlice := []any{uint(4), json.Number("5.25"), map[string]any{"inner": "a"}}
-	mapSlice := []map[string]any{{"k": int32(6)}}
+	mapSlice := []map[string]any{{"k": int32(6)}, nil}
 	strSlice := []string{"p", "q"}
 	strMap := map[string]string{"lang": "zh"}
 	blocks := []kdoc.Block{{"type": "paragraph", "id": "b1", "attrs": map[string]any{"indent": 2}}}
@@ -67,15 +67,15 @@ func TestCloneMapIsolatesContainersAndNormalizesScalars(t *testing.T) {
 	want := map[string]any{
 		"nestedMap":    map[string]any{"x": float64(1), "y": float64(2), "z": float64(3.5)},
 		"nestedSlice":  []any{float64(4), float64(5.25), map[string]any{"inner": "a"}},
-		"mapSlice":     []any{map[string]any{"k": float64(6)}},
+		"mapSlice":     []any{map[string]any{"k": float64(6)}, nil},
 		"strSlice":     []any{"p", "q"},
 		"strMap":       map[string]any{"lang": "zh"},
 		"blocks":       []any{map[string]any{"type": "paragraph", "id": "b1", "attrs": map[string]any{"indent": float64(2)}}},
-		"nilAnySlice":  []any(nil),
-		"nilMapSlice":  []any(nil),
-		"nilStrSlice":  []any(nil),
-		"nilStrMap":    map[string]any(nil),
-		"nilNestedMap": map[string]any(nil),
+		"nilAnySlice":  nil,
+		"nilMapSlice":  nil,
+		"nilStrSlice":  nil,
+		"nilStrMap":    nil,
+		"nilNestedMap": nil,
 		"emptySlice":   []any{},
 		"emptyMap":     map[string]any{},
 		"i8":           float64(-8),
@@ -98,8 +98,28 @@ func TestCloneMapIsolatesContainersAndNormalizesScalars(t *testing.T) {
 	if es, ok := got["emptySlice"].([]any); !ok || es == nil {
 		t.Fatalf("emptySlice should stay non-nil empty []any{}, got %#v", got["emptySlice"])
 	}
-	if ns, ok := got["nilAnySlice"].([]any); !ok || ns != nil {
-		t.Fatalf("nilAnySlice should stay nil []any, got %#v", got["nilAnySlice"])
+	// Verify typed nil containers normalize to untyped nil (JSON null parity).
+	for _, key := range []string{"nilAnySlice", "nilMapSlice", "nilStrSlice", "nilStrMap", "nilNestedMap"} {
+		if got[key] != nil {
+			t.Fatalf("%s should be untyped nil, got %T (%#v)", key, got[key], got[key])
+		}
+	}
+	if elem := got["mapSlice"].([]any)[1]; elem != nil {
+		t.Fatalf("nil element inside []map[string]any should be untyped nil, got %T (%#v)", elem, elem)
+	}
+	for _, tc := range []struct {
+		name string
+		val  any
+	}{
+		{"[]any(nil)", []any(nil)},
+		{"[]map[string]any(nil)", []map[string]any(nil)},
+		{"[]string(nil)", []string(nil)},
+		{"map[string]string(nil)", map[string]string(nil)},
+		{"map[string]any(nil)", map[string]any(nil)},
+	} {
+		if out := kdocclone.CloneValue(tc.val); out != nil {
+			t.Fatalf("CloneValue(%s) = %T (%#v), want untyped nil", tc.name, out, out)
+		}
 	}
 
 	// Mutate clone and verify source containers are completely disconnected.

@@ -54,6 +54,7 @@ func (f *xmlParseFrame) flushText() {
 func parseXMLTree(data []byte) (*xmlNode, error) {
 	dec := xml.NewDecoder(bytes.NewReader(data))
 	var stack []xmlParseFrame
+	var depth int
 	var root *xmlNode
 	var slab []xmlNode
 	var slabPos int
@@ -69,7 +70,7 @@ func parseXMLTree(data []byte) (*xmlNode, error) {
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
-			if len(stack) >= maxXMLTreeDepth {
+			if depth >= maxXMLTreeDepth {
 				return nil, io.ErrShortBuffer
 			}
 			if slabPos >= len(slab) {
@@ -99,25 +100,31 @@ func parseXMLTree(data []byte) (*xmlNode, error) {
 				end := len(attrArena)
 				node.attrs = attrArena[start:end:end]
 			}
-			if len(stack) > 0 {
-				parent := stack[len(stack)-1].node
+			if depth > 0 {
+				parent := stack[depth-1].node
 				parent.Children = append(parent.Children, node)
 			} else {
 				root = node
 			}
-			stack = append(stack, xmlParseFrame{node: node})
+			if depth == len(stack) {
+				stack = append(stack, xmlParseFrame{})
+			}
+			// Preserve stack[depth].textBuf so multi-chunk CharData buffers are reused.
+			stack[depth].node = node
+			stack[depth].hasTextBuf = false
+			depth++
 
 		case xml.EndElement:
-			if len(stack) > 0 {
-				top := &stack[len(stack)-1]
+			if depth > 0 {
+				depth--
+				top := &stack[depth]
 				top.flushText()
 				top.node = nil
-				stack = stack[:len(stack)-1]
 			}
 
 		case xml.CharData:
-			if len(stack) > 0 && len(t) > 0 {
-				top := &stack[len(stack)-1]
+			if depth > 0 && len(t) > 0 {
+				top := &stack[depth-1]
 				if top.hasTextBuf {
 					top.textBuf = append(top.textBuf, t...)
 				} else if top.node.Text == "" {
@@ -131,7 +138,7 @@ func parseXMLTree(data []byte) (*xmlNode, error) {
 			}
 		}
 	}
-	for i := range stack {
+	for i := 0; i < depth; i++ {
 		stack[i].flushText()
 	}
 	return root, nil
