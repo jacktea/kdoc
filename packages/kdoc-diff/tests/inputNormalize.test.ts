@@ -164,3 +164,137 @@ test("normalizeDiffInput converts html via htmlToKdoc, preserves safe external i
     false,
   );
 });
+
+test("normalizeDiffInput converts markdown via markdownToKdoc, handles image policy, and feeds diff + merge", async () => {
+  const { buildKdocDocumentDiff, mergeKdocDiff } =
+    await import("../dist/core/index.js");
+  const captured: Array<{
+    side: "left" | "right";
+    warnings: readonly KdocHtmlImportWarning[];
+  }> = [];
+
+  const leftSide = normalizeDiffInput(
+    {
+      label: "MD Before",
+      format: "markdown",
+      content: [
+        "---",
+        "title: Spec",
+        "---",
+        "",
+        "# Spec",
+        "",
+        "> [!WARNING]",
+        "> Old warning",
+        "",
+        "![Hero](https://cdn.example.com/hero.png)",
+        "",
+        "<script>evil()</script>",
+      ].join("\n"),
+    },
+    {
+      side: "left",
+      resourceAdapter: createExternalUrlResourceAdapter(),
+      onImportWarnings: (side, warnings) => captured.push({ side, warnings }),
+    },
+  );
+
+  assert.equal(leftSide.format, "markdown");
+  assert.equal(leftSide.label, "MD Before");
+  assert.equal(captured.length, 1);
+  assert.equal(captured[0]?.side, "left");
+  assert.ok(
+    leftSide.warnings.some((w) => w.code === "unsafe_element_stripped"),
+  );
+  assert.ok(
+    leftSide.blocks.some(
+      (b) => b.type === "callout" && b.attrs?.kind === "warning",
+    ),
+  );
+  assert.ok(
+    leftSide.blocks.some(
+      (b) =>
+        b.type === "image" &&
+        b.attrs?.src === "https://cdn.example.com/hero.png",
+    ),
+  );
+
+  const rightSide = normalizeDiffInput(
+    {
+      label: "MD After",
+      format: "markdown",
+      content: [
+        "# Spec",
+        "",
+        "> [!WARNING]",
+        "> New warning",
+        "",
+        "![Hero](https://cdn.example.com/hero.png)",
+      ].join("\n"),
+    },
+    {
+      side: "right",
+      resourceAdapter: createExternalUrlResourceAdapter(),
+    },
+  );
+
+  const diff = buildKdocDocumentDiff(leftSide.blocks, rightSide.blocks);
+  assert.ok(
+    diff.stats.modified >= 1 ||
+      (diff.stats.added >= 1 && diff.stats.removed >= 1),
+  );
+  const changedBlock = diff.blocks.find((b) => b.status !== "unchanged");
+  assert.ok(changedBlock);
+
+  // Run full mergeKdocDiff on asset-backed Markdown inputs (valid KDoc V1 output)
+  const mergeLeft = normalizeDiffInput({
+    label: "Merge Left",
+    format: "markdown",
+    content:
+      "# Spec\n\n> [!WARNING]\n> Old warning\n\n![Img](kdoc://asset/asset_7)",
+  });
+  const mergeRight = normalizeDiffInput({
+    label: "Merge Right",
+    format: "markdown",
+    content:
+      "# Spec\n\n> [!WARNING]\n> New warning\n\n![Img](kdoc://asset/asset_7)",
+  });
+  const mergeDiff = buildKdocDocumentDiff(mergeLeft.blocks, mergeRight.blocks);
+  const mergeChanged = mergeDiff.blocks.find((b) => b.status !== "unchanged");
+  assert.ok(mergeChanged);
+  assert.equal(mergeChanged.anchorId, "blk-b_imp_3");
+  const merged = mergeKdocDiff(mergeLeft.blocks, mergeRight.blocks, mergeDiff, {
+    [mergeChanged.anchorId]: "right",
+  });
+  assert.equal(merged.schema, "kdoc");
+  assert.equal(merged.version, 1);
+  assert.equal(merged.type, "document");
+  assert.ok(JSON.stringify(merged).includes("New warning"));
+
+  // asset-only mode drops external markdown images with warning while preserving kdoc://asset/
+  const assetOnlyRes = normalizeDiffInput(
+    {
+      label: "Asset Only MD",
+      format: "markdown",
+      content:
+        "![Drop](https://cdn.example.com/hero.png)\n\n![Keep](kdoc://asset/asset_7)",
+    },
+    {
+      side: "left",
+      resourceAdapter: createHostUploadResourceAdapter({
+        imageSourceMode: "asset-only",
+        async upload() {
+          throw new Error("unused");
+        },
+      }),
+    },
+  );
+  assert.ok(
+    assetOnlyRes.warnings.some((w) => w.code === "image_dropped_asset_only"),
+  );
+  assert.equal(assetOnlyRes.blocks.filter((b) => b.type === "image").length, 1);
+  assert.equal(
+    assetOnlyRes.blocks.find((b) => b.type === "image")?.attrs?.assetId,
+    "asset_7",
+  );
+});

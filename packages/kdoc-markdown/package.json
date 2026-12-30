@@ -19,6 +19,10 @@
     "./containers": {
       "types": "./dist/containers.d.ts",
       "import": "./dist/containers.js"
+    },
+    "./parser": {
+      "types": "./dist/parser.d.ts",
+      "import": "./dist/parser.js"
     }
   },
   "scripts": {
@@ -40,5 +44,9 @@
     "type": "git",
     "url": "https://github.com/jacktea/kdoc.git",
     "directory": "packages/kdoc-markdown"
+  },
+  "dependencies": {
+    "markdown-it": "^15.2.2",
+    "yaml": "^2.9.1"
   }
 }

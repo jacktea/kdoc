@@ -41,6 +41,7 @@
   },
   "dependencies": {
     "@jacktea/kdoc-diff": "workspace:*",
+    "@jacktea/kdoc-markdown": "workspace:*",
     "@jacktea/kdoc-renderer": "workspace:*",
     "@jacktea/kdoc-tiptap": "workspace:*",
     "@tiptap/core": "3.34.0",

@@ -22,7 +22,7 @@
     "format": "prettier --write package.json pnpm-workspace.yaml tsconfig.json \"scripts/**/*.mjs\" && pnpm -r run format",
     "test:go": "GOTOOLCHAIN=local CGO_ENABLED=0 go vet ./... && GOTOOLCHAIN=local CGO_ENABLED=0 go test -count=1 ./...",
     "test:ts": "pnpm -r --filter \"./packages/*\" run test",
-    "test:contracts": "GOTOOLCHAIN=local CGO_ENABLED=0 node --test scripts/kdoc-contract.test.mjs scripts/kdoc-validator.test.mjs scripts/kdoc-migration.test.mjs scripts/package-contract.test.mjs",
+    "test:contracts": "GOTOOLCHAIN=local CGO_ENABLED=0 node --test scripts/kdoc-contract.test.mjs scripts/kdoc-validator.test.mjs scripts/kdoc-migration.test.mjs scripts/kdoc-symmetry.test.mjs scripts/package-contract.test.mjs",
     "test": "pnpm run build:packages && pnpm run test:go && pnpm run test:ts && pnpm run test:contracts",
     "pack:sdk": "node scripts/pack-sdk.mjs",
     "publish:sdk": "node scripts/publish-sdk.mjs",

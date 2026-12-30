@@ -89,3 +89,29 @@ test("markdown images with http(s) and data URIs are recognized and converted to
     "![恶意](javascript:alert(1))",
   );
 });
+
+test("markdownToHtml reuses official parser for alerts, columns, highlights, and raw HTML stripping", () => {
+  const md = [
+    "> [!WARNING]",
+    "> 注意限流",
+    "",
+    ":::columns{gap=16}",
+    ":::column{width=40}",
+    "左栏 ==高亮==",
+    ":::",
+    ":::column{width=60}",
+    "右栏",
+    ":::",
+    ":::",
+    "",
+    "<script>alert(1)</script>",
+  ].join("\n");
+  assert.equal(looksLikeMarkdown(md), true);
+  const html = markdownToHtml(md);
+  assert.ok(html);
+  assert.match(html, /<aside data-kind="warning"><p>注意限流<\/p><\/aside>/);
+  assert.match(html, /<div class="kdoc-columns" data-gap="16">/);
+  assert.match(html, /<div class="kdoc-column" data-column-width="40">/);
+  assert.match(html, /<mark>高亮<\/mark>/);
+  assert.doesNotMatch(html, /<script/i);
+});
