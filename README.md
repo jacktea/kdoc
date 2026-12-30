@@ -145,6 +145,7 @@ Common Go core entry points:
 
 ## Documentation
 
+- [Product roadmap](./ROADMAP.md) — milestone plan, dependency graph, and tracked GitHub issues.
 - [KDoc V1 specification](./schema/kdoc/README.md) — node contract, marks, validation layers, and examples.
 - [KDoc migration boundary](./schema/kdoc/MIGRATION.md) — version dispatch and lossless current-version processing.
 - [`.dfpkg` package contract](./schema/dfpkg/README.md) — archive payload schemas and validation entry points.

@@ -145,6 +145,7 @@ func main() {
 
 ## 文档导航
 
+- [产品演进路线图](./ROADMAP.md) — 里程碑规划、依赖路径与关联 GitHub Issues。
 - [KDoc V1 规范](./schema/kdoc/README.md) — 节点契约、Marks、校验分层与示例。
 - [KDoc 迁移边界](./schema/kdoc/MIGRATION.md) — 版本分发与当前版本无损处理。
 - [`.dfpkg` 包契约](./schema/dfpkg/README.md) — 归档载荷 Schema 与校验入口。
