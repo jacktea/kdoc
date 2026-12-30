@@ -127,6 +127,7 @@ export * from "./drawingNodeView.ts";
 export * from "./codeHighlight.ts";
 export * from "./codeBlockNodeView.ts";
 export * from "./aiAuthoring.ts";
+export * from "./aiSuggestionReview.ts";
 export * from "./annotationAnchor.ts";
 export * from "./annotationHighlight.ts";
 export * from "./snippetCopy.ts";

@@ -17,6 +17,13 @@ import type {
   KdocResourceAdapter,
 } from "@jacktea/kdoc-renderer";
 import type {
+  AiSuggestionApplyResult,
+  AiSuggestionItem,
+  AiSuggestionKind,
+  AiSuggestionReviewOptions,
+  AiSuggestionReviewSession,
+  AiSuggestionReviewStats,
+  AiSuggestionStatus,
   BlockChromeAdapter,
   BlockCreatedEvent,
   BlockPermissionConfig,
@@ -90,6 +97,17 @@ export interface KdocEditorInstance {
     config: BlockPermissionConfig,
     structureConstraint?: KdocStructureConstraint,
   ): void;
+  setAiSuggestions(
+    candidateKdoc: unknown,
+    options?: AiSuggestionReviewOptions,
+  ): AiSuggestionReviewSession | null;
+  getAiSuggestionReviewState(): AiSuggestionReviewSession | null;
+  acceptAiSuggestion(itemId: string): AiSuggestionApplyResult;
+  rejectAiSuggestion(itemId: string): boolean;
+  acceptAllAiSuggestions(): AiSuggestionApplyResult;
+  rejectAllAiSuggestions(): number;
+  stepAiSuggestion(delta: number): AiSuggestionItem | null;
+  clearAiSuggestions(): void;
   destroy(): void;
 }
 
@@ -261,6 +279,46 @@ export function mountKdocEditor(
       };
       handleRef.current?.setBlockPermissions(config, structureConstraint);
     },
+    setAiSuggestions(candidateKdoc, options) {
+      return (
+        handleRef.current?.setAiSuggestions(candidateKdoc, options) ?? null
+      );
+    },
+    getAiSuggestionReviewState() {
+      return handleRef.current?.getAiSuggestionReviewState() ?? null;
+    },
+    acceptAiSuggestion(itemId) {
+      return (
+        handleRef.current?.acceptAiSuggestion(itemId) ?? {
+          ok: false,
+          appliedCount: 0,
+          skippedBlockedIds: [],
+          reason: "KdocEditor instance is not ready or has been destroyed",
+        }
+      );
+    },
+    rejectAiSuggestion(itemId) {
+      return handleRef.current?.rejectAiSuggestion(itemId) ?? false;
+    },
+    acceptAllAiSuggestions() {
+      return (
+        handleRef.current?.acceptAllAiSuggestions() ?? {
+          ok: false,
+          appliedCount: 0,
+          skippedBlockedIds: [],
+          reason: "KdocEditor instance is not ready or has been destroyed",
+        }
+      );
+    },
+    rejectAllAiSuggestions() {
+      return handleRef.current?.rejectAllAiSuggestions() ?? 0;
+    },
+    stepAiSuggestion(delta) {
+      return handleRef.current?.stepAiSuggestion(delta) ?? null;
+    },
+    clearAiSuggestions() {
+      handleRef.current?.clearAiSuggestions();
+    },
     destroy() {
       if (destroyed) return;
       destroyed = true;
@@ -278,6 +336,13 @@ export function mountKdocEditor(
 }
 
 export type {
+  AiSuggestionApplyResult,
+  AiSuggestionItem,
+  AiSuggestionKind,
+  AiSuggestionReviewOptions,
+  AiSuggestionReviewSession,
+  AiSuggestionReviewStats,
+  AiSuggestionStatus,
   AttachmentActions,
   AttachmentDisplayRef,
   BlockChromeAdapter,

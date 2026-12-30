@@ -8,6 +8,13 @@ export {
   createInlineBase64ResourceAdapter,
 } from "@jacktea/kdoc-renderer";
 export type {
+  AiSuggestionApplyResult,
+  AiSuggestionItem,
+  AiSuggestionKind,
+  AiSuggestionReviewOptions,
+  AiSuggestionReviewSession,
+  AiSuggestionReviewStats,
+  AiSuggestionStatus,
   AnnotationAnchor,
   AnnotationAnchorContext,
   AnnotationAnchorContextSource,
