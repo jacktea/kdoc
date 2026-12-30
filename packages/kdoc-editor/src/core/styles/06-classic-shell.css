@@ -319,3 +319,29 @@
   opacity: 0.38;
   cursor: not-allowed;
 }
+
+/* M2.4 (#15): Mobile/touch ergonomics for classic shell toolbar. */
+@media (pointer: coarse), (max-width: 768px) {
+  .kdoc-classic-toolbar-row {
+    max-width: calc(100vw - 16px);
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+    touch-action: manipulation;
+  }
+
+  .kdoc-classic-toolbar button,
+  .kdoc-classic-toolbar .editor-icon-button {
+    min-width: 36px;
+    min-height: 36px;
+    touch-action: manipulation;
+  }
+}
+
+@media print {
+  .kdoc-classic-toolbar,
+  .kdoc-classic-contextual-slot {
+    display: none !important;
+  }
+}

@@ -2094,3 +2094,217 @@
   font-size: 11px;
   color: var(--kdoc-editor-danger-fg);
 }
+
+/* M2.4 (#15): Find & Replace floating panel. */
+.kdoc-find-replace-panel {
+  position: sticky;
+  top: 8px;
+  z-index: 40;
+  margin: 8px 12px 0 auto;
+  width: min(440px, calc(100% - 24px));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--kdoc-editor-control-border);
+  border-radius: 10px;
+  background: var(--kdoc-editor-surface);
+  color: var(--kdoc-editor-text);
+  box-shadow: var(--kdoc-editor-shadow-md, 0 8px 24px rgba(15, 23, 42, 0.14));
+  box-sizing: border-box;
+}
+
+.kdoc-find-replace-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: nowrap;
+}
+
+.kdoc-find-replace-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 30px;
+  padding: 4px 8px;
+  font-size: 13px;
+}
+
+.kdoc-find-replace-toggle {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  flex: 0 0 auto;
+}
+
+.kdoc-find-replace-toggle.is-active {
+  background: var(--kdoc-editor-selected);
+  color: var(--kdoc-editor-accent-strong);
+  font-weight: 600;
+}
+
+.kdoc-find-replace-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--kdoc-editor-muted);
+  min-height: 18px;
+}
+
+.kdoc-find-replace-error {
+  color: var(--kdoc-editor-danger-fg);
+  font-weight: 500;
+}
+
+/* M2.4 (#15): Optional headless annotation thread sidebar reference UI. */
+.kdoc-annotation-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(320px, 100%);
+  padding: 12px;
+  border-inline-start: 1px solid var(--kdoc-editor-border);
+  background: var(--kdoc-editor-surface);
+  color: var(--kdoc-editor-text);
+  box-sizing: border-box;
+}
+
+.kdoc-annotation-sidebar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kdoc-annotation-sidebar-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.kdoc-annotation-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.kdoc-annotation-draft-card,
+.kdoc-annotation-thread-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--kdoc-editor-border);
+  border-radius: 8px;
+  background: var(--kdoc-editor-subtle);
+}
+
+.kdoc-annotation-thread-card.is-active {
+  border-color: var(--kdoc-editor-accent);
+  box-shadow: 0 0 0 1px rgb(var(--kdoc-editor-accent-channels) / 0.25);
+}
+
+.kdoc-annotation-thread-card.is-resolved {
+  opacity: 0.8;
+}
+
+.kdoc-annotation-thread-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.kdoc-annotation-excerpt {
+  margin: 0;
+  padding: 4px 8px;
+  border-inline-start: 2px solid var(--kdoc-editor-accent);
+  font-size: 12px;
+  color: var(--kdoc-editor-muted);
+  cursor: pointer;
+}
+
+.kdoc-annotation-comment {
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--kdoc-editor-surface);
+  font-size: 12px;
+}
+
+.kdoc-annotation-comment-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 2px;
+  color: var(--kdoc-editor-muted);
+}
+
+.kdoc-annotation-comment-body {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.kdoc-annotation-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.kdoc-annotation-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.kdoc-annotation-empty {
+  margin: 0;
+  font-size: 12px;
+  color: var(--kdoc-editor-muted);
+}
+
+@media (pointer: coarse), (max-width: 768px) {
+  .kdoc-find-replace-panel {
+    width: calc(100vw - 16px);
+    max-width: calc(100vw - 16px);
+    margin: 8px auto 0;
+  }
+
+  .kdoc-find-replace-row {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .kdoc-find-replace-panel button,
+  .kdoc-annotation-sidebar button {
+    min-width: 36px;
+    min-height: 36px;
+    touch-action: manipulation;
+  }
+
+  .kdoc-annotation-sidebar {
+    width: 100%;
+    max-width: calc(100vw - 16px);
+    border-inline-start: 0;
+    border-top: 1px solid var(--kdoc-editor-border);
+  }
+}
+
+@media print {
+  .editor-toc,
+  .kdoc-ai-panel,
+  .kdoc-ai-panel-streaming-bar,
+  .kdoc-find-replace-panel,
+  .kdoc-annotation-sidebar,
+  .editor-upload-cards,
+  .kdoc-editor-portals,
+  [data-kdoc-editor-portal] {
+    display: none !important;
+  }
+}

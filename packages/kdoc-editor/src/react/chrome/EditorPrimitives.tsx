@@ -835,11 +835,16 @@ export function DialogContent({
       if (event.key === "Tab" && panelRef.current) {
         const focusables = Array.from(
           panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
-        ).filter(
-          (el) =>
-            el.offsetParent !== null ||
-            el === getActiveElementInRoot(panelRef.current),
-        );
+        ).filter((el) => {
+          if (el.closest("[hidden], [aria-hidden='true']")) return false;
+          if (typeof getComputedStyle === "function") {
+            const style = getComputedStyle(el);
+            if (style.display === "none" || style.visibility === "hidden") {
+              return false;
+            }
+          }
+          return true;
+        });
         if (focusables.length === 0) return;
         const first = focusables[0];
         const last = focusables[focusables.length - 1];

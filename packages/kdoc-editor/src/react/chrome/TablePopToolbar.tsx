@@ -52,6 +52,9 @@ export function TablePopToolbar({
     "type" | "align" | "more" | null
   >(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const typeTriggerRef = useRef<HTMLButtonElement>(null);
+  const alignTriggerRef = useRef<HTMLButtonElement>(null);
+  const moreTriggerRef = useRef<HTMLButtonElement>(null);
 
   const isTableVisible = (() => {
     const viewDom = editor.view?.dom;
@@ -182,12 +185,31 @@ export function TablePopToolbar({
           ? "删除整个表格"
           : "删除当前行";
 
+  const handleToolbarKeyDown = (
+    e: import("react").KeyboardEvent<HTMLDivElement>,
+  ) => {
+    if (e.key !== "Escape" || !openDropdown) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const trigger =
+      openDropdown === "type"
+        ? typeTriggerRef.current
+        : openDropdown === "align"
+          ? alignTriggerRef.current
+          : moreTriggerRef.current;
+    setOpenDropdown(null);
+    trigger?.focus();
+  };
+
   if (!isTableVisible) return null;
 
   return (
     <div
       ref={containerRef}
+      role="toolbar"
+      aria-label="表格工具栏"
       className="table-pop-toolbar editor-floating-toolbar"
+      onKeyDown={handleToolbarKeyDown}
     >
       {/* 单元格合并 / 拆分 (统一图标按钮) */}
       <IconButton
@@ -228,9 +250,11 @@ export function TablePopToolbar({
       {/* 文字类型 (统一图标 + 下拉) */}
       <div className="kdoc-table-pop-group">
         <IconButton
+          ref={typeTriggerRef}
           icon="text-type"
           label="文本类型"
           withChevron
+          aria-haspopup="menu"
           aria-expanded={openDropdown === "type"}
           className={openDropdown === "type" ? "is-active" : ""}
           onClick={() =>
@@ -239,11 +263,16 @@ export function TablePopToolbar({
         />
 
         {openDropdown === "type" && (
-          <div className="kdoc-table-pop-menu">
+          <div
+            role="menu"
+            aria-label="文本类型"
+            className="kdoc-table-pop-menu"
+          >
             <Button
               variant="ghost"
               size="xs"
               type="button"
+              role="menuitem"
               className="kdoc-table-pop-item"
               onClick={() => handleSetType("paragraph")}
             >
@@ -253,6 +282,7 @@ export function TablePopToolbar({
               variant="ghost"
               size="xs"
               type="button"
+              role="menuitem"
               className="kdoc-table-pop-item kdoc-table-pop-item--h1"
               onClick={() => handleSetType("heading-1")}
             >
@@ -262,6 +292,7 @@ export function TablePopToolbar({
               variant="ghost"
               size="xs"
               type="button"
+              role="menuitem"
               className="kdoc-table-pop-item kdoc-table-pop-item--h2"
               onClick={() => handleSetType("heading-2")}
             >
@@ -271,6 +302,7 @@ export function TablePopToolbar({
               variant="ghost"
               size="xs"
               type="button"
+              role="menuitem"
               className="kdoc-table-pop-item kdoc-table-pop-item--h3"
               onClick={() => handleSetType("heading-3")}
             >
@@ -280,6 +312,7 @@ export function TablePopToolbar({
               variant="ghost"
               size="xs"
               type="button"
+              role="menuitem"
               className="kdoc-table-pop-item"
               onClick={() => handleSetType("bulletList")}
             >
@@ -289,6 +322,7 @@ export function TablePopToolbar({
               variant="ghost"
               size="xs"
               type="button"
+              role="menuitem"
               className="kdoc-table-pop-item"
               onClick={() => handleSetType("orderedList")}
             >
@@ -298,6 +332,7 @@ export function TablePopToolbar({
               variant="ghost"
               size="xs"
               type="button"
+              role="menuitem"
               className="kdoc-table-pop-item"
               onClick={() => handleSetType("taskList")}
             >
@@ -307,6 +342,7 @@ export function TablePopToolbar({
               variant="ghost"
               size="xs"
               type="button"
+              role="menuitem"
               className="kdoc-table-pop-item kdoc-table-pop-item--code"
               onClick={() => handleSetType("codeBlock")}
             >
@@ -319,9 +355,11 @@ export function TablePopToolbar({
       {/* 文字对齐 (统一图标 + 下拉) */}
       <div className="kdoc-table-pop-group">
         <IconButton
+          ref={alignTriggerRef}
           icon={alignIcon}
           label="文本对齐"
           withChevron
+          aria-haspopup="menu"
           aria-expanded={openDropdown === "align"}
           className={openDropdown === "align" ? "is-active" : ""}
           onClick={() =>
@@ -330,7 +368,11 @@ export function TablePopToolbar({
         />
 
         {openDropdown === "align" && (
-          <div className="kdoc-table-pop-menu kdoc-table-pop-menu--align">
+          <div
+            role="menu"
+            aria-label="文本对齐"
+            className="kdoc-table-pop-menu kdoc-table-pop-menu--align"
+          >
             {(
               [
                 ["left", "居左", "左对齐"],
@@ -342,6 +384,7 @@ export function TablePopToolbar({
                 variant="ghost"
                 key={align}
                 type="button"
+                role="menuitem"
                 className={`kdoc-table-pop-align-item${currentAlign === align ? " is-active" : ""}`}
                 title={title}
                 aria-pressed={currentAlign === align}
@@ -441,8 +484,10 @@ export function TablePopToolbar({
       {/* 快捷更多操作 (统一图标 + 下拉) */}
       <div className="kdoc-table-pop-group">
         <IconButton
+          ref={moreTriggerRef}
           icon="more-horizontal"
           label="表格更多设置"
+          aria-haspopup="menu"
           aria-expanded={openDropdown === "more"}
           className={openDropdown === "more" ? "is-active" : ""}
           onClick={() =>
