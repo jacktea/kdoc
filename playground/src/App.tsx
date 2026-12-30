@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { KDocDocument } from "@jacktea/kdoc-tiptap";
 import { INITIAL_DOC } from "./data/fixtures.ts";
+import { CollabDemoPanel } from "./panels/CollabDemoPanel.tsx";
 import { ConverterPanel } from "./panels/ConverterPanel.tsx";
 import { CustomBlockLabPanel } from "./panels/CustomBlockLabPanel.tsx";
 import { DiffSandboxPanel } from "./panels/DiffSandboxPanel.tsx";
@@ -25,6 +26,7 @@ const NAV_ITEMS: readonly NavItem[] = [
   { id: "editor", label: "编辑器", testId: "pg-nav-editor" },
   { id: "json", label: "JSON 诊断", testId: "pg-nav-json" },
   { id: "diff", label: "Diff 合并", testId: "pg-nav-diff" },
+  { id: "collab", label: "协同编辑", testId: "pg-nav-collab" },
   { id: "permissions", label: "块权限", testId: "pg-nav-permissions" },
   { id: "custom-blocks", label: "自定义块", testId: "pg-nav-custom-blocks" },
   { id: "convert", label: "转换 & RAG", testId: "pg-nav-convert" },
@@ -163,6 +165,7 @@ export function App() {
             }}
           />
         )}
+        {tab === "collab" && <CollabDemoPanel theme={theme} />}
         {tab === "permissions" && <PermissionsDebuggerPanel theme={theme} />}
         {tab === "custom-blocks" && <CustomBlockLabPanel theme={theme} />}
         {tab === "convert" && (

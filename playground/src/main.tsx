@@ -2,6 +2,7 @@ import "@jacktea/kdoc-renderer/styles.css";
 import "@jacktea/kdoc-diff/styles.css";
 import "@jacktea/kdoc-editor/styles.css";
 import "@jacktea/kdoc-editor/theme.css";
+import "@jacktea/kdoc-collab/styles.css";
 import "./styles.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";

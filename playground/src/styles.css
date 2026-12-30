@@ -1124,3 +1124,138 @@ textarea.pg-plain-textarea {
     padding: 0;
   }
 }
+
+/* ── Collab dual-pane demo (#collab) ──────────────────────────────────────── */
+
+.pg-collab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pg-collab-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.pg-collab-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid var(--pg-border);
+}
+
+.pg-collab-badge.is-ok {
+  background: var(--pg-accent-soft);
+  color: var(--pg-accent);
+  border-color: var(--pg-accent);
+}
+
+.pg-collab-badge.is-warn {
+  background: var(--pg-warn-soft);
+  color: var(--pg-warn);
+  border-color: var(--pg-warn-border);
+}
+
+.pg-collab-presence {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pg-collab-peer-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--pg-surface-muted);
+  border: 1px solid var(--pg-border);
+  font-size: 12px;
+  color: var(--pg-text-muted);
+}
+
+.pg-collab-peer-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.pg-collab-meta {
+  font-size: 12px;
+  color: var(--pg-text-muted);
+}
+
+.pg-collab-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.pg-collab-pane {
+  display: flex;
+  flex-direction: column;
+  background: var(--pg-surface);
+  border: 1px solid var(--pg-border);
+  border-radius: 10px;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.pg-collab-pane-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--pg-border);
+  background: var(--pg-surface-muted);
+}
+
+.pg-collab-pane-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.pg-collab-conn-pill {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.pg-collab-conn-pill.is-connected {
+  background: var(--pg-accent-soft);
+  color: var(--pg-accent);
+}
+
+.pg-collab-conn-pill.is-disconnected {
+  background: var(--pg-danger-soft);
+  color: var(--pg-danger);
+}
+
+.pg-collab-editor-wrap {
+  padding: 10px 14px;
+  min-height: 360px;
+}
+
+.pg-collab-loading {
+  padding: 24px;
+  text-align: center;
+  color: var(--pg-text-muted);
+}
+
+@media (max-width: 900px) {
+  .pg-collab-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -41,10 +41,7 @@ export type KdocHistoryStrategy =
     };
 
 export type KdocPluginSlot =
-  | "before-guards"
-  | "after-guards"
-  | "before-id-repair"
-  | "after-all";
+  "before-guards" | "after-guards" | "before-id-repair" | "after-all";
 
 export interface KdocExternalPluginEntry {
   slot?: KdocPluginSlot;
@@ -83,12 +80,12 @@ flowchart TD
 
 ### Slot Guidance
 
-| Slot               | Purpose                                                                                                                               |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `before-guards`    | Low-level read-only metadata observers or telemetry that must inspect transactions before `blockPermissionPlugin`.                    |
+| Slot               | Purpose                                                                                                                                 |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `before-guards`    | Low-level read-only metadata observers or telemetry that must inspect transactions before `blockPermissionPlugin`.                      |
 | `after-guards`     | Default slot for bare `Plugin` entries. Ideal for `ySyncPlugin` and `yUndoPlugin` after permission guards and optional builtin history. |
-| `before-id-repair` | Deterministic ID reconciliation plugins (e.g., CRDT duplicate `blockId` repair) that run before builtin random ID assignment.          |
-| `after-all`        | View-layer overlays such as collaborative Awareness cursors and remote selection decorations.                                         |
+| `before-id-repair` | Deterministic ID reconciliation plugins (e.g., CRDT duplicate `blockId` repair) that run before builtin random ID assignment.           |
+| `after-all`        | View-layer overlays such as collaborative Awareness cursors and remote selection decorations.                                           |
 
 ## History Strategy & Imperative Handles
 
@@ -123,7 +120,13 @@ function createCollabExtensionConfig(ySync: {
   undoPlugin: Plugin;
   cursorPlugin: Plugin;
   idRepairPlugin: Plugin;
-  undoManager: { undo(): void; redo(): void; undoStack: unknown[]; redoStack: unknown[]; clear(): void };
+  undoManager: {
+    undo(): void;
+    redo(): void;
+    undoStack: unknown[];
+    redoStack: unknown[];
+    clear(): void;
+  };
 }): KdocExternalExtensionConfig {
   return {
     extensions: [Extension.create({ name: "collabShortcuts" })],
@@ -149,7 +152,7 @@ function createCollabExtensionConfig(ySync: {
     },
     disableBuiltinBlockIdRepair: true,
     classifyTransactionBypass: (tr) =>
-      tr.getMeta("y-sync$")?.isChangeOrigin === false ? "remote" : undefined,
+      tr.getMeta("y-sync$")?.isChangeOrigin === true ? "remote" : undefined,
   };
 }
 

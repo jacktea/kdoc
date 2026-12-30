@@ -202,6 +202,7 @@ export const DOC_SECTIONS: readonly DocSection[] = [
       "@jacktea/kdoc-renderer：零 React HTML/Markdown 渲染器、htmlToKdoc 清洗导入、Resource Adapter 与内联 KaTeX 字体样式。",
       "@jacktea/kdoc-diff：零 DOM core + React/Vanilla/WC 2-Way / 3-Way 语义对比与合并引擎。",
       "@jacktea/kdoc-editor：块式（block）与传统（classic）双模式编辑器、AI 多块审阅、批注侧栏、查找替换与 Custom Block SDK。",
+      "@jacktea/kdoc-collab：可选的 Yjs CRDT 实时协同编辑适配层（确定性 blockId 自愈、协同不变量守卫与多人光标；非协同用户零 Yjs 体积负担，详见 docs/collaboration.md）。",
     ],
     codeBlocks: [
       {

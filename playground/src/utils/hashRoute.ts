@@ -2,6 +2,7 @@ export type PlaygroundTab =
   | "editor"
   | "json"
   | "diff"
+  | "collab"
   | "permissions"
   | "custom-blocks"
   | "convert"
@@ -11,6 +12,7 @@ export const PLAYGROUND_TABS: readonly PlaygroundTab[] = [
   "editor",
   "json",
   "diff",
+  "collab",
   "permissions",
   "custom-blocks",
   "convert",

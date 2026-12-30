@@ -27,6 +27,7 @@ export const SDK_PACKAGES = [
   "kdoc-renderer",
   "kdoc-diff",
   "kdoc-editor",
+  "kdoc-collab",
 ];
 
 const DEFAULT_HEADROOM_FACTOR = 1.2;
