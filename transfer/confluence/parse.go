@@ -7,7 +7,6 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
-	"html"
 	"io"
 	"regexp"
 	"strconv"
@@ -689,8 +688,11 @@ func (c *converter) convertTable(tbl *xmlNode) map[string]any {
 				if bg != "" {
 					attrs["backgroundColor"] = bg
 				}
-			} else if rawAlign := strings.ToLower(strings.TrimSpace(ch.attr("align"))); rawAlign == "left" || rawAlign == "center" || rawAlign == "right" {
-				attrs["align"] = rawAlign
+			}
+			if _, hasAlign := attrs["align"]; !hasAlign {
+				if rawAlign := strings.ToLower(strings.TrimSpace(ch.attr("align"))); rawAlign == "left" || rawAlign == "center" || rawAlign == "right" {
+					attrs["align"] = rawAlign
+				}
 			}
 			if bgAttr := normalizeHexColor(ch.attr("data-highlight-colour")); bgAttr != "" {
 				attrs["backgroundColor"] = bgAttr
@@ -1012,7 +1014,7 @@ func (c *converter) collectChildrenInlines(children []*xmlNode, state markState)
 
 func (c *converter) collectInlines(n *xmlNode, state markState) []any {
 	if n.isText {
-		text := html.UnescapeString(n.text)
+		text := n.text
 		if text == "" {
 			return nil
 		}

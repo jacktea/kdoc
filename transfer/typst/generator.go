@@ -1257,19 +1257,10 @@ func (g *generator) writeBlock(b *strings.Builder, doc *transfer.ExportNode, blk
 				lines = append(lines, inl.Text)
 			}
 		}
-		// PDF export always expands code blocks and ignores viewport height so full content renders with no scrollbar.
-		code := wrapCodeLines(strings.Join(lines, "\n"), 88)
-		var cbArgs []string
-		cbArgs = append(cbArgs, typstString(lang), typstString(code))
-		if title != "" {
-			cbArgs = append(cbArgs, "title: "+typstString(title))
-		}
-		if showLN, ok := blk.Attrs["showLineNumbers"].(bool); ok && showLN {
-			cbArgs = append(cbArgs, "show-line-numbers: true")
-		}
+		showLN, _ := blk.Attrs["showLineNumbers"].(bool)
+		var hlNums []string
 		if rawHL, ok := blk.Attrs["highlightLines"].([]any); ok && len(rawHL) > 0 {
 			seen := make(map[int]bool, len(rawHL))
-			var hlNums []string
 			for _, item := range rawHL {
 				n := intFromAny(item)
 				if n >= 1 && n <= 100000 && !seen[n] {
@@ -1277,11 +1268,26 @@ func (g *generator) writeBlock(b *strings.Builder, doc *transfer.ExportNode, blk
 					hlNums = append(hlNums, strconv.Itoa(n))
 				}
 			}
-			if len(hlNums) == 1 {
-				cbArgs = append(cbArgs, "highlight-lines: ("+hlNums[0]+",)")
-			} else if len(hlNums) > 1 {
-				cbArgs = append(cbArgs, "highlight-lines: ("+strings.Join(hlNums, ", ")+")")
-			}
+		}
+		rawCode := strings.Join(lines, "\n")
+		// PDF export wraps long lines by default; preserve original line breaks when
+		// line numbers or highlighted lines are enabled so 1-based line indices stay exact.
+		code := rawCode
+		if !showLN && len(hlNums) == 0 {
+			code = wrapCodeLines(rawCode, 88)
+		}
+		var cbArgs []string
+		cbArgs = append(cbArgs, typstString(lang), typstString(code))
+		if title != "" {
+			cbArgs = append(cbArgs, "title: "+typstString(title))
+		}
+		if showLN {
+			cbArgs = append(cbArgs, "show-line-numbers: true")
+		}
+		if len(hlNums) == 1 {
+			cbArgs = append(cbArgs, "highlight-lines: ("+hlNums[0]+",)")
+		} else if len(hlNums) > 1 {
+			cbArgs = append(cbArgs, "highlight-lines: ("+strings.Join(hlNums, ", ")+")")
 		}
 		fmt.Fprintf(b, "#df-codeblock(%s)\n\n", strings.Join(cbArgs, ", "))
 

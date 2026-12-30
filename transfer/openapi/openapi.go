@@ -334,11 +334,15 @@ func GenerateKDoc(spec *Spec, opts GenerateOptions) (kdoc.Document, error) {
 		return nil, fmt.Errorf("%w: nil spec", ErrInvalidSpec)
 	}
 	apiDefID := strings.TrimSpace(opts.APIDefinitionID)
-	if apiDefID == "" {
+	if apiDefID != "" {
+		if !transfer.IsValidKDocID(apiDefID) {
+			return nil, fmt.Errorf("%w: invalid apiDefinitionId %q", ErrInvalidSpec, opts.APIDefinitionID)
+		}
+	} else {
 		apiDefID = spec.ID
-	}
-	if !transfer.IsValidKDocID(apiDefID) {
-		apiDefID = "api-spec"
+		if !transfer.IsValidKDocID(apiDefID) {
+			apiDefID = "api-spec"
+		}
 	}
 
 	ids := transfer.NewBlockIDAllocator()

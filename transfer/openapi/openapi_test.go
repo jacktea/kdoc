@@ -128,4 +128,13 @@ func TestOpenAPISecurityAndCycleGuards(t *testing.T) {
 	if _, err := openapi.Parse([]byte(swagger2), openapi.ParseOptions{}); !errors.Is(err, openapi.ErrInvalidSpec) {
 		t.Fatalf("expected unsupported version error, got %v", err)
 	}
+
+	// Explicit invalid APIDefinitionID must fail closed instead of rewriting silently.
+	validSpec, err := openapi.Parse([]byte(`{"openapi":"3.0.3","info":{"title":"OK"},"paths":{}}`), openapi.ParseOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := openapi.GenerateKDoc(validSpec, openapi.GenerateOptions{APIDefinitionID: "bad id!"}); !errors.Is(err, openapi.ErrInvalidSpec) {
+		t.Fatalf("expected invalid apiDefinitionId error, got %v", err)
+	}
 }

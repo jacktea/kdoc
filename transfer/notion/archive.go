@@ -167,11 +167,6 @@ func toDomainNode(n *ParsedArchiveNode) transfer.ImportTreeNode {
 	}
 }
 
-type archiveEntry struct {
-	normPath string
-	file     *zip.File
-}
-
 // ParseArchive parses a single- or double-nested Notion ZIP export with zip-bomb
 // and path-traversal guards, cross-page link resolution, and local image extraction.
 func ParseArchive(raw []byte, opts ArchiveParseOptions) (*ParsedArchive, error) {
@@ -439,7 +434,7 @@ func matchNotionLinkTarget(docDir, rawHref string, byEntry, byNotionID map[strin
 	if decoded, err := url.PathUnescape(filePart); err == nil {
 		filePart = decoded
 	}
-	resolved := resolveRelativeZipPath(docDir, filePart)
+	resolved := resolveRelativeZipPathDecoded(docDir, filePart)
 	if resolved != "" {
 		if id, ok := byEntry[resolved]; ok {
 			return id
@@ -551,6 +546,14 @@ func resolveRelativeZipPath(baseDir, rawDest string) string {
 	}
 	if decoded, err := url.PathUnescape(trimmed); err == nil {
 		trimmed = decoded
+	}
+	return resolveRelativeZipPathDecoded(baseDir, trimmed)
+}
+
+func resolveRelativeZipPathDecoded(baseDir, decodedDest string) string {
+	trimmed := strings.TrimSpace(decodedDest)
+	if trimmed == "" {
+		return ""
 	}
 	trimmed = strings.ReplaceAll(trimmed, "\\", "/")
 	if strings.HasPrefix(trimmed, "/") || strings.Contains(trimmed, "://") {

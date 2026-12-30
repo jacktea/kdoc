@@ -137,6 +137,9 @@ func runConvert(env ioEnv, args []string) int {
 			if arch.Warnings != nil {
 				warnings = arch.Warnings
 			}
+			if len(arch.OrderedDocs) > 1 {
+				fmt.Fprintf(env.stderr, "warning: Notion archive contains %d pages; CLI convert emitted only the first page (%q)\n", len(arch.OrderedDocs), first.EntryPath)
+			}
 		} else {
 			parsed, err := notion.ParseMarkdown(raw, notion.ParseOptions{FileName: nameHint})
 			if err != nil {
@@ -253,9 +256,27 @@ func detectInputFormat(filename string, raw []byte) string {
 		if len(sample) > 512 {
 			sample = sample[:512]
 		}
-		s := string(sample)
-		if strings.Contains(s, `"openapi"`) || strings.HasPrefix(s, "openapi:") || strings.Contains(s, "\nopenapi:") {
-			return "openapi"
+		if trimmed[0] == '{' {
+			var probe map[string]any
+			if err := json.Unmarshal(trimmed, &probe); err == nil {
+				if ver, ok := probe["openapi"].(string); ok && strings.HasPrefix(strings.TrimSpace(ver), "3.") {
+					return "openapi"
+				}
+			}
+		} else {
+			for _, line := range strings.Split(string(sample), "\n") {
+				t := strings.TrimSpace(line)
+				if strings.HasPrefix(t, "openapi:") {
+					val := strings.Trim(strings.TrimSpace(strings.TrimPrefix(t, "openapi:")), `"'`)
+					if strings.HasPrefix(val, "3.") {
+						return "openapi"
+					}
+					break
+				}
+				if t != "" && !strings.HasPrefix(t, "#") && !strings.HasPrefix(t, "---") {
+					break
+				}
+			}
 		}
 	}
 	return "markdown"

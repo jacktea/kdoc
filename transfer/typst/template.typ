@@ -663,6 +663,8 @@
         #v(1fr)
         #render-cover-footer
       ] else if cover-style == "banner" [
+        #let banner-fg = if theme.at("cover-text", default: "") != "" { cover-fg } else { white }
+        #let banner-sub-fg = if theme.at("cover-text", default: "") != "" { cover-fg } else { rgb("#E2E8F0") }
         #block(
           width: 100%,
           fill: accent,
@@ -673,10 +675,10 @@
               #box(height: 14mm, image(cover-logo, fit: "contain"))
               #v(12pt)
             ]
-            #text(font: heading-fonts, size: 25pt, weight: "bold", fill: white)[#cover-title]
+            #text(font: heading-fonts, size: 25pt, weight: "bold", fill: banner-fg)[#cover-title]
             #if cover-subtitle != "" [
               #v(8pt)
-              #text(size: 12.5pt, fill: rgb("#E2E8F0"))[#cover-subtitle]
+              #text(size: 12.5pt, fill: banner-sub-fg)[#cover-subtitle]
             ]
           ],
         )

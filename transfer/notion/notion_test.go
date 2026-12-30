@@ -196,3 +196,46 @@ func TestParseNotionArchiveSecurityBoundaries(t *testing.T) {
 		t.Fatalf("expected zip-bomb expansion to be blocked, got %+v", bombArch.State)
 	}
 }
+
+func TestParseMarkdownPreservesCodeAndExpandsNestedTags(t *testing.T) {
+	t.Parallel()
+
+	md := strings.Join([]string{
+		"# Code Safety",
+		"",
+		"```html",
+		"<aside>keep literal</aside>",
+		"<details><summary>keep</summary>literal</details>",
+		"<sub>not a mark</sub>",
+		"```",
+		"",
+		"Inline `<sup>literal</sup>` and nested <u><sup>combo</sup></u>.",
+		"",
+		"> <details><summary>Nested Toggle</summary>Inside quote</details>",
+		"",
+		"End.",
+	}, "\n")
+	parsed, err := notion.ParseMarkdown([]byte(md), notion.ParseOptions{FileName: "Code Safety.md"})
+	if err != nil {
+		t.Fatalf("ParseMarkdown failed: %v", err)
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(parsed.Body); err != nil {
+		t.Fatal(err)
+	}
+	s := buf.String()
+	if strings.Contains(s, "NOTIONMARK") || strings.Contains(s, "NOTIONDETAILSBLOCK") || strings.Contains(s, "NOTIONFENCE") || strings.Contains(s, "NOTIONCODE") {
+		t.Fatalf("leftover placeholder token in body: %s", s)
+	}
+	if !strings.Contains(s, "<aside>keep literal</aside>") || !strings.Contains(s, "<sup>literal</sup>") {
+		t.Fatalf("code examples were mutated: %s", s)
+	}
+	if !strings.Contains(s, `"type":"underline"`) || !strings.Contains(s, `"type":"sup"`) {
+		t.Fatalf("expected nested underline+sup marks: %s", s)
+	}
+	if !strings.Contains(s, `"type":"details"`) {
+		t.Fatalf("expected nested details node to expand: %s", s)
+	}
+}

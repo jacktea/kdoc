@@ -92,6 +92,10 @@ func ParseMarkdown(raw []byte, opts ParseOptions) (*ParsedDocument, error) {
 
 	// Convert Notion HTML blocks into reversible token placeholders so goldmark
 	// preserves formatting and emits valid KDoc structures without raw HTML leakage.
+	// Protect fenced code blocks before rewriting Notion HTML tags so literal tags inside
+	// code examples are preserved verbatim and never emit leftover placeholder tokens.
+	src, fencedBlocks := maskFencedCodeBlocks(src)
+
 	detailsBlocks := make(map[string]struct {
 		summary string
 		body    string
@@ -133,6 +137,9 @@ func ParseMarkdown(raw []byte, opts ParseOptions) (*ParsedDocument, error) {
 		return out.String()
 	})
 
+	// Protect inline code spans across inline HTML mark rewriting.
+	src, inlineCodes := maskInlineCodeSpans(src)
+
 	// Protect inline HTML marks (<sub>, <sup>, <u>, <mark>) across markdown parsing.
 	var markReplacements []markSpanReplacement
 	markSeq := 0
@@ -160,6 +167,13 @@ func ParseMarkdown(raw []byte, opts ParseOptions) (*ParsedDocument, error) {
 	replaceInlineTag(supTagRe, "sup")
 	replaceInlineTag(underlineTagRe, "underline")
 	replaceInlineTag(markTagRe, "highlight")
+
+	src = restoreMaskedTokens(src, inlineCodes)
+	src = restoreMaskedTokens(src, fencedBlocks)
+	for tok, spec := range detailsBlocks {
+		spec.body = restoreMaskedTokens(spec.body, fencedBlocks)
+		detailsBlocks[tok] = spec
+	}
 
 	mdParsed, err := markdown.Parse([]byte(src), markdown.ParseOptions{
 		FileName:          opts.FileName,
@@ -338,11 +352,124 @@ func collectUsedBlockIDs(body map[string]any) map[string]bool {
 	return used
 }
 
+func maskFencedCodeBlocks(src string) (string, map[string]string) {
+	saved := make(map[string]string)
+	lines := strings.Split(src, "\n")
+	var out []string
+	var buf []string
+	fenceChar := byte(0)
+	fenceLen := 0
+	seq := 0
+
+	for _, line := range lines {
+		trimmed := strings.TrimLeft(line, " \t")
+		if fenceChar == 0 {
+			if len(trimmed) >= 3 && (trimmed[0] == '`' || trimmed[0] == '~') {
+				ch := trimmed[0]
+				count := 0
+				for count < len(trimmed) && trimmed[count] == ch {
+					count++
+				}
+				if count >= 3 {
+					fenceChar = ch
+					fenceLen = count
+					buf = []string{line}
+					continue
+				}
+			}
+			out = append(out, line)
+		} else {
+			buf = append(buf, line)
+			if len(trimmed) >= fenceLen && trimmed[0] == fenceChar {
+				count := 0
+				for count < len(trimmed) && trimmed[count] == fenceChar {
+					count++
+				}
+				if count >= fenceLen && strings.TrimSpace(trimmed[count:]) == "" {
+					seq++
+					tok := fmt.Sprintf("\x00NOTIONFENCE%d\x00", seq)
+					saved[tok] = strings.Join(buf, "\n")
+					out = append(out, tok)
+					buf = nil
+					fenceChar = 0
+					fenceLen = 0
+				}
+			}
+		}
+	}
+	if len(buf) > 0 {
+		seq++
+		tok := fmt.Sprintf("\x00NOTIONFENCE%d\x00", seq)
+		saved[tok] = strings.Join(buf, "\n")
+		out = append(out, tok)
+	}
+	return strings.Join(out, "\n"), saved
+}
+
+func maskInlineCodeSpans(src string) (string, map[string]string) {
+	saved := make(map[string]string)
+	if !strings.ContainsRune(src, '`') {
+		return src, saved
+	}
+	var out strings.Builder
+	seq := 0
+	i := 0
+	for i < len(src) {
+		if src[i] != '`' {
+			out.WriteByte(src[i])
+			i++
+			continue
+		}
+		tickEnd := i
+		for tickEnd < len(src) && src[tickEnd] == '`' {
+			tickEnd++
+		}
+		ticks := src[i:tickEnd]
+		closeIdx := -1
+		for j := tickEnd; j < len(src); {
+			if src[j] != '`' {
+				j++
+				continue
+			}
+			end := j
+			for end < len(src) && src[end] == '`' {
+				end++
+			}
+			if end-j == len(ticks) {
+				closeIdx = end
+				break
+			}
+			j = end
+		}
+		if closeIdx == -1 {
+			out.WriteString(ticks)
+			i = tickEnd
+			continue
+		}
+		seq++
+		tok := fmt.Sprintf("\x00NOTIONCODE%d\x00", seq)
+		saved[tok] = src[i:closeIdx]
+		out.WriteString(tok)
+		i = closeIdx
+	}
+	return out.String(), saved
+}
+
+func restoreMaskedTokens(src string, saved map[string]string) string {
+	for tok, orig := range saved {
+		src = strings.ReplaceAll(src, tok, orig)
+	}
+	return src
+}
+
 func expandDetailsInBody(body map[string]any, details map[string]struct {
 	summary string
 	body    string
 }, ids *transfer.BlockIDAllocator) {
-	if len(details) == 0 {
+	if len(details) == 0 || body == nil {
+		return
+	}
+	if body["type"] == "codeBlock" {
 		return
 	}
 	content, ok := body["content"].([]any)
@@ -385,6 +512,7 @@ func expandDetailsInBody(body map[string]any, details map[string]struct {
 				}
 			}
 		}
+		expandDetailsInBody(blk, details, ids)
 		out = append(out, blk)
 	}
 	body["content"] = out
@@ -453,38 +581,59 @@ func expandTextNode(node map[string]any, replacements []markSpanReplacement) []a
 	}
 	baseMarks, _ := node["marks"].([]any)
 	type segment struct {
-		text string
-		mark string
+		text  string
+		marks []string
 	}
 	segs := []segment{{text: txt}}
-	for _, rep := range replacements {
-		var next []segment
-		for _, seg := range segs {
-			if seg.mark != "" || !strings.Contains(seg.text, rep.token) {
-				next = append(next, seg)
-				continue
-			}
-			parts := strings.Split(seg.text, rep.token)
-			for i, p := range parts {
-				if p != "" {
-					next = append(next, segment{text: p})
+	for pass := 0; pass <= len(replacements); pass++ {
+		changed := false
+		for _, rep := range replacements {
+			var next []segment
+			for _, seg := range segs {
+				if !strings.Contains(seg.text, rep.token) {
+					next = append(next, seg)
+					continue
 				}
-				if i < len(parts)-1 {
-					next = append(next, segment{text: rep.text, mark: rep.mark})
+				changed = true
+				parts := strings.Split(seg.text, rep.token)
+				for i, p := range parts {
+					if p != "" {
+						next = append(next, segment{text: p, marks: seg.marks})
+					}
+					if i < len(parts)-1 {
+						innerMarks := make([]string, len(seg.marks), len(seg.marks)+1)
+						copy(innerMarks, seg.marks)
+						innerMarks = append(innerMarks, rep.mark)
+						next = append(next, segment{text: rep.text, marks: innerMarks})
+					}
 				}
 			}
+			segs = next
 		}
-		segs = next
+		if !changed {
+			break
+		}
 	}
 	out := make([]any, 0, len(segs))
 	for _, seg := range segs {
 		if seg.text == "" {
 			continue
 		}
-		marks := make([]any, 0, len(baseMarks)+1)
+		marks := make([]any, 0, len(baseMarks)+len(seg.marks))
 		marks = append(marks, baseMarks...)
-		if seg.mark != "" {
-			marks = append(marks, map[string]any{"type": seg.mark})
+		seenMarks := make(map[string]bool, len(seg.marks))
+		for _, bm := range baseMarks {
+			if m, ok := bm.(map[string]any); ok {
+				if t, ok := m["type"].(string); ok {
+					seenMarks[t] = true
+				}
+			}
+		}
+		for _, mt := range seg.marks {
+			if !seenMarks[mt] {
+				seenMarks[mt] = true
+				marks = append(marks, map[string]any{"type": mt})
+			}
 		}
 		item := map[string]any{"type": "text", "text": seg.text}
 		if len(marks) > 0 {

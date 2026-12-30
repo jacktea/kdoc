@@ -1,6 +1,7 @@
 package confluence_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -175,6 +176,26 @@ func TestConfluenceSecurityBoundaries(t *testing.T) {
 	}
 	if len(parsed.Warnings) == 0 {
 		t.Fatal("expected html_stripped warnings")
+	}
+
+	// Entities must be decoded exactly once and HTML align must coexist with style background-color.
+	entHTML := `<p>&amp;lt;literal&amp;gt;</p><table><tr><td style="background-color:#fee2e2" align="center"><p>Centered</p></td></tr></table>`
+	entParsed, err := confluence.Parse([]byte(entHTML), confluence.ParseOptions{})
+	if err != nil {
+		t.Fatalf("entity/align parse failed: %v", err)
+	}
+	var entBuf bytes.Buffer
+	entEnc := json.NewEncoder(&entBuf)
+	entEnc.SetEscapeHTML(false)
+	if err := entEnc.Encode(entParsed.Body); err != nil {
+		t.Fatal(err)
+	}
+	entStr := entBuf.String()
+	if !strings.Contains(entStr, "&lt;literal&gt;") {
+		t.Fatalf("expected single-decoded entity &lt;literal&gt;, got %s", entStr)
+	}
+	if !strings.Contains(entStr, `"align":"center"`) || !strings.Contains(strings.ToLower(entStr), `"backgroundcolor":"#fee2e2"`) {
+		t.Fatalf("expected both align and backgroundColor on tableCell, got %s", entStr)
 	}
 }
 

@@ -20,6 +20,7 @@ const HTTP_METHODS = [
 ] as const;
 
 const MAX_REF_DEPTH = 32;
+const MAX_INPUT_BYTES = 16 * 1024 * 1024;
 
 export interface ParsedOpenApiOperation {
   operationId: string;
@@ -166,6 +167,11 @@ export function parseOpenApiSpec(
 ): ParsedOpenApiSpec {
   let root: unknown = input;
   if (typeof input === "string") {
+    if (input.length > MAX_INPUT_BYTES) {
+      throw new Error(
+        `OpenAPI specification exceeds max size (${MAX_INPUT_BYTES} bytes)`,
+      );
+    }
     const trimmed = input.trim();
     if (!trimmed) throw new Error("OpenAPI specification input is empty");
     root = trimmed.startsWith("{")

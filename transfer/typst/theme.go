@@ -353,13 +353,14 @@ func (c *CustomTemplate) Validate() error {
 			}
 		}
 		clean := path.Clean(slashed)
-		if clean == "main.typ" || clean == "template.typ" || clean == "template-base.typ" || strings.HasPrefix(clean, "docs/") {
+		lower := strings.ToLower(clean)
+		if lower == "main.typ" || lower == "template.typ" || lower == "template-base.typ" || strings.HasPrefix(lower, "docs/") {
 			return fmt.Errorf("%w: asset path %q conflicts with reserved sandbox path", ErrInvalidTemplate, asset.RelPath)
 		}
-		if seen[clean] {
+		if seen[lower] {
 			return fmt.Errorf("%w: duplicate asset path %q", ErrInvalidTemplate, asset.RelPath)
 		}
-		seen[clean] = true
+		seen[lower] = true
 		if len(asset.Data) > maxTemplateAssetSize {
 			return fmt.Errorf("%w: asset %q exceeds %d bytes", ErrInvalidTemplate, asset.RelPath, maxTemplateAssetSize)
 		}

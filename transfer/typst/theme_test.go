@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jacktea/kdoc/kdoc"
 	"github.com/jacktea/kdoc/transfer"
 	"github.com/jacktea/kdoc/transfer/typst"
 )
@@ -215,5 +216,43 @@ func TestGenerateThemeEscapesInjectionAndStagesCustomTemplate(t *testing.T) {
 		if !bytes.HasPrefix(res.PDF, []byte("%PDF-")) {
 			t.Fatalf("expected valid PDF bytes, got %d bytes", len(res.PDF))
 		}
+	}
+}
+
+func TestCustomTemplateCaseInsensitiveReservedAndNoWrapOnLineNumbers(t *testing.T) {
+	t.Parallel()
+
+	tpl := &typst.CustomTemplate{
+		Source: "#let acme(body) = body",
+		Assets: []typst.SourceFile{{RelPath: "MAIN.TYP", Data: []byte("evil")}},
+	}
+	if err := tpl.Validate(); err == nil {
+		t.Fatal("expected case-insensitive reserved asset path MAIN.TYP to be rejected")
+	}
+
+	longLine := strings.Repeat("a", 120) + "\nsecondLine()"
+	doc := kdoc.Document{
+		"schema": "kdoc", "version": float64(1), "type": "document",
+		"content": []any{map[string]any{
+			"type": "codeBlock", "id": "cb1",
+			"attrs":   map[string]any{"language": "go", "showLineNumbers": true, "highlightLines": []any{float64(2)}},
+			"content": []any{map[string]any{"type": "text", "text": longLine}},
+		}},
+	}
+	bundle, err := transfer.BuildSingleDocumentBundle(context.Background(), &transfer.DocumentContent{
+		DocumentID: "doc-wrap",
+		Locale:     "en",
+		Title:      "Code",
+		Body:       doc,
+	}, nil)
+	if err != nil {
+		t.Fatalf("BuildSingleDocumentBundle failed: %v", err)
+	}
+	pkg, err := typst.Generate(bundle, typst.Options{})
+	if err != nil {
+		t.Fatalf("Generate failed: %v", err)
+	}
+	if !strings.Contains(pkg.CombinedTypst(), strings.Repeat("a", 120)) {
+		t.Fatalf("expected long code line to remain unwrapped when showLineNumbers/highlightLines are set")
 	}
 }

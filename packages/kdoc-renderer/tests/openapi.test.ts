@@ -119,4 +119,9 @@ test("rejects remote $ref, cyclic $ref, and unsupported OpenAPI versions", () =>
     () => parseOpenApiSpec({ swagger: "2.0", info: { title: "Legacy" } }),
     /Unsupported/,
   );
+
+  assert.throws(
+    () => parseOpenApiSpec(" ".repeat(16 * 1024 * 1024 + 1)),
+    /exceeds max size/,
+  );
 });
