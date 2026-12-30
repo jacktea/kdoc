@@ -8,3 +8,6 @@ go.work.sum
 .DS_Store
 coverage/
 tmp/
+playwright-report/
+test-results/
+blob-report/

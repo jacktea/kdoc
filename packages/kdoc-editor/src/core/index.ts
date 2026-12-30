@@ -37,6 +37,7 @@ export {
   canEditBlockAt,
   canInsertAtPos,
   canInsertChildAt,
+  canMoveBlockStep,
   clearEditorHistory,
   createBlockPermissionPlugin,
   getBlockPermissionVersion,
@@ -137,6 +138,7 @@ export * from "./snippetCopy.ts";
 export * from "./shortcuts.ts";
 export * from "./documentReplace.ts";
 export * from "./customBlock.ts";
+export * from "./headlessMount.ts";
 export {
   ALLOWED_INLINE_IMAGE_MIME_TYPES,
   DEFAULT_INLINE_BASE64_MAX_BYTES,

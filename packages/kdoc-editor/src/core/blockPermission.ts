@@ -15,11 +15,11 @@ import {
   AllSelection,
   NodeSelection,
   Plugin,
-  PluginKey,
   TextSelection,
   type EditorState,
   type Transaction,
 } from "@tiptap/pm/state";
+import { getSharedPluginKey } from "./pluginKeyRegistry.ts";
 import {
   AddMarkStep,
   AttrStep,
@@ -132,6 +132,10 @@ export interface BlockPermissionPluginOptions {
   onTopBlockUpdated?: (event: CustomBlockLifecycleEvent) => void;
   onTopBlockDeleted?: (event: CustomBlockLifecycleEvent) => void;
   throttleMs?: number;
+  /** 可选事务来源分类器（如 M3.4 CRDT 远端同步事务返回 "remote"）。 */
+  classifyTransactionBypass?: (
+    tr: Transaction,
+  ) => BlockPermissionBypassSource | null | undefined;
 }
 
 export interface BlockPermissionPluginState {
@@ -148,7 +152,7 @@ export interface BlockPermissionPluginState {
 }
 
 export const blockPermissionPluginKey =
-  new PluginKey<BlockPermissionPluginState>("kdocBlockPermission");
+  getSharedPluginKey<BlockPermissionPluginState>("kdocBlockPermission");
 
 const INLINE_HOST_BLOCK_TYPES = new Set(["paragraph", "heading", "codeBlock"]);
 const PERMISSION_KEYS: readonly (keyof BlockPermissionBits)[] = [
@@ -533,6 +537,81 @@ export function canMoveBlockAt(state: EditorState, pos: number): boolean {
   return resolveBlockPermissionAt(state, pos).move;
 }
 
+/**
+ * 判定指定块沿直接父容器向上/向下移动一位是否同时满足：
+ * 1) 自身 `move` 权限与容器边界；
+ * 2) 目标槽位显式 `insertBefore` / `insertAfter` 锚点限制（与 `checkMoveTransaction` 对齐）；
+ * 3) 宿主 `structureConstraint.canInsertAt` 约束。
+ */
+export function canMoveBlockStep(
+  state: EditorState,
+  pos: number,
+  direction: "up" | "down",
+): boolean {
+  if (!canMoveBlockAt(state, pos)) return false;
+  const clamped = Math.max(0, Math.min(pos, state.doc.content.size));
+  const atNode = safeNodeAt(state.doc, clamped);
+  if (!atNode || !atNode.isBlock) return false;
+  const $pos = state.doc.resolve(clamped);
+  const parent = $pos.parent;
+  const index = $pos.index($pos.depth);
+  const targetIndex = direction === "up" ? index - 1 : index + 1;
+  if (targetIndex < 0 || targetIndex >= parent.childCount) return false;
+
+  const ps = blockPermissionPluginKey.getState(state);
+  if (!ps) return true;
+
+  const entries = collectBlockEntries(state.doc);
+  const parentPos = $pos.depth === 0 ? null : $pos.before($pos.depth);
+  const parentId =
+    parentPos !== null && typeof parent.attrs?.id === "string"
+      ? parent.attrs.id
+      : null;
+
+  const checkExplicitDeny = (
+    siblingIdx: number,
+    side: "insertBefore" | "insertAfter",
+  ): boolean => {
+    if (siblingIdx < 0 || siblingIdx >= parent.childCount) return false;
+    const sibling = parent.child(siblingIdx);
+    const siblingId =
+      typeof sibling.attrs?.id === "string" ? sibling.attrs.id : "";
+    if (!siblingId) return false;
+    return hasExplicitAnchorInsertDeny(
+      ps.config,
+      siblingId,
+      entries.get(siblingId),
+      side,
+    );
+  };
+
+  if (direction === "up") {
+    if (checkExplicitDeny(index - 1, "insertBefore")) return false;
+    if (checkExplicitDeny(index - 2, "insertAfter")) return false;
+  } else {
+    if (checkExplicitDeny(index + 1, "insertAfter")) return false;
+    if (checkExplicitDeny(index + 2, "insertBefore")) return false;
+  }
+
+  if (ps.structureConstraint?.canInsertAt) {
+    const res = ps.structureConstraint.canInsertAt({
+      doc: state.doc,
+      parentType: parent.type.name,
+      parentId,
+      parentPos,
+      index: targetIndex,
+      candidateType: atNode.type.name,
+      candidateNode: atNode,
+      source: "command",
+    });
+    if (res === false || (res && typeof res === "object" && !res.allowed)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 export function canInsertChildAt(
   state: EditorState,
   parentPos: number | null,
@@ -557,7 +636,27 @@ export function canInsertAtPos(
     const $pos = state.doc.resolve(clamped);
     const parentPos = $pos.depth > 0 ? $pos.before($pos.depth) : null;
     if (!canInsertChildAt(state, parentPos)) return false;
-    return placement === "before" ? perm.insertBefore : perm.insertAfter;
+    const parent = $pos.parent;
+    const parentStart = $pos.depth === 0 ? 0 : $pos.start($pos.depth);
+    const index = $pos.index($pos.depth);
+    if (placement === "before") {
+      if (!perm.insertBefore) return false;
+      if (index > 0) {
+        const leftPos = childOffsetPos(parent, parentStart, index - 1);
+        if (!resolveBlockPermissionAt(state, leftPos).insertAfter) {
+          return false;
+        }
+      }
+      return true;
+    }
+    if (!perm.insertAfter) return false;
+    if (index + 1 < parent.childCount) {
+      const rightPos = childOffsetPos(parent, parentStart, index + 1);
+      if (!resolveBlockPermissionAt(state, rightPos).insertBefore) {
+        return false;
+      }
+    }
+    return true;
   }
   const $pos = state.doc.resolve(clamped);
   const containerDepth =
@@ -591,7 +690,22 @@ export function getBlockPermissionVersion(state: EditorState): number {
   return blockPermissionPluginKey.getState(state)?.permissionVersion ?? 0;
 }
 
-const permissionSyncListeners = new WeakMap<EditorView, Set<() => void>>();
+const PERMISSION_SYNC_LISTENERS_SYMBOL = Symbol.for(
+  "@jacktea/kdoc-editor/permissionSyncListeners",
+);
+
+function getPermissionSyncListeners(): WeakMap<EditorView, Set<() => void>> {
+  const g = globalThis as Record<symbol, unknown>;
+  let map = g[PERMISSION_SYNC_LISTENERS_SYMBOL] as
+    WeakMap<EditorView, Set<() => void>> | undefined;
+  if (!map) {
+    map = new WeakMap<EditorView, Set<() => void>>();
+    g[PERMISSION_SYNC_LISTENERS_SYMBOL] = map;
+  }
+  return map;
+}
+
+const permissionSyncListeners = getPermissionSyncListeners();
 
 /** 订阅某 EditorView 的权限版本变化（仅 permissionVersion 递增时触发），返回取消订阅函数。 */
 export function subscribeBlockPermissionSync(
@@ -1439,25 +1553,91 @@ function checkReplaceStep(
       };
     }
     const parentDepth = $from.depth - 1;
+    const parentNode = $from.node(parentDepth);
+    const parentPos = parentDepth === 0 ? null : $from.before(parentDepth);
     const parentInsertChild =
-      parentDepth === 0
+      parentPos === null
         ? cache.rootInsertChild
-        : permAt(doc, $from.before(parentDepth), ctx, cache).insertChild;
-    if (!parentInsertChild && !blockPerm.insertAfter) {
+        : permAt(doc, parentPos, ctx, cache).insertChild;
+    if (!parentInsertChild) {
       return {
-        action: "insertAfter",
+        action: "insertChild",
         blockId:
-          typeof $from.parent.attrs?.id === "string"
-            ? $from.parent.attrs.id
+          parentPos !== null && typeof parentNode.attrs?.id === "string"
+            ? parentNode.attrs.id
             : null,
-        blockType: $from.parent.type.name,
-        reason: "Container and block forbid inserting a split sibling block",
-        requiredPermission: "insertAfter",
+        blockType: parentNode.type.name,
+        reason: "Container forbids inserting a split child block",
+        requiredPermission: "insertChild",
         source: ctx.source,
       };
     }
+    const isStartSplit =
+      $from.parentOffset === 0 && $from.parent.content.size > 0;
+    const parentStart = parentDepth === 0 ? 0 : $from.start(parentDepth);
+    const blockIdx = $from.index(parentDepth);
+    if (isStartSplit) {
+      if (!blockPerm.insertBefore) {
+        return {
+          action: "insertBefore",
+          blockId:
+            typeof $from.parent.attrs?.id === "string"
+              ? $from.parent.attrs.id
+              : null,
+          blockType: $from.parent.type.name,
+          reason: "Splitting before protected block is forbidden",
+          requiredPermission: "insertBefore",
+          source: ctx.source,
+        };
+      }
+      if (blockIdx > 0) {
+        const leftPos = childOffsetPos(parentNode, parentStart, blockIdx - 1);
+        const leftNode = parentNode.child(blockIdx - 1);
+        if (!permAt(doc, leftPos, ctx, cache).insertAfter) {
+          return {
+            action: "insertAfter",
+            blockId:
+              typeof leftNode.attrs?.id === "string" ? leftNode.attrs.id : null,
+            blockType: leftNode.type.name,
+            reason: "Inserting after protected block is forbidden",
+            requiredPermission: "insertAfter",
+            source: ctx.source,
+          };
+        }
+      }
+    } else {
+      if (!blockPerm.insertAfter) {
+        return {
+          action: "insertAfter",
+          blockId:
+            typeof $from.parent.attrs?.id === "string"
+              ? $from.parent.attrs.id
+              : null,
+          blockType: $from.parent.type.name,
+          reason: "Splitting after protected block is forbidden",
+          requiredPermission: "insertAfter",
+          source: ctx.source,
+        };
+      }
+      if (blockIdx + 1 < parentNode.childCount) {
+        const rightPos = childOffsetPos(parentNode, parentStart, blockIdx + 1);
+        const rightNode = parentNode.child(blockIdx + 1);
+        if (!permAt(doc, rightPos, ctx, cache).insertBefore) {
+          return {
+            action: "insertBefore",
+            blockId:
+              typeof rightNode.attrs?.id === "string"
+                ? rightNode.attrs.id
+                : null,
+            blockType: rightNode.type.name,
+            reason: "Inserting before protected block is forbidden",
+            requiredPermission: "insertBefore",
+            source: ctx.source,
+          };
+        }
+      }
+    }
     if (ctx.structureConstraint?.canInsertAt && slice.content.childCount >= 2) {
-      const parentNode = $from.node(parentDepth);
       const parentId =
         parentDepth > 0 && typeof parentNode.attrs?.id === "string"
           ? parentNode.attrs.id
@@ -2191,6 +2371,29 @@ export function createBlockPermissionPlugin(
     options.onTopBlockDeleted,
   );
 
+  const resolveBypassSource = (
+    tr: Transaction,
+  ): BlockPermissionBypassSource | undefined => {
+    const metaBypass = tr.getMeta(BLOCK_PERMISSION_BYPASS_META) as
+      BlockPermissionBypassSource | undefined;
+    if (
+      metaBypass === "host" ||
+      metaBypass === "remote" ||
+      metaBypass === "system"
+    ) {
+      return metaBypass;
+    }
+    const classified = options.classifyTransactionBypass?.(tr);
+    if (
+      classified === "host" ||
+      classified === "remote" ||
+      classified === "system"
+    ) {
+      return classified;
+    }
+    return undefined;
+  };
+
   const emitDenied = (event: BlockPermissionDeniedEvent) => {
     if (!options.onPermissionDenied) return;
     const key = `${event.action}:${event.blockId ?? ""}:${event.requiredPermission}`;
@@ -2262,8 +2465,7 @@ export function createBlockPermissionPlugin(
             ? setConfigMeta.structureConstraint
             : value.structureConstraint;
 
-        const bypass = tr.getMeta(BLOCK_PERMISSION_BYPASS_META) as
-          BlockPermissionBypassSource | undefined;
+        const bypass = resolveBypassSource(tr);
         const assignedSessionIds = tr.getMeta(
           BLOCK_PERMISSION_SESSION_IDS_META,
         ) as string[] | undefined;
@@ -2445,8 +2647,7 @@ export function createBlockPermissionPlugin(
     },
     filterTransaction(tr, state) {
       if (!tr.docChanged) return true;
-      const bypass = tr.getMeta(BLOCK_PERMISSION_BYPASS_META) as
-        BlockPermissionBypassSource | undefined;
+      const bypass = resolveBypassSource(tr);
       if (bypass === "host" || bypass === "remote" || bypass === "system") {
         return true;
       }

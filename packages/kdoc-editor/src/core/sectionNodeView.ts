@@ -4,7 +4,8 @@
 // - 权限版本变化时由 chromeSync 回调触发 updateHeader / updateFooter 与块属性刷新。
 
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { Plugin } from "@tiptap/pm/state";
+import { getSharedPluginKey } from "./pluginKeyRegistry.ts";
 import type { EditorView, NodeView } from "@tiptap/pm/view";
 import {
   getBlockPermissionVersion,
@@ -31,7 +32,7 @@ function unregisterSectionView(view: EditorView, nv: SectionNodeView) {
   if (set.size === 0) sectionViewRegistry.delete(view);
 }
 
-export const sectionChromeSyncKey = new PluginKey("kdocSectionChromeSync");
+export const sectionChromeSyncKey = getSharedPluginKey("kdocSectionChromeSync");
 
 export function createSectionChromeSyncPlugin(): Plugin {
   return new Plugin({

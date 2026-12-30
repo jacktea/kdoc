@@ -168,7 +168,7 @@ jobs:
         run: npm install --global "$(node -p 'require("./package.json").packageManager')"
       - name: Install dependencies (frozen lockfile)
         run: pnpm install --frozen-lockfile
-      - name: Build all 5 SDK packages
+      - name: Build all 6 SDK packages
         run: pnpm run build:packages
       - name: Pack and publish @jacktea/kdoc-* packages
         run: |

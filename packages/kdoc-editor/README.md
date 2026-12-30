@@ -8,19 +8,19 @@ Self-contained KDoc rich-text editor with block-style and classic toolbar modes,
 pnpm add @jacktea/kdoc-editor
 ```
 
-`react` and `react-dom` (`>=18.2.0 <20`) are required peer dependencies. The vanilla and Web Component entries mount the same React-based editor shell, so React must be installed even when not writing JSX directly.
+`react` and `react-dom` (`>=18.2.0 <20`) are declared as **optional** peer dependencies (`peerDependenciesMeta`). The full-UI React shell (`KdocEditor`), Vanilla wrapper (`mountKdocEditor`), and `<kdoc-editor>` Web Component still mount the React-based chrome, whereas `@jacktea/kdoc-editor/core` exposes `mountKdocEditorCore` with **zero React runtime dependencies** (see [ADR-0002](../../docs/adr/0002-editor-framework-decoupling.md)).
 
 ## Entry Points
 
-| Entry                                | Contents                                                                                                                                          |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@jacktea/kdoc-editor`               | `KdocEditor`, public editor types, and resource adapter factories                                                                                 |
-| `@jacktea/kdoc-editor/vanilla`       | `mountKdocEditor(target, options)` returning a `KdocEditorInstance`                                                                               |
-| `@jacktea/kdoc-editor/web-component` | `<kdoc-editor>` custom element (`KdocEditorElement`, `defineKdocEditorElement`) with Shadow DOM styles                                            |
-| `@jacktea/kdoc-editor/core`          | Framework-agnostic engine: value codecs, extensions, commands, custom block registry, permission/config helpers, node views, and resource helpers |
-| `@jacktea/kdoc-editor/react`         | Editor shells, hooks, and reusable UI widgets for host composition                                                                                |
-| `@jacktea/kdoc-editor/styles.css`    | Compiled self-contained stylesheet (KaTeX + renderer + theme + editor)                                                                            |
-| `@jacktea/kdoc-editor/theme.css`     | Theme tokens only, for hosts that already load renderer/editor layout separately                                                                  |
+| Entry                                | Contents                                                                                                                                                                                                                |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@jacktea/kdoc-editor`               | `KdocEditor`, public editor types, and resource adapter factories                                                                                                                                                       |
+| `@jacktea/kdoc-editor/vanilla`       | `mountKdocEditor(target, options)` returning a `KdocEditorInstance`                                                                                                                                                     |
+| `@jacktea/kdoc-editor/web-component` | `<kdoc-editor>` custom element (`KdocEditorElement`, `defineKdocEditorElement`) with Shadow DOM styles                                                                                                                  |
+| `@jacktea/kdoc-editor/core`          | Framework-agnostic engine: `mountKdocEditorCore` (zero-React imperative mount), value codecs, extensions, external plugin contracts, custom block registry, permission/config helpers, node views, and resource helpers |
+| `@jacktea/kdoc-editor/react`         | Editor shells, hooks, and reusable UI widgets for host composition                                                                                                                                                      |
+| `@jacktea/kdoc-editor/styles.css`    | Compiled self-contained stylesheet (KaTeX + renderer + theme + editor)                                                                                                                                                  |
+| `@jacktea/kdoc-editor/theme.css`     | Theme tokens only, for hosts that already load renderer/editor layout separately                                                                                                                                        |
 
 ## React Usage
 
@@ -164,6 +164,25 @@ export function Example() {
 ```
 
 `@jacktea/kdoc-editor/core` also exports `validateCustomBlockDefinitions`, `CustomBlockNodeView`, and the Tiptap ↔ KDoc custom block converters. Top-level/section/custom block lifecycle callbacks (`onTopBlockInserted`, `onTopBlockUpdated`, `onTopBlockDeleted`, `onSectionInserted`, etc.) help hosts persist structural changes; `customBlockDataVersion` triggers partial refreshes without rebuilding the editor.
+
+## External Extensions & Plugin Injection
+
+`@jacktea/kdoc-editor` keeps a closed KDoc V1 Schema while exposing a controlled behavior-only extension & ProseMirror plugin seam (`externalExtensions`) across `KdocEditor`, `useKdocEditor`, `mountKdocEditor`, `<kdoc-editor>`, and `mountKdocEditorCore`. It supports 4 deterministic plugin slots, external undo/redo history delegation (for CRDT/Yjs), optional disabling of builtin random `blockId` repair, and transaction bypass classification. See [docs/editor-extensions.md](../../docs/editor-extensions.md) for the full contract, slot order diagram, and Yjs integration example.
+
+## Zero-React Core Mount
+
+Non-React hosts that only need the editing engine, native DOM NodeViews, block permissions, find/replace, AI suggestion review, and `externalExtensions` without React chrome can mount directly from `@jacktea/kdoc-editor/core`:
+
+```ts
+import { mountKdocEditorCore } from "@jacktea/kdoc-editor/core";
+
+const core = mountKdocEditorCore("#editor", {
+  value: "<p>Hello KDoc Core</p>",
+  valueFormat: "html",
+});
+console.log(core.getKdoc());
+core.destroy();
+```
 
 ## Permissions and Host Services
 

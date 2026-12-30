@@ -3,11 +3,11 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { closeHistory } from "@tiptap/pm/history";
 import {
   Plugin,
-  PluginKey,
   TextSelection,
   type EditorState,
   type Transaction,
 } from "@tiptap/pm/state";
+import { getSharedPluginKey } from "./pluginKeyRegistry.ts";
 import { canJoin } from "@tiptap/pm/transform";
 import {
   canEditBlockAt,
@@ -19,7 +19,7 @@ import { shortId } from "./shortId.ts";
 
 export const MAX_ORDERED_LIST_START = 9_007_199_254_740_991;
 
-export const orderedListNumberingKey = new PluginKey<DecorationSet>(
+export const orderedListNumberingKey = getSharedPluginKey<DecorationSet>(
   "kdocOrderedListNumbering",
 );
 

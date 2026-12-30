@@ -18,7 +18,8 @@ import { kdocToTiptap, tiptapToKdoc } from "@jacktea/kdoc-tiptap";
 import type { BlockPermissionConfig } from "@jacktea/kdoc-tiptap/permissions";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode, Schema } from "@tiptap/pm/model";
-import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
+import { Plugin, type EditorState } from "@tiptap/pm/state";
+import { getSharedPluginKey } from "./pluginKeyRegistry.ts";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import {
   parseKdocPreviewToNodes,
@@ -137,7 +138,7 @@ export function registerAiSuggestionActionHandlers(
 }
 
 export const aiSuggestionReviewKey =
-  new PluginKey<AiSuggestionReviewSession | null>("aiSuggestionReview");
+  getSharedPluginKey<AiSuggestionReviewSession | null>("aiSuggestionReview");
 
 function computeStats(
   items: readonly AiSuggestionItem[],

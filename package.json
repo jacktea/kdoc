@@ -15,14 +15,17 @@
   "scripts": {
     "codegen": "node scripts/kdoc-go-codegen.mjs write && node scripts/kdoc-tiptap-codegen.mjs write && node scripts/generate-katex-assets.mjs write && node scripts/generate-kdoc-editor-styles.mjs write && node scripts/build-kdoc-styles.mjs sync-diff-shadow",
     "codegen:check": "node scripts/kdoc-go-codegen.mjs check && node scripts/kdoc-tiptap-codegen.mjs check && node scripts/generate-katex-assets.mjs check && node scripts/generate-kdoc-editor-styles.mjs check",
-    "build:packages": "pnpm --dir packages/kdoc-markdown run build && pnpm --dir packages/kdoc-tiptap run build && pnpm --dir packages/kdoc-renderer run build && pnpm --dir packages/kdoc-diff run build && pnpm --dir packages/kdoc-editor run build",
+    "build:packages": "pnpm --dir packages/kdoc-markdown run build && pnpm --dir packages/kdoc-tiptap run build && pnpm --dir packages/kdoc-renderer run build && pnpm --dir packages/kdoc-diff run build && pnpm --dir packages/kdoc-editor run build && pnpm --dir packages/kdoc-collab run build",
     "build": "pnpm run build:packages && pnpm --dir playground run build",
-    "lint:scripts": "prettier --check package.json pnpm-workspace.yaml tsconfig.json \"scripts/**/*.mjs\" && tsc --noEmit",
+    "lint:scripts": "prettier --check package.json pnpm-workspace.yaml tsconfig.json playwright.config.ts \"scripts/**/*.mjs\" \"e2e/**/*.ts\" && tsc --noEmit",
     "lint": "node scripts/check-sdk-boundaries.mjs && pnpm run codegen:check && pnpm run lint:scripts && pnpm -r run lint",
-    "format": "prettier --write package.json pnpm-workspace.yaml tsconfig.json \"scripts/**/*.mjs\" && pnpm -r run format",
+    "format": "prettier --write package.json pnpm-workspace.yaml tsconfig.json playwright.config.ts \"scripts/**/*.mjs\" \"e2e/**/*.ts\" && pnpm -r run format",
     "test:go": "node scripts/run-with-env.mjs GOTOOLCHAIN=local CGO_ENABLED=0 -- go vet ./... && node scripts/run-with-env.mjs GOTOOLCHAIN=local CGO_ENABLED=0 -- go test -count=1 ./...",
     "test:ts": "pnpm -r --filter \"./packages/*\" run test",
     "test:contracts": "node scripts/run-with-env.mjs GOTOOLCHAIN=local CGO_ENABLED=0 -- node --test scripts/kdoc-contract.test.mjs scripts/kdoc-validator.test.mjs scripts/kdoc-migration.test.mjs scripts/kdoc-symmetry.test.mjs scripts/package-contract.test.mjs",
+    "test:e2e": "playwright test",
+    "test:e2e:smoke": "playwright test --grep @smoke",
+    "test:e2e:update-snapshots": "playwright test --update-snapshots",
     "bench:go": "node scripts/check-go-benchmarks.mjs --report-only",
     "check:bench": "node scripts/check-go-benchmarks.mjs",
     "check:size": "node scripts/check-sdk-size.mjs",
@@ -36,6 +39,7 @@
     "verify": "pnpm run build && pnpm run lint && pnpm run test:go && pnpm run test:ts && pnpm run test:contracts && pnpm run smoke:pack"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.1",
     "@types/node": "24.19.2",
     "@vitejs/plugin-react": "6.3.0",
     "ajv": "8.17.1",

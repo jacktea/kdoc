@@ -198,4 +198,60 @@ describe("@jacktea/kdoc-editor/vanilla (mountKdocEditor)", () => {
       container.remove();
     }
   });
+
+  test("forwards externalExtensions and delegates undo/redo/clearHistory to external controller", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const ops: string[] = [];
+    const instance = mountKdocEditor(container, {
+      value: "<p>External history</p>",
+      valueFormat: "html",
+      externalExtensions: {
+        historyStrategy: {
+          mode: "external",
+          controller: {
+            undo() {
+              ops.push("undo");
+              return true;
+            },
+            redo() {
+              ops.push("redo");
+              return true;
+            },
+            canUndo() {
+              ops.push("canUndo");
+              return true;
+            },
+            canRedo() {
+              ops.push("canRedo");
+              return false;
+            },
+            clearHistory() {
+              ops.push("clearHistory");
+              return true;
+            },
+          },
+        },
+      },
+    });
+    try {
+      await flushTimers();
+      instance.undo();
+      instance.redo();
+      assert.equal(instance.canUndo(), true);
+      assert.equal(instance.canRedo(), false);
+      assert.equal(instance.clearHistory(), true);
+      assert.deepEqual(ops, [
+        "undo",
+        "redo",
+        "canUndo",
+        "canRedo",
+        "clearHistory",
+      ]);
+    } finally {
+      instance.destroy();
+      await flushTimers();
+      container.remove();
+    }
+  });
 });

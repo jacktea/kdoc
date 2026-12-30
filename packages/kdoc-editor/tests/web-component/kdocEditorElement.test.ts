@@ -372,4 +372,48 @@ describe("@jacktea/kdoc-editor/web-component (<kdoc-editor>)", () => {
       await flushTimers();
     }
   });
+
+  test("forwards externalExtensions property and delegates history methods", async () => {
+    const el = document.createElement("kdoc-editor") as InstanceType<
+      typeof KdocEditorElement
+    >;
+    const ops: string[] = [];
+    el.externalExtensions = {
+      historyStrategy: {
+        mode: "external",
+        controller: {
+          undo: () => {
+            ops.push("undo");
+            return true;
+          },
+          redo: () => {
+            ops.push("redo");
+            return true;
+          },
+          canUndo: () => true,
+          canRedo: () => false,
+          clearHistory: () => {
+            ops.push("clearHistory");
+            return true;
+          },
+        },
+      },
+    };
+    el.setAttribute("value-format", "html");
+    el.setAttribute("value", "<p>WC external history</p>");
+    document.body.appendChild(el);
+    try {
+      await flushTimers();
+      assert.equal(el.externalExtensions?.historyStrategy !== undefined, true);
+      el.undo();
+      el.redo();
+      assert.equal(el.canUndo(), true);
+      assert.equal(el.canRedo(), false);
+      assert.equal(el.clearHistory(), true);
+      assert.deepEqual(ops, ["undo", "redo", "clearHistory"]);
+    } finally {
+      el.remove();
+      await flushTimers();
+    }
+  });
 });

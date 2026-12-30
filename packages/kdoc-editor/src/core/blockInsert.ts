@@ -70,8 +70,7 @@ export function planBlockInsert(
   if (range.from < range.to) {
     if (!canEditBlockAt(state, pos)) return null;
   } else {
-    const side =
-      placement === "before" || placement === true ? "before" : "after";
+    const side = placement === "before" ? "before" : "after";
     if (!canInsertAtPos(state, pos, side)) return null;
   }
   if (

@@ -4,6 +4,7 @@ import {
   beginBlockDrag,
   blockTypeIcon,
   blockTypeTone,
+  canInsertAtPos,
   computeDualTrackHandlePositions,
   dragBlockRange,
   endBlockDrag,
@@ -93,15 +94,17 @@ interface SingleHandleProps {
   ) => void;
 }
 
-function isFullyLockedPermission(
+function isFullyLockedBlockAt(
+  state: Editor["state"],
+  pos: number,
   perm: ReturnType<typeof resolveBlockPermissionAt>,
 ): boolean {
   return (
     !perm.edit &&
     !perm.delete &&
     !perm.move &&
-    !perm.insertBefore &&
-    !perm.insertAfter
+    !canInsertAtPos(state, pos, "before") &&
+    !canInsertAtPos(state, pos, "after")
   );
 }
 
@@ -117,7 +120,11 @@ function hasLockedSectionAncestor(
       if (editorReadOnly) return true;
       const ancestorPos = $pos.before(depth);
       if (
-        isFullyLockedPermission(resolveBlockPermissionAt(state, ancestorPos))
+        isFullyLockedBlockAt(
+          state,
+          ancestorPos,
+          resolveBlockPermissionAt(state, ancestorPos),
+        )
       ) {
         return true;
       }
@@ -192,7 +199,8 @@ function SingleBlockHandle({
     visible &&
     (foldVisible || isFolded) &&
     Boolean(onToggleFold);
-  const allLocked = editorReadOnly || isFullyLockedPermission(perm);
+  const allLocked =
+    editorReadOnly || isFullyLockedBlockAt(editor.state, block.pos, perm);
   const suppressLockBadge =
     allLocked &&
     !hasCustomMenu &&

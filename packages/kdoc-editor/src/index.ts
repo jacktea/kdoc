@@ -2,6 +2,7 @@
 // Internal chrome widgets stay behind the `@jacktea/kdoc-editor/react`
 // subpath so the package boundary keeps workflow UI in the host.
 export { KdocEditor } from "./react/KdocEditor.tsx";
+export { composeExternalExtensions } from "./core/extensions/types.ts";
 export {
   createExternalUrlResourceAdapter,
   createHostUploadResourceAdapter,
@@ -59,11 +60,16 @@ export type {
   KdocEditorValue,
   KdocEditorValueFormat,
   KdocEditorVariant,
+  KdocExternalExtensionConfig,
+  KdocExternalPluginEntry,
+  KdocHistoryController,
+  KdocHistoryStrategy,
   KdocHostShortcutHandler,
   KdocHtmlImportWarning,
   KdocImageSourceMode,
   KdocImageSrcPolicy,
   KdocInsertKind,
+  KdocPluginSlot,
   KdocReactCustomBlockDefinition,
   KdocResourceAdapter,
   ReplaceDocumentOptions,

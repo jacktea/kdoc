@@ -2,11 +2,12 @@
 // 在目标空段落渲染轻量视图层占位反馈（纯 ProseMirror Decoration，不写 KDoc）。
 
 import type { Editor } from "@tiptap/core";
-import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
+import { Plugin, type EditorState } from "@tiptap/pm/state";
+import { getSharedPluginKey } from "./pluginKeyRegistry.ts";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { safeNodeAt } from "./blockRail.ts";
 
-export const insertAnchorHighlightKey = new PluginKey<number | null>(
+export const insertAnchorHighlightKey = getSharedPluginKey<number | null>(
   "kdoc-insert-anchor-highlight",
 );
 

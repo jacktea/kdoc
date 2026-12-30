@@ -1,5 +1,6 @@
-import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { Plugin } from "@tiptap/pm/state";
 import type { EditorState } from "@tiptap/pm/state";
+import { getSharedPluginKey } from "./pluginKeyRegistry.ts";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { InlineHighlightTarget } from "./blockLink.ts";
 
@@ -19,7 +20,7 @@ import type { InlineHighlightTarget } from "./blockLink.ts";
  * block flash after 2.6s.
  */
 
-export const blockHighlightKey = new PluginKey("blockHighlight");
+export const blockHighlightKey = getSharedPluginKey("blockHighlight");
 
 export interface BlockHighlightState {
   blockId: string | null;

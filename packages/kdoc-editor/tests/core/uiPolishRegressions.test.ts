@@ -214,7 +214,7 @@ test("image lightbox backdrop uses a native button and fills the viewport", () =
 
 test("image bubble toolbar keeps replace and fullscreen icons semantically distinct", () => {
   const editorSrc = readFileSync(
-    new URL("../../src/react/KdocEditor.tsx", import.meta.url),
+    new URL("../../src/react/editor/EditorOverlays.tsx", import.meta.url),
     "utf8",
   );
   const iconSrc = readFileSync(

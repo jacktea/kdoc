@@ -25,6 +25,11 @@
       "jsGzipBytes": 603776,
       "cssGzipBytes": 66432,
       "totalGzipBytes": 670208
+    },
+    "kdoc-collab": {
+      "jsGzipBytes": 18560,
+      "cssGzipBytes": 896,
+      "totalGzipBytes": 19456
     }
   }
 }

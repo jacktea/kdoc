@@ -3,7 +3,8 @@
 // 替换操作联动 `canEditBlockAt`，只读块自动跳过并反馈精确统计。
 import type { Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
+import { Plugin, type EditorState } from "@tiptap/pm/state";
+import { getSharedPluginKey } from "./pluginKeyRegistry.ts";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import {
   canEditBlockAt,
@@ -89,9 +90,8 @@ export interface ReplaceAllFindMatchesResult {
   totalMatches: number;
 }
 
-export const findReplacePluginKey = new PluginKey<FindReplacePluginState>(
-  "kdocFindReplace",
-);
+export const findReplacePluginKey =
+  getSharedPluginKey<FindReplacePluginState>("kdocFindReplace");
 
 const REGEX_META_CHARS = /[.*+?^${}()|[\]\\]/g;
 

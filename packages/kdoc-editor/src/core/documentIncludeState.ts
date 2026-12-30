@@ -6,7 +6,8 @@ import {
   normalizeHeadingLevel,
   type KDocNode,
 } from "@jacktea/kdoc-renderer";
-import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
+import { Plugin, type EditorState } from "@tiptap/pm/state";
+import { getSharedPluginKey } from "./pluginKeyRegistry.ts";
 
 export const DOCUMENT_INCLUDE_UPDATE_META = "kdocDocumentIncludeUpdate";
 export const HEADING_NUMBERING_REFRESH_META = "kdocHeadingNumberingRefresh";
@@ -40,9 +41,8 @@ export interface DocumentIncludeUpdateMeta {
   entries: readonly DocumentIncludeCacheEntry[];
 }
 
-export const documentIncludeSyncKey = new PluginKey<DocumentIncludeSyncState>(
-  "kdocDocumentIncludeSync",
-);
+export const documentIncludeSyncKey =
+  getSharedPluginKey<DocumentIncludeSyncState>("kdocDocumentIncludeSync");
 
 export function normalizeIncludeHeadingOffset(raw: unknown): number {
   if (typeof raw !== "number" || !Number.isFinite(raw)) return 0;

@@ -52,6 +52,7 @@ test("evaluateSdkSizes fails when JS, CSS, or total gzip budget is exceeded", ()
     "kdoc-renderer",
     "kdoc-diff",
     "kdoc-editor",
+    "kdoc-collab",
   ]);
 
   const budget = {

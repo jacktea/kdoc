@@ -226,9 +226,9 @@
 /* ---------------------------------------------------------------- quotes */
 
 .kdoc-body .kdoc-blockquote {
-  border-left: 3px solid var(--kdoc-quote-border);
+  border: 1px solid var(--kdoc-quote-border);
   background: var(--kdoc-quote-bg);
-  border-radius: 0 5px 5px 0;
+  border-radius: 8px;
   padding: 14px 18px;
   margin: var(--kdoc-gap-block) 0;
   min-width: 0;
@@ -248,9 +248,10 @@
   --kdoc-callout-accent: var(--kdoc-callout-info-accent);
   --kdoc-callout-bg: var(--kdoc-callout-info-bg);
   --kdoc-callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z'/%3E%3C/svg%3E");
-  border-left: 4px solid var(--kdoc-callout-accent);
+  border: 1px solid
+    color-mix(in srgb, var(--kdoc-callout-accent) 26%, transparent);
   background: var(--kdoc-callout-bg);
-  border-radius: 0 6px 6px 0;
+  border-radius: 8px;
   padding: 0.9rem 1.1rem;
   margin: var(--kdoc-gap-block) 0;
   min-width: 0;
@@ -1861,6 +1862,12 @@
 
   .kdoc-body details.kdoc-details > * {
     display: block !important;
+  }
+
+  .kdoc-body details.kdoc-details::details-content {
+    display: block !important;
+    content-visibility: visible !important;
+    height: auto !important;
   }
 
   .kdoc-body details.kdoc-details > summary.kdoc-details-summary {

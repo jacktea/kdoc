@@ -1,11 +1,12 @@
 // ProseMirror 语法高亮插件：基于 @jacktea/kdoc-renderer 的同步 Prism 分词器，
 // 为编辑态与只读态 codeBlock 生成 Decoration.inline(tok-*)，不改动文档结构与 Marks。
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { Plugin } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { tokenizeCode, type CodeToken } from "@jacktea/kdoc-renderer";
+import { getSharedPluginKey } from "./pluginKeyRegistry.ts";
 
-const codeHighlightKey = new PluginKey<DecorationSet>("kdocCodeHighlight");
+const codeHighlightKey = getSharedPluginKey<DecorationSet>("kdocCodeHighlight");
 
 const tokenCache = new WeakMap<
   ProseMirrorNode,

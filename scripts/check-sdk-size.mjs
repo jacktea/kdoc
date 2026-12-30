@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Frontend SDK bundle size budget gate across the 5 @jacktea/kdoc-* packages.
+// Frontend SDK bundle size budget gate across the 6 @jacktea/kdoc-* packages.
 // Computes gzip bytes (level 9) for built JS, CSS, and total JS+CSS under each
 // package's dist/ directory and fails CI when any budget is exceeded.
 //
@@ -27,6 +27,7 @@ export const SDK_PACKAGES = [
   "kdoc-renderer",
   "kdoc-diff",
   "kdoc-editor",
+  "kdoc-collab",
 ];
 
 const DEFAULT_HEADROOM_FACTOR = 1.2;
