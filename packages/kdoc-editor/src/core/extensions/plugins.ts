@@ -89,6 +89,7 @@ import {
   newBlockId,
   transactionTouchesBlockStructure,
 } from "./helpers.ts";
+import { runHistoryCommand } from "./historyStrategy.ts";
 import { tableScrollTabIndexPlugin } from "./nodes-table.ts";
 import {
   partitionExternalPlugins,
@@ -753,30 +754,20 @@ export function createDraftHistoryAndIdsExtension(
     externalExtensions,
   } = options;
   const strategy = externalExtensions?.historyStrategy;
-  const runUndo = (editor: Editor): boolean => {
-    if (strategy === "disabled") return false;
-    if (
-      strategy &&
-      typeof strategy === "object" &&
-      strategy.mode === "external"
-    ) {
-      if (strategy.bindShortcuts === false) return false;
-      return strategy.controller.undo() !== false;
-    }
-    return undo(editor.state, editor.view.dispatch);
-  };
-  const runRedo = (editor: Editor): boolean => {
-    if (strategy === "disabled") return false;
-    if (
-      strategy &&
-      typeof strategy === "object" &&
-      strategy.mode === "external"
-    ) {
-      if (strategy.bindShortcuts === false) return false;
-      return strategy.controller.redo() !== false;
-    }
-    return redo(editor.state, editor.view.dispatch);
-  };
+  const runUndo = (editor: Editor): boolean =>
+    runHistoryCommand(
+      strategy,
+      "undo",
+      () => undo(editor.state, editor.view.dispatch),
+      { forShortcut: true },
+    );
+  const runRedo = (editor: Editor): boolean =>
+    runHistoryCommand(
+      strategy,
+      "redo",
+      () => redo(editor.state, editor.view.dispatch),
+      { forShortcut: true },
+    );
 
   return Extension.create({
     name: "draftHistoryAndIds",

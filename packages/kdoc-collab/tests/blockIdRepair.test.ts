@@ -166,3 +166,93 @@ test("blockIdRepair deterministically converges duplicate and invalid IDs using 
     docB.destroy();
   });
 });
+
+test("blockIdRepair does not emit false-positive oscillation warning when a repair-meta transaction leaves all IDs valid", () => {
+  withDom(() => {
+    const ydoc = new Y.Doc();
+    const frag = ydoc.getXmlFragment("kdoc");
+    ydoc.transact(() => {
+      const p1 = new Y.XmlElement("paragraph");
+      p1.setAttribute("id", "dup-single");
+      p1.insert(0, [new Y.XmlText("first")]);
+      const p2 = new Y.XmlElement("paragraph");
+      p2.setAttribute("id", "dup-single");
+      p2.insert(0, [new Y.XmlText("second")]);
+      frag.insert(0, [p1, p2]);
+    });
+
+    const oscillations: string[] = [];
+    const repaired: string[][] = [];
+    const warnings: unknown[][] = [];
+    const origWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args);
+    };
+
+    const el = document.createElement("div");
+    document.body.appendChild(el);
+    let view: EditorView | undefined;
+    try {
+      const state = EditorState.create({
+        schema,
+        doc: schema.node("doc", null, [
+          schema.node("paragraph", { id: "init" }),
+        ]),
+        plugins: [
+          ySyncPlugin(frag),
+          createCollabBlockIdRepairPlugin({
+            doc: ydoc,
+            onBlockIdRepaired: (ids) => repaired.push([...ids]),
+            onRepairOscillation: (msg) => oscillations.push(msg),
+          }),
+        ],
+      });
+      view = new EditorView(el, { state });
+
+      // Simulate ProseMirror re-running appendTransaction with only a repair-tagged
+      // transaction after the single-pass repair has already converged.
+      view.dispatch(
+        view.state.tr
+          .insertText("!", 1)
+          .setMeta(KDOC_COLLAB_ID_REPAIR_META, true),
+      );
+
+      const ids = collectIds(view.state.doc);
+      assert.equal(ids.length, 2);
+      assert.equal(new Set(ids).size, 2);
+      for (const id of ids) {
+        assert.match(id, KDOC_BLOCK_ID_RE);
+      }
+      assert.equal(repaired.length, 1);
+      assert.deepEqual(oscillations, []);
+      assert.deepEqual(warnings, []);
+
+      // True oscillation: another repair-only pass while invalid/duplicate IDs remain
+      view.dispatch(
+        view.state.tr.insert(
+          view.state.doc.content.size,
+          schema.node("paragraph", { id: "dup-single" }, [
+            schema.text("again"),
+          ]),
+        ),
+      );
+      assert.equal(repaired.length, 2);
+      view.dispatch(
+        view.state.tr
+          .insert(
+            view.state.doc.content.size,
+            schema.node("paragraph", { id: "dup-single" }, [
+              schema.text("loop"),
+            ]),
+          )
+          .setMeta(KDOC_COLLAB_ID_REPAIR_META, true),
+      );
+      assert.equal(oscillations.length, 1);
+      assert.equal(warnings.length, 1);
+    } finally {
+      console.warn = origWarn;
+      view?.destroy();
+      ydoc.destroy();
+    }
+  });
+});

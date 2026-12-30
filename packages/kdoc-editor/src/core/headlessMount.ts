@@ -45,6 +45,10 @@ import {
   type KdocExternalExtensionConfig,
 } from "./extensions.ts";
 import {
+  queryHistoryCapability,
+  runHistoryCommand,
+} from "./extensions/historyStrategy.ts";
+import {
   closeFindReplace,
   replaceAllFindMatches,
   replaceCurrentFindMatch,
@@ -205,12 +209,6 @@ export function mountKdocEditorCore(
   let destroyed = false;
   let highlightTimer: ReturnType<typeof setTimeout> | null = null;
   const historyStrategy = extensionOptions.externalExtensions?.historyStrategy;
-  const externalHistory =
-    historyStrategy &&
-    typeof historyStrategy === "object" &&
-    historyStrategy.mode === "external"
-      ? historyStrategy.controller
-      : null;
 
   const buildValue = (ed: Editor): KdocEditorValue => {
     const tiptap = editorJSON(ed);
@@ -414,51 +412,34 @@ export function mountKdocEditorCore(
       if (!destroyed && !editor.isDestroyed) editor.commands.focus();
     },
     undo() {
-      if (destroyed || editor.isDestroyed || historyStrategy === "disabled") {
-        return;
-      }
-      if (externalHistory) {
-        externalHistory.undo();
-        return;
-      }
-      pmUndo(editor.state, editor.view.dispatch);
+      if (destroyed || editor.isDestroyed) return;
+      runHistoryCommand(historyStrategy, "undo", () =>
+        pmUndo(editor.state, editor.view.dispatch),
+      );
     },
     redo() {
-      if (destroyed || editor.isDestroyed || historyStrategy === "disabled") {
-        return;
-      }
-      if (externalHistory) {
-        externalHistory.redo();
-        return;
-      }
-      pmRedo(editor.state, editor.view.dispatch);
+      if (destroyed || editor.isDestroyed) return;
+      runHistoryCommand(historyStrategy, "redo", () =>
+        pmRedo(editor.state, editor.view.dispatch),
+      );
     },
     canUndo() {
-      if (destroyed || editor.isDestroyed || historyStrategy === "disabled") {
-        return false;
-      }
-      if (externalHistory) {
-        return externalHistory.canUndo?.() ?? false;
-      }
-      return pmUndo(editor.state);
+      if (destroyed || editor.isDestroyed) return false;
+      return queryHistoryCapability(historyStrategy, "canUndo", () =>
+        pmUndo(editor.state),
+      );
     },
     canRedo() {
-      if (destroyed || editor.isDestroyed || historyStrategy === "disabled") {
-        return false;
-      }
-      if (externalHistory) {
-        return externalHistory.canRedo?.() ?? false;
-      }
-      return pmRedo(editor.state);
+      if (destroyed || editor.isDestroyed) return false;
+      return queryHistoryCapability(historyStrategy, "canRedo", () =>
+        pmRedo(editor.state),
+      );
     },
     clearHistory() {
-      if (destroyed || editor.isDestroyed || historyStrategy === "disabled") {
-        return false;
-      }
-      if (externalHistory) {
-        return externalHistory.clearHistory?.() ?? false;
-      }
-      return clearEditorHistory(editor);
+      if (destroyed || editor.isDestroyed) return false;
+      return queryHistoryCapability(historyStrategy, "clearHistory", () =>
+        clearEditorHistory(editor),
+      );
     },
     setBlockPermissions(config, structureConstraint) {
       if (destroyed || editor.isDestroyed) return;

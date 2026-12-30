@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Enforces SDK package boundaries across package.json and packages/kdoc-*/{package.json,src/**}:
-//   - Lockstep version parity across root and all 5 SDK packages
-//   - Consistent license ("AGPL-3.0-only") across root and all 5 SDK packages
+//   - Lockstep version parity across root and all 6 SDK packages
+//   - Consistent license ("AGPL-3.0-only") across root and all 6 SDK packages
 //   - Zero @docfabric/ dependencies or imports
 //   - Zero @radix-ui/ or tailwindcss dependencies/imports
 //   - Zero references to retired EditorDialog

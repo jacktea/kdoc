@@ -154,7 +154,8 @@ Common Go core entry points:
 - [KDoc V1 specification](./schema/kdoc/README.md) — node contract, marks, validation layers, and examples.
 - [KDoc migration boundary](./schema/kdoc/MIGRATION.md) — version dispatch and lossless current-version processing.
 - [`.dfpkg` package contract](./schema/dfpkg/README.md) — archive payload schemas and validation entry points.
-- Package guides: [markdown](./packages/kdoc-markdown/README.md), [tiptap](./packages/kdoc-tiptap/README.md), [renderer](./packages/kdoc-renderer/README.md), [diff](./packages/kdoc-diff/README.md), [editor](./packages/kdoc-editor/README.md).
+- [Real-time collaboration (`@jacktea/kdoc-collab`)](./docs/collaboration.md) — optional Yjs CRDT adapter, deterministic block ID repair, invariant guards, and presence/cursor integration.
+- Package guides: [markdown](./packages/kdoc-markdown/README.md), [tiptap](./packages/kdoc-tiptap/README.md), [renderer](./packages/kdoc-renderer/README.md), [diff](./packages/kdoc-diff/README.md), [editor](./packages/kdoc-editor/README.md), [collab](./packages/kdoc-collab/README.md).
 
 ## Development
 
@@ -164,7 +165,7 @@ Requires Go `1.27+`, Node.js `24+`, and `pnpm` (`12.21.0`).
 pnpm install          # Install workspace dependencies
 pnpm dev:playground   # Launch the interactive playground on http://localhost:5190
 pnpm codegen          # Regenerate embedded Go/TS validators, KaTeX assets, and CSS
-pnpm build            # Build all 5 packages and the playground
+pnpm build            # Build all 6 packages and the playground
 pnpm test             # Run package builds, Go tests, TS tests, and contract checks
 pnpm verify           # Run build, lint, Go/TS tests, contract checks, and pack smoke
 ```
@@ -175,7 +176,7 @@ Useful targeted commands:
 pnpm test:go          # Go vet and tests
 pnpm test:ts          # Package unit tests
 pnpm test:contracts   # TS/Go schema, validation, migration, and .dfpkg parity
-pnpm pack:sdk         # Pack the 5 SDK packages into offline tarballs
+pnpm pack:sdk         # Pack the 6 SDK packages into offline tarballs
 ```
 
 ## Repository Structure
@@ -185,11 +186,11 @@ schema/       Canonical JSON Schemas (KDoc V1, .dfpkg), fixtures, and migration 
 kdoc/         Go core library (validation, migration, extraction, patching, permissions)
 transfer/     Go format codecs (Markdown, DOCX, Typst, EPUB, ReqIF, .dfpkg)
 cmd/          Unified kdoc CLI (cmd/kdoc) and cross-language contract matrix tools
-packages/     The 5 @jacktea/kdoc-* TypeScript SDK packages
+packages/     The 6 @jacktea/kdoc-* TypeScript SDK packages
 playground/   Standalone React + Vite interactive demo
 scripts/      Codegen, style compilation, contract checks, and packaging scripts
 ```
 
 ## License
 
-Licensed under [AGPL-3.0-only](./LICENSE) (strong copyleft; commercial dual-licensing inquiries may be arranged separately in the future). All 5 `@jacktea/kdoc-*` packages and the `github.com/jacktea/kdoc` Go module share lockstep SemVer versions, with KDoc V1 Schema backward compatibility during `0.x`, a 1-minor deprecation window from `1.0.0`, and target LTS floors of Node.js `>=20.19.0` and Go `1.24` (see [ADR-0001](./docs/adr/0001-licensing-and-release-governance.md)).
+Licensed under [AGPL-3.0-only](./LICENSE) (strong copyleft; commercial dual-licensing inquiries may be arranged separately in the future). All 6 `@jacktea/kdoc-*` packages and the `github.com/jacktea/kdoc` Go module share lockstep SemVer versions, with KDoc V1 Schema backward compatibility during `0.x`, a 1-minor deprecation window from `1.0.0`, and target LTS floors of Node.js `>=20.19.0` and Go `1.24` (see [ADR-0001](./docs/adr/0001-licensing-and-release-governance.md)).

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import * as Y from "yjs";
 import { KdocEditor } from "@jacktea/kdoc-editor";
+import { mountKdocEditorCore } from "@jacktea/kdoc-editor/core";
 import {
   createInMemoryCollabHub,
   createInMemoryCollabTransport,
@@ -11,11 +12,9 @@ import {
   type KdocCollabTransport,
 } from "@jacktea/kdoc-collab";
 import {
-  kdocToTiptap,
   validateKdocDocument,
   type KDocDocument,
   type KDocNode,
-  type TiptapNode,
 } from "@jacktea/kdoc-tiptap";
 
 const INITIAL_COLLAB_DOC: KDocDocument = {
@@ -58,58 +57,6 @@ const INITIAL_COLLAB_DOC: KDocDocument = {
     },
   ],
 };
-
-function tiptapNodeToYElement(node: TiptapNode): Y.XmlElement {
-  const el = new Y.XmlElement(node.type);
-  if (node.attrs) {
-    for (const [key, value] of Object.entries(node.attrs)) {
-      if (value !== undefined && value !== null) {
-        // y-prosemirror stores raw JSON attr values (numbers, booleans, strings).
-        el.setAttribute(key, value as never);
-      }
-    }
-  }
-  if (Array.isArray(node.content) && node.content.length > 0) {
-    const children: Array<Y.XmlElement | Y.XmlText> = [];
-    for (const child of node.content) {
-      if (child.type === "text") {
-        const yt = new Y.XmlText();
-        const markAttrs: Record<string, unknown> = {};
-        if (Array.isArray(child.marks)) {
-          for (const mark of child.marks) {
-            markAttrs[mark.type] =
-              "attrs" in mark && mark.attrs ? mark.attrs : {};
-          }
-        }
-        yt.insert(
-          0,
-          child.text ?? "",
-          Object.keys(markAttrs).length > 0 ? markAttrs : undefined,
-        );
-        children.push(yt);
-      } else {
-        children.push(tiptapNodeToYElement(child));
-      }
-    }
-    el.insert(0, children);
-  }
-  return el;
-}
-
-function seedFragmentFromKdoc(
-  doc: Y.Doc,
-  fragment: Y.XmlFragment,
-  kdocDoc: KDocDocument,
-): void {
-  if (fragment.length > 0) return;
-  const converted = kdocToTiptap(kdocDoc);
-  if (!converted.ok) return;
-  doc.transact((tr) => {
-    tr.meta.set("addToHistory", false);
-    const nodes = (converted.value.content ?? []).map(tiptapNodeToYElement);
-    fragment.insert(0, nodes);
-  });
-}
 
 function collectIds(doc: KDocDocument): string[] {
   const ids: string[] = [];
@@ -174,7 +121,16 @@ export function CollabDemoPanel({ theme }: CollabDemoPanelProps) {
       onInvariantHealed: (evs) => setHealedCount((c) => c + evs.length),
     });
 
-    seedFragmentFromKdoc(alice.doc, alice.fragment, INITIAL_COLLAB_DOC);
+    const seedHost = document.createElement("div");
+    const seedEditor = mountKdocEditorCore(seedHost, {
+      value: INITIAL_COLLAB_DOC,
+      valueFormat: "kdoc",
+    });
+    try {
+      alice.seedIfEmpty(INITIAL_COLLAB_DOC, seedEditor.editor.schema);
+    } finally {
+      seedEditor.destroy();
+    }
 
     const aliceTransport = createInMemoryCollabTransport(hub, {
       doc: alice.doc,

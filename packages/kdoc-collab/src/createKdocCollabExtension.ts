@@ -76,7 +76,6 @@ export function createKdocCollab(
       {
         slot: "before-id-repair",
         plugin: createCollabInvariantGuardPlugin({
-          doc,
           blockPermissions: options.blockPermissions,
           onRemotePermissionViolation: options.onRemotePermissionViolation,
           onInvariantHealed: options.onInvariantHealed,

@@ -29,21 +29,31 @@ export interface InMemoryCollabHub {
   readonly options: InMemoryCollabHubOptions;
   addClient(entry: HubClientEntry): void;
   removeClient(entry: HubClientEntry): void;
+  cancelPending(entry: HubClientEntry): void;
   syncPair(a: HubClientEntry, b: HubClientEntry): void;
   broadcastDocUpdate(sender: HubClientEntry, update: Uint8Array): void;
   broadcastAwarenessUpdate(sender: HubClientEntry, update: Uint8Array): void;
   flush(): Promise<void>;
+  destroy(): void;
+}
+
+interface PendingDelivery {
+  participants: readonly HubClientEntry[];
+  promise: Promise<void>;
+  cancel: () => void;
 }
 
 export function createInMemoryCollabHub(
   options: InMemoryCollabHubOptions = {},
 ): InMemoryCollabHub {
   const clients = new Set<HubClientEntry>();
-  const pendingTimers = new Set<ReturnType<typeof setTimeout>>();
-  const pendingPromises = new Set<Promise<void>>();
+  const pendingDeliveries = new Set<PendingDelivery>();
   let deliverySeq = 0;
 
-  const scheduleDelivery = (fn: () => void) => {
+  const scheduleDelivery = (
+    participants: readonly HubClientEntry[],
+    fn: () => void,
+  ) => {
     const baseDelay = options.deliveryDelayMs ?? 0;
     if (baseDelay <= 0) {
       fn();
@@ -56,16 +66,38 @@ export function createInMemoryCollabHub(
     const delay = options.shuffleOrder
       ? Math.max(1, baseDelay - jitter)
       : baseDelay;
+    let entry!: PendingDelivery;
     const promise = new Promise<void>((resolve) => {
+      let settled = false;
       const timer = setTimeout(() => {
-        pendingTimers.delete(timer);
-        pendingPromises.delete(promise);
+        if (settled) return;
+        settled = true;
+        pendingDeliveries.delete(entry);
         fn();
         resolve();
       }, delay);
-      pendingTimers.add(timer);
+      entry = {
+        participants,
+        promise: Promise.resolve(),
+        cancel: () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          pendingDeliveries.delete(entry);
+          resolve();
+        },
+      };
     });
-    pendingPromises.add(promise);
+    entry.promise = promise;
+    pendingDeliveries.add(entry);
+  };
+
+  const cancelPending = (target: HubClientEntry) => {
+    for (const delivery of Array.from(pendingDeliveries)) {
+      if (delivery.participants.includes(target)) {
+        delivery.cancel();
+      }
+    }
   };
 
   const syncPair = (a: HubClientEntry, b: HubClientEntry) => {
@@ -75,12 +107,12 @@ export function createInMemoryCollabHub(
     const svB = Y.encodeStateVector(b.doc);
     const diffForB = Y.encodeStateAsUpdate(a.doc, svB);
     const diffForA = Y.encodeStateAsUpdate(b.doc, svA);
-    scheduleDelivery(() => {
+    scheduleDelivery([a, b], () => {
       if (a.connected && b.connected && clients.has(a) && clients.has(b)) {
         Y.applyUpdate(b.doc, diffForB, KDOC_COLLAB_TRANSPORT_ORIGIN);
       }
     });
-    scheduleDelivery(() => {
+    scheduleDelivery([a, b], () => {
       if (a.connected && b.connected && clients.has(a) && clients.has(b)) {
         Y.applyUpdate(a.doc, diffForA, KDOC_COLLAB_TRANSPORT_ORIGIN);
       }
@@ -90,7 +122,7 @@ export function createInMemoryCollabHub(
       const bClients = Array.from(b.awareness.getStates().keys());
       if (aClients.length > 0) {
         const awA = encodeAwarenessUpdate(a.awareness, aClients);
-        scheduleDelivery(() => {
+        scheduleDelivery([a, b], () => {
           if (a.connected && b.connected && b.awareness) {
             applyAwarenessUpdate(
               b.awareness,
@@ -102,7 +134,7 @@ export function createInMemoryCollabHub(
       }
       if (bClients.length > 0) {
         const awB = encodeAwarenessUpdate(b.awareness, bClients);
-        scheduleDelivery(() => {
+        scheduleDelivery([a, b], () => {
           if (a.connected && b.connected && a.awareness) {
             applyAwarenessUpdate(
               a.awareness,
@@ -129,14 +161,16 @@ export function createInMemoryCollabHub(
       }
     },
     removeClient(entry) {
+      cancelPending(entry);
       clients.delete(entry);
     },
+    cancelPending,
     syncPair,
     broadcastDocUpdate(sender, update) {
       if (!sender.connected || !clients.has(sender)) return;
       for (const peer of clients) {
         if (peer === sender || !peer.connected) continue;
-        scheduleDelivery(() => {
+        scheduleDelivery([sender, peer], () => {
           if (
             sender.connected &&
             peer.connected &&
@@ -152,7 +186,7 @@ export function createInMemoryCollabHub(
       if (!sender.connected || !clients.has(sender)) return;
       for (const peer of clients) {
         if (peer === sender || !peer.connected || !peer.awareness) continue;
-        scheduleDelivery(() => {
+        scheduleDelivery([sender, peer], () => {
           if (
             sender.connected &&
             peer.connected &&
@@ -170,9 +204,17 @@ export function createInMemoryCollabHub(
       }
     },
     async flush() {
-      while (pendingPromises.size > 0) {
-        await Promise.all(Array.from(pendingPromises));
+      while (pendingDeliveries.size > 0) {
+        await Promise.all(
+          Array.from(pendingDeliveries, (delivery) => delivery.promise),
+        );
       }
+    },
+    destroy() {
+      for (const delivery of Array.from(pendingDeliveries)) {
+        delivery.cancel();
+      }
+      clients.clear();
     },
   };
 }
@@ -252,6 +294,7 @@ export function createInMemoryCollabTransport(
     disconnect() {
       if (destroyed || !entry.connected) return;
       entry.connected = false;
+      hub.cancelPending(entry);
       emitStatus("disconnected");
     },
     destroy() {

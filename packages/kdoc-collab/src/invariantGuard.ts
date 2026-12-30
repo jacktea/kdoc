@@ -15,10 +15,10 @@ import {
   type BlockPermissionBits,
   type BlockPermissionConfig,
 } from "@jacktea/kdoc-tiptap/permissions";
-import { ySyncPluginKey } from "y-prosemirror";
 import * as Y from "yjs";
 import {
   fnv1aBase36,
+  getYSyncBindingMapping,
   isYjsRemoteTransaction,
   isYjsUndoRedoTransaction,
   KDOC_COLLAB_SEED_ORIGIN,
@@ -540,7 +540,6 @@ function detectRemotePermissionViolations(
 }
 
 export interface CollabInvariantGuardOptions {
-  doc: Y.Doc;
   blockPermissions?: BlockPermissionConfig;
   onRemotePermissionViolation?: (event: KdocCollabPermissionAuditEvent) => void;
   onInvariantHealed?: (events: readonly string[]) => void;
@@ -550,17 +549,7 @@ function getYElementForNode(
   state: EditorState,
   target: ProseMirrorNode,
 ): Y.XmlElement | null {
-  const syncState = ySyncPluginKey.getState(state) as
-    | {
-        binding?: {
-          mapping?: Map<
-            Y.AbstractType<unknown>,
-            ProseMirrorNode | ProseMirrorNode[]
-          >;
-        };
-      }
-    | undefined;
-  const mapping = syncState?.binding?.mapping;
+  const mapping = getYSyncBindingMapping(state);
   if (!mapping) return null;
   for (const [yType, pmTarget] of mapping) {
     if (yType instanceof Y.XmlElement && pmTarget === target) {

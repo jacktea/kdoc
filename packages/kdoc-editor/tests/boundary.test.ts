@@ -41,7 +41,7 @@ const forbidden = [
   {
     pattern:
       /from\s+["'](?:radix-ui(?:\/[^"']*)?|@radix-ui\/[^"']+|@base-ui\/[^"']+)["']/,
-    why: "editor chrome must consume Radix primitives through @docfabric/ui",
+    why: "kdoc-editor must remain self-contained with zero Radix/Base UI dependencies",
   },
 ];
 

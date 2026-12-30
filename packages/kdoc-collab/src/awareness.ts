@@ -5,9 +5,9 @@ import type { Awareness } from "y-protocols/awareness";
 import {
   relativePositionToAbsolutePosition,
   yCursorPlugin,
-  ySyncPluginKey,
 } from "y-prosemirror";
 import * as Y from "yjs";
+import { getYSyncState } from "./docCodec.ts";
 import type { KdocCollabPeerState, KdocCollabUser } from "./types.ts";
 
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
@@ -71,18 +71,7 @@ function resolvePeerBlock(
     if (byId) return byId;
   }
   const cursor = aw.cursor as { head?: unknown } | undefined;
-  const syncState = ySyncPluginKey.getState(state) as
-    | {
-        doc?: Y.Doc;
-        type?: Y.XmlFragment;
-        binding?: {
-          mapping?: Map<
-            Y.AbstractType<unknown>,
-            ProseMirrorNode | ProseMirrorNode[]
-          >;
-        };
-      }
-    | undefined;
+  const syncState = getYSyncState(state);
   if (
     cursor?.head &&
     syncState?.doc &&
@@ -182,8 +171,7 @@ export function createCollabCursorPlugin(awareness: Awareness): Plugin {
       const handle = origView(editorView);
       const origDestroy = handle.destroy;
       handle.destroy = () => {
-        const syncState = ySyncPluginKey.getState(editorView.state) as
-          { binding?: { isDestroyed?: boolean } } | undefined;
+        const syncState = getYSyncState(editorView.state);
         if (syncState?.binding) {
           syncState.binding.isDestroyed = true;
         }
