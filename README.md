@@ -146,6 +146,7 @@ Common Go core entry points:
 ## Documentation
 
 - [Product roadmap](./ROADMAP.md) — milestone plan, dependency graph, and tracked GitHub issues.
+- [ADR-0001: Licensing and release governance](./docs/adr/0001-licensing-and-release-governance.md) — `AGPL-3.0-only` decision, lockstep SemVer, LTS compatibility window, and dependency license audit.
 - [`kdoc` CLI guide](./docs/cli.md) — unified command-line tool, exit codes, piping, and CI examples.
 - [KDoc V1 specification](./schema/kdoc/README.md) — node contract, marks, validation layers, and examples.
 - [KDoc migration boundary](./schema/kdoc/MIGRATION.md) — version dispatch and lossless current-version processing.
@@ -188,4 +189,4 @@ scripts/      Codegen, style compilation, contract checks, and packaging scripts
 
 ## License
 
-Licensed under [AGPL-3.0-only](./LICENSE).
+Licensed under [AGPL-3.0-only](./LICENSE) (strong copyleft; commercial dual-licensing inquiries may be arranged separately in the future). All 5 `@jacktea/kdoc-*` packages and the `github.com/jacktea/kdoc` Go module share lockstep SemVer versions, with KDoc V1 Schema backward compatibility during `0.x`, a 1-minor deprecation window from `1.0.0`, and target LTS floors of Node.js `>=20.19.0` and Go `1.24` (see [ADR-0001](./docs/adr/0001-licensing-and-release-governance.md)).
