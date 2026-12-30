@@ -132,6 +132,10 @@ export interface BlockPermissionPluginOptions {
   onTopBlockUpdated?: (event: CustomBlockLifecycleEvent) => void;
   onTopBlockDeleted?: (event: CustomBlockLifecycleEvent) => void;
   throttleMs?: number;
+  /** 可选事务来源分类器（如 M3.4 CRDT 远端同步事务返回 "remote"）。 */
+  classifyTransactionBypass?: (
+    tr: Transaction,
+  ) => BlockPermissionBypassSource | null | undefined;
 }
 
 export interface BlockPermissionPluginState {
@@ -2191,6 +2195,29 @@ export function createBlockPermissionPlugin(
     options.onTopBlockDeleted,
   );
 
+  const resolveBypassSource = (
+    tr: Transaction,
+  ): BlockPermissionBypassSource | undefined => {
+    const metaBypass = tr.getMeta(BLOCK_PERMISSION_BYPASS_META) as
+      BlockPermissionBypassSource | undefined;
+    if (
+      metaBypass === "host" ||
+      metaBypass === "remote" ||
+      metaBypass === "system"
+    ) {
+      return metaBypass;
+    }
+    const classified = options.classifyTransactionBypass?.(tr);
+    if (
+      classified === "host" ||
+      classified === "remote" ||
+      classified === "system"
+    ) {
+      return classified;
+    }
+    return undefined;
+  };
+
   const emitDenied = (event: BlockPermissionDeniedEvent) => {
     if (!options.onPermissionDenied) return;
     const key = `${event.action}:${event.blockId ?? ""}:${event.requiredPermission}`;
@@ -2262,8 +2289,7 @@ export function createBlockPermissionPlugin(
             ? setConfigMeta.structureConstraint
             : value.structureConstraint;
 
-        const bypass = tr.getMeta(BLOCK_PERMISSION_BYPASS_META) as
-          BlockPermissionBypassSource | undefined;
+        const bypass = resolveBypassSource(tr);
         const assignedSessionIds = tr.getMeta(
           BLOCK_PERMISSION_SESSION_IDS_META,
         ) as string[] | undefined;
@@ -2445,8 +2471,7 @@ export function createBlockPermissionPlugin(
     },
     filterTransaction(tr, state) {
       if (!tr.docChanged) return true;
-      const bypass = tr.getMeta(BLOCK_PERMISSION_BYPASS_META) as
-        BlockPermissionBypassSource | undefined;
+      const bypass = resolveBypassSource(tr);
       if (bypass === "host" || bypass === "remote" || bypass === "system") {
         return true;
       }

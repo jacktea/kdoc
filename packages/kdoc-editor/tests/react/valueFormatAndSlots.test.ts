@@ -297,4 +297,50 @@ describe("KdocEditor standalone zero-config, valueFormat codecs, and slot degrad
       await urlHost.cleanup();
     }
   });
+
+  test("delegates KdocEditorHandle history methods when externalExtensions.historyStrategy is external", async () => {
+    const ops: string[] = [];
+    const { root, cleanup } = mountHost();
+    const handleRef = React.createRef<KdocEditorHandle>();
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(KdocEditor, {
+            ref: handleRef,
+            defaultValue: "<p>External history</p>",
+            valueFormat: "html",
+            externalExtensions: {
+              historyStrategy: {
+                mode: "external",
+                controller: {
+                  undo: () => {
+                    ops.push("undo");
+                    return true;
+                  },
+                  redo: () => {
+                    ops.push("redo");
+                    return true;
+                  },
+                  canUndo: () => true,
+                  canRedo: () => false,
+                  clearHistory: () => {
+                    ops.push("clearHistory");
+                    return true;
+                  },
+                },
+              },
+            },
+          }),
+        );
+      });
+      handleRef.current!.undo();
+      handleRef.current!.redo();
+      assert.equal(handleRef.current!.canUndo(), true);
+      assert.equal(handleRef.current!.canRedo(), false);
+      assert.equal(handleRef.current!.clearHistory(), true);
+      assert.deepEqual(ops, ["undo", "redo", "clearHistory"]);
+    } finally {
+      await cleanup();
+    }
+  });
 });
