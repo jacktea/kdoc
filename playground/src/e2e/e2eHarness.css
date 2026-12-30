@@ -1,0 +1,133 @@
+.e2e-shell {
+  min-height: 100vh;
+  box-sizing: border-box;
+  padding: 16px 20px 40px;
+  background: #f6f7f9;
+  color: #1c2430;
+  color-scheme: light;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.e2e-shell[data-theme="dark"] {
+  background: #11161d;
+  color: #e6edf3;
+  color-scheme: dark;
+}
+
+.e2e-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid #d9dee5;
+  background: #ffffff;
+}
+
+.e2e-shell[data-theme="dark"] .e2e-toolbar {
+  background: #18202a;
+  border-color: #2c3846;
+}
+
+.e2e-toolbar button {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #1c2430;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.e2e-shell[data-theme="dark"] .e2e-toolbar button {
+  background: #212b38;
+  border-color: #364557;
+  color: #e6edf3;
+}
+
+.e2e-toolbar button.is-active {
+  background: #1a5e48;
+  border-color: #1a5e48;
+  color: #ffffff;
+}
+
+.e2e-panel {
+  padding: 16px;
+  border-radius: 10px;
+  border: 1px solid #d9dee5;
+  background: #ffffff;
+}
+
+.e2e-shell[data-theme="dark"] .e2e-panel {
+  background: #18202a;
+  border-color: #2c3846;
+}
+
+.e2e-section-title {
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.e2e-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+}
+
+.e2e-status {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  background: #f1f5f9;
+  color: #1e293b;
+}
+
+.e2e-shell[data-theme="dark"] .e2e-status {
+  background: #222d3a;
+  color: #e2e8f0;
+}
+
+.e2e-status.is-ok {
+  background: #ecfdf5;
+  color: #065f46;
+}
+
+.e2e-status.is-err {
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.e2e-event-log {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  max-height: 160px;
+  overflow: auto;
+  border-radius: 6px;
+  background: #0f172a;
+  color: #e2e8f0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+
+@media print {
+  .e2e-toolbar,
+  .e2e-event-log,
+  .e2e-status {
+    display: none !important;
+  }
+
+  .e2e-shell,
+  .e2e-panel {
+    background: #ffffff !important;
+    color: #111827 !important;
+    border: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+}
