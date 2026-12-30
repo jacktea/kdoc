@@ -1,0 +1,436 @@
+{
+  "cases": [
+    {
+      "name": "insert_after_and_append",
+      "doc": {
+        "schema": "kdoc",
+        "version": 1,
+        "type": "document",
+        "content": [
+          {
+            "type": "heading",
+            "id": "h1",
+            "attrs": { "level": 1 },
+            "content": [{ "type": "text", "text": "Title" }]
+          },
+          {
+            "type": "paragraph",
+            "id": "p1",
+            "content": [{ "type": "text", "text": "One" }]
+          }
+        ]
+      },
+      "ops": [
+        {
+          "op": "insert_after",
+          "target_block_id": "h1",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "content": [{ "type": "text", "text": "Mid" }]
+            }
+          ]
+        },
+        {
+          "op": "insert_after",
+          "target_block_id": "",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "content": [{ "type": "text", "text": "End" }]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "insert_before_and_prepend",
+      "doc": {
+        "schema": "kdoc",
+        "version": 1,
+        "type": "document",
+        "content": [
+          {
+            "type": "paragraph",
+            "id": "p1",
+            "content": [{ "type": "text", "text": "Body" }]
+          }
+        ]
+      },
+      "ops": [
+        {
+          "op": "insert_before",
+          "target_block_id": "p1",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "id": "blk_1",
+              "content": [{ "type": "text", "text": "Before" }]
+            }
+          ]
+        },
+        {
+          "op": "insert_before",
+          "target_block_id": "",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "content": [{ "type": "text", "text": "Top" }]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "replace_reusing_self_id",
+      "doc": {
+        "schema": "kdoc",
+        "version": 1,
+        "type": "document",
+        "content": [
+          {
+            "type": "paragraph",
+            "id": "p1",
+            "content": [{ "type": "text", "text": "Old" }]
+          }
+        ]
+      },
+      "ops": [
+        {
+          "op": "replace",
+          "target_block_id": "p1",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "id": "p1",
+              "content": [{ "type": "text", "text": "New" }]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "delete_block",
+      "doc": {
+        "schema": "kdoc",
+        "version": 1,
+        "type": "document",
+        "content": [
+          {
+            "type": "paragraph",
+            "id": "p1",
+            "content": [{ "type": "text", "text": "Keep" }]
+          },
+          {
+            "type": "paragraph",
+            "id": "p2",
+            "content": [{ "type": "text", "text": "Drop" }]
+          }
+        ]
+      },
+      "ops": [{ "op": "delete", "target_block_id": "p2" }]
+    },
+    {
+      "name": "move_cross_container_same_container_and_noop",
+      "doc": {
+        "schema": "kdoc",
+        "version": 1,
+        "type": "document",
+        "content": [
+          {
+            "type": "callout",
+            "id": "co1",
+            "attrs": { "kind": "info" },
+            "content": [
+              {
+                "type": "paragraph",
+                "id": "cp1",
+                "content": [{ "type": "text", "text": "A" }]
+              },
+              {
+                "type": "paragraph",
+                "id": "cp2",
+                "content": [{ "type": "text", "text": "B" }]
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "id": "root_p",
+            "content": [{ "type": "text", "text": "Root" }]
+          }
+        ]
+      },
+      "ops": [
+        { "op": "move", "target_block_id": "cp2", "after_block_id": "root_p" },
+        { "op": "move", "target_block_id": "cp2", "after_block_id": "" },
+        { "op": "move", "target_block_id": "cp2", "after_block_id": "cp2" }
+      ]
+    },
+    {
+      "name": "markdown_payload_insert",
+      "doc": {
+        "schema": "kdoc",
+        "version": 1,
+        "type": "document",
+        "content": [
+          {
+            "type": "paragraph",
+            "id": "p1",
+            "content": [{ "type": "text", "text": "Intro" }]
+          }
+        ]
+      },
+      "ops": [
+        {
+          "op": "insert_after",
+          "target_block_id": "p1",
+          "markdown": "Added **bold** text"
+        }
+      ]
+    },
+    {
+      "name": "err_invalid_document",
+      "doc": null,
+      "ops": []
+    },
+    {
+      "name": "err_invalid_op",
+      "doc": {
+        "schema": "kdoc",
+        "version": 1,
+        "type": "document",
+        "content": []
+      },
+      "ops": [{ "op": "unknown_op", "target_block_id": "p1" }]
+    },
+    {
+      "name": "err_invalid_payload_both_set",
+      "doc": {
+        "schema": "kdoc",
+        "version": 1,
+        "type": "document",
+        "content": [
+          { "type": "paragraph", "id": "p1", "content": [] }
+        ]
+      },
+      "ops": [
+        {
+          "op": "insert_after",
+          "target_block_id": "p1",
+          "markdown": "hi",
+          "blocks": [{ "type": "paragraph", "content": [] }]
+        }
+      ]
+    },
+    {
+      "name": "err_invalid_payload_nil_parser",
+      "doc": {
+        "schema": "kdoc",
+        "version": 1,
+        "type": "document",
+        "content": [
+          { "type": "paragraph", "id": "p1", "content": [] }
+        ]
+      },
+      "disable_markdown_parser": true,
+      "ops": [
+        {
+          "op": "insert_after",
+          "target_block_id": "p1",
+          "markdown": "hi"
+        }
+      ]
+    },
+    {
+      "name": "err_markdown_parse_failed",
+      "doc": {
+        "schema": "kdoc",
+        "version": 1,
+        "type": "document",
+        "content": [
+          { "type": "paragraph", "id": "p1", "content": [] }
+        ]
+      },
+      "ops": [
+        {
+          "op": "insert_after",
+          "target_block_id": "p1",
+          "markdown": "<!-- id=only_comment -->"
+        }
+      ]
+    },
+    {
+      "name": "err_target_not_found",
+      "doc": {
+        "schema": "kdoc",
+        "version": 1,
+        "type": "document",
+        "content": []
+      },
+      "ops": [{ "op": "delete", "target_block_id": "nope" }]
+    },
+    {
+      "name": "err_protected_structural_node",
+      "doc": {
+        "schema": "kdoc",
+        "version": 1,
+        "type": "document",
+        "content": [
+          {
+            "type": "table",
+            "id": "tbl_1",
+            "content": [
+              {
+                "type": "tableRow",
+                "id": "r_1",
+                "content": [
+                  {
+                    "type": "tableCell",
+                    "id": "c_1",
+                    "content": [
+                      { "type": "paragraph", "id": "cp_1", "content": [] }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "ops": [{ "op": "delete", "target_block_id": "c_1" }]
+    },
+    {
+      "name": "err_empty_container",
+      "doc": {
+        "schema": "kdoc",
+        "version": 1,
+        "type": "document",
+        "content": [
+          {
+            "type": "table",
+            "id": "tbl_1",
+            "content": [
+              {
+                "type": "tableRow",
+                "id": "r_1",
+                "content": [
+                  {
+                    "type": "tableCell",
+                    "id": "c_1",
+                    "content": [
+                      { "type": "paragraph", "id": "cp_1", "content": [] }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "ops": [{ "op": "delete", "target_block_id": "cp_1" }]
+    },
+    {
+      "name": "err_move_cycle",
+      "doc": {
+        "schema": "kdoc",
+        "version": 1,
+        "type": "document",
+        "content": [
+          {
+            "type": "callout",
+            "id": "co_1",
+            "attrs": { "kind": "info" },
+            "content": [
+              { "type": "paragraph", "id": "cp_1", "content": [] }
+            ]
+          }
+        ]
+      },
+      "ops": [
+        { "op": "move", "target_block_id": "co_1", "after_block_id": "cp_1" }
+      ]
+    },
+    {
+      "name": "err_nesting_violation",
+      "doc": {
+        "schema": "kdoc",
+        "version": 1,
+        "type": "document",
+        "content": [
+          {
+            "type": "table",
+            "id": "tbl_1",
+            "content": [
+              {
+                "type": "tableRow",
+                "id": "r_1",
+                "content": [
+                  {
+                    "type": "tableCell",
+                    "id": "c_1",
+                    "content": [
+                      { "type": "paragraph", "id": "cp_1", "content": [] }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "ops": [
+        {
+          "op": "insert_after",
+          "target_block_id": "cp_1",
+          "blocks": [
+            {
+              "type": "table",
+              "id": "tbl_2",
+              "content": [
+                {
+                  "type": "tableRow",
+                  "id": "r_2",
+                  "content": [
+                    {
+                      "type": "tableCell",
+                      "id": "c_2",
+                      "content": [
+                        { "type": "paragraph", "id": "cp_2", "content": [] }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "err_validation_failed",
+      "doc": {
+        "schema": "kdoc",
+        "version": 1,
+        "type": "document",
+        "content": [
+          { "type": "paragraph", "id": "p1", "content": [] }
+        ]
+      },
+      "ops": [
+        {
+          "op": "insert_after",
+          "target_block_id": "p1",
+          "blocks": [
+            {
+              "type": "heading",
+              "id": "bad_h",
+              "attrs": { "level": 9 },
+              "content": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

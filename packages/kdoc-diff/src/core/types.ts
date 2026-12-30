@@ -52,6 +52,7 @@ export type KdocDiffSideInput =
       content: TiptapDocument | readonly JSONContent[];
     }
   | { label: string; format: "html"; content: string }
+  | { label: string; format: "markdown"; content: string }
   | { label: string; blocks: readonly JSONContent[] };
 
 export interface NormalizeDiffInputOptions extends KdocImageSrcPolicy {
@@ -72,5 +73,5 @@ export interface NormalizedDiffSide {
   label: string;
   blocks: JSONContent[];
   warnings: KdocHtmlImportWarning[];
-  format: "kdoc" | "tiptap" | "html" | "blocks";
+  format: "kdoc" | "tiptap" | "html" | "markdown" | "blocks";
 }

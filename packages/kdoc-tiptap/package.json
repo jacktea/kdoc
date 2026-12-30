@@ -23,7 +23,18 @@
       "types": "./dist/compose.d.ts",
       "import": "./dist/compose.js"
     },
+    "./patch": {
+      "types": "./dist/patch.d.ts",
+      "import": "./dist/patch.js"
+    },
+    "./extract": {
+      "types": "./dist/extract.d.ts",
+      "import": "./dist/extract.js"
+    },
     "./schema.json": "./dist/schema.json"
+  },
+  "dependencies": {
+    "@jacktea/kdoc-markdown": "workspace:*"
   },
   "scripts": {
     "lint": "prettier --check package.json tsconfig.json src tests README.md && tsc --noEmit && node ../../scripts/kdoc-tiptap-codegen.mjs check",

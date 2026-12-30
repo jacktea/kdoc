@@ -1,6 +1,13 @@
 import {
+  markdownToKdoc,
+  type ImportImageRef,
+  type ImportWarning,
+  type KDocNodeLike,
+} from "@jacktea/kdoc-markdown";
+import {
   htmlToKdoc,
   type KdocHtmlImportWarning,
+  type KdocHtmlImportWarningCode,
   type KdocImageSourceMode,
   type KDocNode,
 } from "@jacktea/kdoc-renderer";
@@ -47,8 +54,102 @@ function isKdocDocumentLike(
   );
 }
 
+function mapMarkdownWarningCode(
+  code: ImportWarning["code"],
+): KdocHtmlImportWarningCode {
+  switch (code) {
+    case "html_stripped":
+      return "unsafe_element_stripped";
+    case "front_matter_removed":
+      return "unsupported_element_unwrapped";
+    case "link_target_unresolved":
+      return "unsafe_href_stripped";
+    case "table_merged_cells_flattened":
+      return "nested_table_flattened";
+    case "style_ignored":
+      return "max_nesting_depth_flattened";
+    case "image_unavailable":
+      return "image_src_rejected";
+  }
+}
+
+function mapMarkdownWarnings(
+  warnings: readonly ImportWarning[],
+): KdocHtmlImportWarning[] {
+  const grouped = new Map<string, KdocHtmlImportWarning>();
+  for (const w of warnings) {
+    const code = mapMarkdownWarningCode(w.code);
+    const detail = w.path ? `${w.path}: ${w.message}` : w.message;
+    const key = `${code}\0${detail}`;
+    const existing = grouped.get(key);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      grouped.set(key, { code, detail, count: 1 });
+    }
+  }
+  return Array.from(grouped.values());
+}
+
+function applyMarkdownImagePolicy(
+  nodes: readonly KDocNodeLike[],
+  imageByPlaceholder: ReadonlyMap<string, ImportImageRef>,
+  imageSourceMode: KdocImageSourceMode,
+  warnings: KdocHtmlImportWarning[],
+): KDocNodeLike[] {
+  const out: KDocNodeLike[] = [];
+  for (const node of nodes) {
+    if (node.type === "image") {
+      const assetId =
+        typeof node.attrs?.assetId === "string" ? node.attrs.assetId : "";
+      const ref = imageByPlaceholder.get(assetId);
+      if (ref && ref.kind === "external") {
+        if (imageSourceMode === "external-allowed") {
+          const nextAttrs: Record<string, unknown> = {
+            ...(node.attrs ?? {}),
+            src: ref.sourceRef,
+          };
+          delete nextAttrs.assetId;
+          out.push({ ...node, attrs: nextAttrs });
+        } else {
+          const existing = warnings.find(
+            (w) => w.code === "image_dropped_asset_only",
+          );
+          if (existing) {
+            existing.count += 1;
+          } else {
+            warnings.push({
+              code: "image_dropped_asset_only",
+              tag: "img",
+              detail: ref.sourceRef,
+              count: 1,
+            });
+          }
+        }
+        continue;
+      }
+      out.push(node);
+      continue;
+    }
+    if (Array.isArray(node.content)) {
+      out.push({
+        ...node,
+        content: applyMarkdownImagePolicy(
+          node.content,
+          imageByPlaceholder,
+          imageSourceMode,
+          warnings,
+        ),
+      });
+    } else {
+      out.push(node);
+    }
+  }
+  return out;
+}
+
 /**
- * 将任意受支持格式的对比侧输入（`kdoc` / `tiptap` / `html` / 向后兼容 `{ label, blocks }`）
+ * 将任意受支持格式的对比侧输入（`kdoc` / `tiptap` / `html` / `markdown` / 向后兼容 `{ label, blocks }`）
  * 统一归一化为结构化 Diff 引擎消费的 `{ label, blocks, warnings, format }`。
  */
 export function normalizeDiffInput(
@@ -144,6 +245,37 @@ export function normalizeDiffInput(
       blocks: kdocNodesToDiffBlocks(result.document.content),
       warnings,
       format: "html",
+    };
+  }
+
+  if (side.format === "markdown") {
+    const imageSourceMode: KdocImageSourceMode =
+      options.imageSourceMode ??
+      options.resourceAdapter?.imageSourceMode ??
+      "external-allowed";
+    const result = markdownToKdoc(
+      typeof side.content === "string" ? side.content : "",
+    );
+    const warnings = mapMarkdownWarnings(result.warnings);
+    const imageByPlaceholder = new Map(
+      result.images.map((ref) => [ref.placeholderAssetId, ref] as const),
+    );
+    const policyNodes = applyMarkdownImagePolicy(
+      result.document.content,
+      imageByPlaceholder,
+      imageSourceMode,
+      warnings,
+    );
+    if (warnings.length > 0 && options.onImportWarnings) {
+      options.onImportWarnings(options.side ?? "left", warnings);
+    }
+    return {
+      label,
+      blocks: kdocNodesToDiffBlocks(
+        policyNodes as unknown as readonly KDocNode[],
+      ),
+      warnings,
+      format: "markdown",
     };
   }
 

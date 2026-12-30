@@ -1,0 +1,54 @@
+{
+  "cases": [
+    {
+      "name": "frontmatter_and_inline_marks",
+      "file_name": "fallback.md",
+      "entry_path": "docs/guide.md",
+      "markdown": "---\ntitle: Spec Guide\nauthor: alice\n---\n\n# Ignored H1\n\nHello **bold** *italic* ~~strike~~ `code` ==mark== $E=mc^2$ and [site](https://example.com)."
+    },
+    {
+      "name": "leading_h1_title_and_duplicate_slugs",
+      "markdown": "# Main Title\n\n## Setup\n\n## Setup\n\nJump to [second](#setup-1) or [missing](./other.md)."
+    },
+    {
+      "name": "heading_numbering_and_block_id_comments",
+      "markdown": "<!-- id=sec_intro -->\n<!-- kdoc:heading numbering=true start=2 -->\n## 2.1 Overview\n\n<!-- docfabric:heading {\"numbering\":true,\"numberingStart\":5} -->\n### 5.2 Details\n\nParagraph text <!-- id=p_inline -->"
+    },
+    {
+      "name": "gfm_alerts_and_blockquote",
+      "markdown": "> [!NOTE]\n> Note body\n\n> [!TIP]\n> Tip body\n\n> [!IMPORTANT]\n> Important body\n\n> [!WARNING]\n> Warning body\n\n> [!CAUTION]\n> Caution body\n\n> Plain quote"
+    },
+    {
+      "name": "lists_and_nested_lists",
+      "markdown": "- alpha\n  - nested\n- beta\n\n3. third\n4. fourth\n\n- [x] done\n- [ ] todo"
+    },
+    {
+      "name": "code_mermaid_math_divider",
+      "markdown": "```ts\nconst x = 1;\n```\n\n```MERMAID\nflowchart LR\n  A --> B\n```\n\n$$ a^2 + b^2 = c^2 $$\n\n$$\n\\sum_{i=1}^n i\n$$\n\n---"
+    },
+    {
+      "name": "table_with_escaped_pipes",
+      "markdown": "| Key | Value |\n| --- | --- |\n| expr | a \\| b |\n| math | $x \\| y$ |"
+    },
+    {
+      "name": "columns_and_nested_flattening",
+      "markdown": ":::columns{gap=16}\n:::column{width=40}\nLeft\n\n```md\n:::\n```\n:::\n:::column{width=60}\n:::columns\n:::column\nInner A\n:::\n:::column\nInner B\n:::\n:::\n:::\n:::"
+    },
+    {
+      "name": "kdoc_uris_images_and_html_sanitization",
+      "markdown": "See [Ref](kdoc://doc/doc_1#blk_9) and [Dup](kdoc://doc/doc_1#blk_9).\n\n![Asset](kdoc://asset/asset_42)\n\n![Ext](https://cdn.example.com/a.png)\n\n<img src=\"https://cdn.example.com/b.png\" alt=\"B\">\n\n<script>alert(1)</script><div>Safe text</div>\n\nLine 1<br>Line 2"
+    },
+    {
+      "name": "columns_edge_counts_and_empty_callout",
+      "markdown": "> [!NOTE]\n\n:::columns\n:::\n\n:::columns\n:::column\nSolo\n:::\n:::\n\n:::columns\n:::column\nC1\n:::\n:::column\nC2\n:::\n:::column\nC3\n:::\n:::column\nC4\n:::\n:::column\nC5\n:::\n:::column\nC6\n:::\n:::column\nC7\n:::\n:::"
+    },
+    {
+      "name": "unsafe_schemes_cjk_slug_and_local_image",
+      "markdown": "## 中文 标题\n\n[bad](javascript:alert(1)) and ![evil](javascript:alert(1)) and ![local](./pic.png) and [jump](#中文-标题)"
+    },
+    {
+      "name": "empty_frontmatter_and_unclosed_math",
+      "markdown": "---\n---\n\n$$\nE = mc^2"
+    }
+  ]
+}

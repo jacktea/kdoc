@@ -1,0 +1,176 @@
+{
+  "cases": [
+    {
+      "name": "full_document_with_overlays",
+      "drawing_texts": {
+        "d1:2": "Service A -> Service B"
+      },
+      "doc": {
+        "schema": "kdoc",
+        "version": 1,
+        "type": "document",
+        "content": [
+          {
+            "type": "heading",
+            "id": "h1",
+            "attrs": { "level": 1 },
+            "content": [{ "type": "text", "text": "Overview" }]
+          },
+          {
+            "type": "heading",
+            "id": "h_empty",
+            "attrs": { "level": 2 },
+            "content": []
+          },
+          {
+            "type": "paragraph",
+            "id": "p_empty",
+            "content": []
+          },
+          {
+            "type": "paragraph",
+            "id": "p1",
+            "content": [
+              {
+                "type": "text",
+                "text": "See "
+              },
+              {
+                "type": "text",
+                "text": "Guide",
+                "marks": [
+                  {
+                    "type": "documentLink",
+                    "attrs": {
+                      "occurrenceId": "occ_1",
+                      "documentId": "doc_1",
+                      "blockId": "b_1"
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "text": " cont",
+                "marks": [
+                  {
+                    "type": "documentLink",
+                    "attrs": {
+                      "occurrenceId": "occ_1",
+                      "documentId": "doc_1",
+                      "blockId": "b_1"
+                    }
+                  }
+                ]
+              },
+              { "type": "hardBreak" },
+              {
+                "type": "text",
+                "text": "again",
+                "marks": [
+                  {
+                    "type": "documentLink",
+                    "attrs": {
+                      "occurrenceId": "occ_1",
+                      "documentId": "doc_1",
+                      "blockId": "b_1"
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "text": " unkeyed",
+                "marks": [
+                  {
+                    "type": "documentLink",
+                    "attrs": {
+                      "documentId": "doc_2"
+                    }
+                  }
+                ]
+              },
+              { "type": "inlineMath", "attrs": { "latex": "a+b" } }
+            ]
+          },
+          {
+            "type": "codeBlock",
+            "id": "cb1",
+            "attrs": { "language": "go" },
+            "content": [{ "type": "text", "text": "fmt.Println(1)" }]
+          },
+          {
+            "type": "mathBlock",
+            "id": "mb1",
+            "attrs": { "latex": "E=mc^2" }
+          },
+          {
+            "type": "mermaidBlock",
+            "id": "mm1",
+            "attrs": { "code": "graph TD\nA-->B" }
+          },
+          {
+            "type": "image",
+            "id": "img1",
+            "attrs": { "assetId": "a1", "altText": "Hero" }
+          },
+          {
+            "type": "attachment",
+            "id": "att1",
+            "attrs": {
+              "assetId": "a1",
+              "name": "spec.pdf",
+              "mimeType": "application/pdf",
+              "size": 12
+            }
+          },
+          {
+            "type": "drawingBlock",
+            "id": "drw1",
+            "attrs": { "drawingId": "d1", "version": 2, "title": "Arch" }
+          },
+          {
+            "type": "tabs",
+            "id": "tabs1",
+            "content": [
+              {
+                "type": "tab",
+                "id": "tab1",
+                "attrs": { "label": "Tab A" },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "id": "tab_p",
+                    "content": [{ "type": "text", "text": "Inside tab" }]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "details",
+            "id": "det1",
+            "attrs": { "summary": "More" },
+            "content": [
+              {
+                "type": "blockquote",
+                "id": "bq1",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "id": "det_p",
+                    "content": [{ "type": "text", "text": "Deep" }]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "divider",
+            "id": "div1"
+          }
+        ]
+      }
+    }
+  ]
+}

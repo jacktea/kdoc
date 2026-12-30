@@ -76,6 +76,7 @@ Each side accepts one of:
 - `{ label, format: "kdoc", content }`
 - `{ label, format: "tiptap", content }`
 - `{ label, format: "html", content }` — sanitized through `htmlToKdoc`; warnings are reported via `onImportWarnings`
+- `{ label, format: "markdown", content }` — parsed through `markdownToKdoc` from `@jacktea/kdoc-markdown`; respects `imageSourceMode` and forwards normalized import warnings via `onImportWarnings`
 - `{ label, blocks }` — backward-compatible block array input
 
 `normalizeDiffInput` exposes the same normalization step for non-UI callers.

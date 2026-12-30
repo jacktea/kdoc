@@ -1,14 +1,21 @@
-// 粘贴用 Markdown → 受限 HTML（2026-11-10 用户反馈修复）。
+// 粘贴用 Markdown → 受限 HTML（复用官方 @jacktea/kdoc-markdown 解析器）。
 //
-// 目的不是实现完整的 KDoc/Markdown 适配器（保留在 packages/kdoc-markdown），
-// 而是让"从 Markdown 源复制纯文本粘贴"保留常见格式：标题、段落、强调、
-// 行内代码、链接、引用、代码块、列表（含任务列表）、水平线与 GFM 表格。
-// 输出只使用 KDoc 已注册的 HTML 标签；宿主再用 ProseMirror schema 解析，
-// 未注册标签与属性不会进入文档（安全边界仍在 schema，而不是字符串拼接）。
+// 目的：让"从 Markdown 源复制纯文本粘贴"完整复用官方 `markdownToKdoc` 语义
+// （标题、段落、强调、高亮、行内代码、链接、GFM Alert callout、引用、
+// 代码块、Mermaid、数学公式、列表/任务列表、表格、:::columns 分栏、
+// 水平线、安全图片与原始 HTML 剥离），再输出为仅含 KDoc 已注册标签的
+// 受限 HTML 交由 ProseMirror schema 解析与 `nestingPolicy` 净化。
 //
-// 仅当文本明确带有 Markdown 块级标记时才转换，避免普通文本中的 * / _ / #
-// 被误改写。
+// 仅当文本明确带有 Markdown 块级/受支持结构标记时才转换，避免普通文本中的
+// `*` / `_` / `#` 被误改写。
 
+import {
+  markdownToKdoc,
+  markOrder,
+  type ImportImageRef,
+  type KDocMarkLike,
+  type KDocNodeLike,
+} from "@jacktea/kdoc-markdown";
 import { DOMParser as PMDOMParser } from "@tiptap/pm/model";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 import type { KdocStructureConstraint } from "@jacktea/kdoc-tiptap/permissions";
@@ -20,9 +27,8 @@ import { newBlockId, type EditorBlockRestriction } from "./extensions.ts";
 
 const LIST_ITEM = /^(\s*)([-*+]|\d+\.)\s+(.*)$/;
 const HEADING = /^\s*(#{1,6})\s+(.*?)\s*#*\s*$/;
-const FENCE = /^\s*(```|~~~)\s*([A-Za-z0-9_+.#-]*)\s*$/;
-const MATH_FENCE_OPEN = /^\s*\$\$(.*)$/;
 const HR = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/;
+const COLUMNS_OPEN = /^\s*:::\s*columns(?:\{[^}]*\})?\s*$/;
 
 export function escapeHtml(value: string): string {
   return value
@@ -43,6 +49,7 @@ export function looksLikeMarkdown(text: string): boolean {
   if (/!\[[^\]]*\]\((?:https?:\/\/|data:image\/)[^)\s]+\)/i.test(text))
     return true;
   if (lines.some((line) => HEADING.test(line))) return true;
+  if (lines.some((line) => COLUMNS_OPEN.test(line))) return true;
   if (lines.some((line) => /^\s*>\s?/.test(line))) return true;
   if (lines.some((line) => LIST_ITEM.test(line))) return true;
   if (lines.some((line) => HR.test(line))) return true;
@@ -162,282 +169,205 @@ export function inlineMarkdown(text: string): string {
     .join("");
 }
 
-function indentOf(line: string): number {
-  const match = /^\s*/.exec(line);
-  return match ? match[0].length : 0;
-}
-
-function isBlockStart(lines: string[], index: number): boolean {
-  const line = lines[index];
-  return (
-    FENCE.test(line) ||
-    MATH_FENCE_OPEN.test(line) ||
-    HEADING.test(line) ||
-    HR.test(line) ||
-    /^\s*>\s?/.test(line) ||
-    LIST_ITEM.test(line) ||
-    isTableStart(lines, index)
+function wrapTextWithMarks(
+  text: string,
+  marks: readonly KDocMarkLike[] | undefined,
+): string {
+  let out = escapeHtml(text);
+  if (!marks || marks.length === 0) return out;
+  const ordered = [...marks].sort(
+    (a, b) => markOrder(a.type) - markOrder(b.type),
   );
-}
-
-interface ListMatch {
-  indent: number;
-  ordered: boolean;
-  text: string;
-}
-
-function matchListItem(line: string): ListMatch | null {
-  const match = LIST_ITEM.exec(line);
-  if (!match) return null;
-  return {
-    indent: match[1].length,
-    ordered: /^\d+\.$/.test(match[2]),
-    text: match[3],
-  };
-}
-
-function parseList(
-  lines: string[],
-  start: number,
-  indent: number,
-): { html: string; next: number } {
-  const first = matchListItem(lines[start]);
-  const ordered = first?.ordered ?? false;
-  const firstBody = first?.text ?? "";
-  const taskList = /^\[([ xX])\]\s+/.test(firstBody);
-  const items: string[] = [];
-  let index = start;
-  while (index < lines.length) {
-    const item = matchListItem(lines[index]);
-    if (!item || item.indent !== indent || item.ordered !== ordered) break;
-    let body = item.text;
-    let checked: boolean | null = null;
-    const task = /^\[([ xX])\]\s+(.*)$/.exec(body);
-    if (task) {
-      checked = task[1].toLowerCase() === "x";
-      body = task[2];
-    }
-    index += 1;
-    let inner = inlineMarkdown(body);
-    let nestedHtml = "";
-
-    // 缩进更深的后续行：子列表递归转换，普通续行按硬换行处理。
-    while (index < lines.length) {
-      const line = lines[index];
-      if (!line.trim()) {
-        let lookahead = index;
-        while (lookahead < lines.length && !lines[lookahead].trim())
-          lookahead += 1;
-        if (lookahead < lines.length && indentOf(lines[lookahead]) > indent) {
-          index = lookahead;
-          continue;
-        }
+  for (const mark of ordered) {
+    switch (mark.type) {
+      case "code":
+        out = `<code>${out}</code>`;
+        break;
+      case "bold":
+        out = `<strong>${out}</strong>`;
+        break;
+      case "italic":
+        out = `<em>${out}</em>`;
+        break;
+      case "strike":
+        out = `<s>${out}</s>`;
+        break;
+      case "highlight":
+        out = `<mark>${out}</mark>`;
+        break;
+      case "link": {
+        const rawHref =
+          typeof mark.attrs?.href === "string" ? mark.attrs.href : "";
+        const safe = normalizeSafeHref(rawHref);
+        if (safe) out = `<a href="${escapeHtml(safe)}">${out}</a>`;
         break;
       }
-      const lineIndent = indentOf(line);
-      if (lineIndent <= indent) break;
-      const nested = matchListItem(line);
-      if (nested && nested.indent > indent) {
-        const child = parseList(lines, index, nested.indent);
-        nestedHtml += child.html;
-        index = child.next;
-        continue;
-      }
-      inner += `<br>${inlineMarkdown(line.trim())}`;
-      index += 1;
-    }
-
-    if (taskList) {
-      items.push(
-        `<li data-type="taskItem" data-checked="${checked === true ? "true" : "false"}"><p>${inner}</p>${nestedHtml}</li>`,
-      );
-    } else {
-      items.push(`<li><p>${inner}</p>${nestedHtml}</li>`);
+      default:
+        break;
     }
   }
-  if (taskList)
-    return {
-      html: `<ul data-type="taskList">${items.join("")}</ul>`,
-      next: index,
-    };
-  const startNumber = ordered
-    ? Number.parseInt(/^\s*(\d+)\./.exec(lines[start] ?? "")?.[1] ?? "1", 10)
-    : 1;
-  const startAttr =
-    ordered && Number.isSafeInteger(startNumber) && startNumber > 1
-      ? ` start="${startNumber}"`
-      : "";
-  const tag = ordered ? "ol" : "ul";
-  return {
-    html: `<${tag}${startAttr}>${items.join("")}</${tag}>`,
-    next: index,
-  };
+  return out;
 }
 
-function parseTable(
-  lines: string[],
-  start: number,
-): { html: string; next: number } {
-  const header = splitRow(lines[start]);
-  let index = start + 2;
-  const rows: string[] = [];
-  while (index < lines.length && lines[index].includes("|")) {
-    if (!lines[index].trim()) break;
-    rows.push(lines[index]);
-    index += 1;
-  }
-  const headerHtml = `<tr>${header
-    .map((cell) => `<th>${inlineMarkdown(cell)}</th>`)
-    .join("")}</tr>`;
-  const bodyHtml = rows
-    .map((row) => {
-      const cells = splitRow(row);
-      return `<tr>${cells
-        .map((cell) => `<td>${inlineMarkdown(cell)}</td>`)
-        .join("")}</tr>`;
+function renderInlines(nodes: readonly KDocNodeLike[] | undefined): string {
+  if (!nodes || nodes.length === 0) return "";
+  return nodes
+    .map((node) => {
+      switch (node.type) {
+        case "text":
+          return wrapTextWithMarks(node.text ?? "", node.marks);
+        case "hardBreak":
+          return "<br>";
+        case "inlineMath": {
+          const latex =
+            typeof node.attrs?.latex === "string" ? node.attrs.latex : "";
+          return `<span data-type="inlineMath" data-latex="${escapeHtml(latex)}"></span>`;
+        }
+        default:
+          return "";
+      }
     })
     .join("");
-  return {
-    html: `<table><tbody>${headerHtml}${bodyHtml}</tbody></table>`,
-    next: index,
-  };
 }
 
-function parseBlocks(lines: string[]): string {
-  const out: string[] = [];
-  let index = 0;
-  while (index < lines.length) {
-    const line = lines[index];
-    if (!line.trim()) {
-      index += 1;
-      continue;
-    }
-
-    const mathFence = MATH_FENCE_OPEN.exec(line);
-    if (mathFence) {
-      const tail = (mathFence[1] ?? "").trim();
-      if (tail.endsWith("$$") && tail.length >= 2) {
-        const latex = tail.slice(0, -2).trim();
-        out.push(
-          `<div data-type="mathBlock" data-latex="${escapeHtml(latex)}"></div>`,
-        );
-        index += 1;
-        continue;
-      }
-      if (!tail) {
-        const body: string[] = [];
-        let cursor = index + 1;
-        let closed = false;
-        while (cursor < lines.length) {
-          if (lines[cursor].trim() === "$$") {
-            closed = true;
-            cursor += 1;
-            break;
+function renderBlocks(
+  nodes: readonly KDocNodeLike[],
+  imageByPlaceholder: ReadonlyMap<string, ImportImageRef>,
+): string {
+  return nodes
+    .map((node) => {
+      switch (node.type) {
+        case "paragraph":
+          return `<p>${renderInlines(node.content)}</p>`;
+        case "heading": {
+          const rawLevel =
+            typeof node.attrs?.level === "number" ? node.attrs.level : 1;
+          const level = Math.min(6, Math.max(1, Math.trunc(rawLevel)));
+          return `<h${level}>${renderInlines(node.content)}</h${level}>`;
+        }
+        case "blockquote":
+          return `<blockquote>${renderBlocks(node.content ?? [], imageByPlaceholder)}</blockquote>`;
+        case "callout": {
+          const rawKind =
+            typeof node.attrs?.kind === "string" ? node.attrs.kind : "info";
+          const kind = ["info", "tip", "warning", "danger"].includes(rawKind)
+            ? rawKind
+            : "info";
+          return `<aside data-kind="${kind}">${renderBlocks(node.content ?? [], imageByPlaceholder)}</aside>`;
+        }
+        case "columns": {
+          const gap =
+            typeof node.attrs?.gap === "number" &&
+            Number.isInteger(node.attrs.gap) &&
+            node.attrs.gap >= 0 &&
+            node.attrs.gap <= 64
+              ? ` data-gap="${node.attrs.gap}"`
+              : "";
+          return `<div class="kdoc-columns"${gap}>${renderBlocks(node.content ?? [], imageByPlaceholder)}</div>`;
+        }
+        case "column": {
+          const width =
+            typeof node.attrs?.width === "number" &&
+            Number.isInteger(node.attrs.width) &&
+            node.attrs.width >= 10 &&
+            node.attrs.width <= 90
+              ? ` data-column-width="${node.attrs.width}"`
+              : "";
+          return `<div class="kdoc-column"${width}>${renderBlocks(node.content ?? [], imageByPlaceholder)}</div>`;
+        }
+        case "bulletList":
+          return `<ul>${renderBlocks(node.content ?? [], imageByPlaceholder)}</ul>`;
+        case "orderedList": {
+          const start =
+            typeof node.attrs?.start === "number" &&
+            Number.isSafeInteger(node.attrs.start) &&
+            node.attrs.start > 1
+              ? ` start="${node.attrs.start}"`
+              : "";
+          return `<ol${start}>${renderBlocks(node.content ?? [], imageByPlaceholder)}</ol>`;
+        }
+        case "listItem":
+          return `<li>${renderBlocks(node.content ?? [], imageByPlaceholder)}</li>`;
+        case "taskList":
+          return `<ul data-type="taskList">${renderBlocks(node.content ?? [], imageByPlaceholder)}</ul>`;
+        case "taskItem": {
+          const checked = node.attrs?.checked === true ? "true" : "false";
+          return `<li data-type="taskItem" data-checked="${checked}">${renderBlocks(node.content ?? [], imageByPlaceholder)}</li>`;
+        }
+        case "table":
+          return `<table><tbody>${renderBlocks(node.content ?? [], imageByPlaceholder)}</tbody></table>`;
+        case "tableRow":
+          return `<tr>${renderBlocks(node.content ?? [], imageByPlaceholder)}</tr>`;
+        case "tableHeader":
+        case "tableCell": {
+          const tag = node.type === "tableHeader" ? "th" : "td";
+          const children = node.content ?? [];
+          const inner =
+            children.length === 1 && children[0]?.type === "paragraph"
+              ? renderInlines(children[0].content)
+              : renderBlocks(children, imageByPlaceholder);
+          return `<${tag}>${inner}</${tag}>`;
+        }
+        case "codeBlock": {
+          const language =
+            typeof node.attrs?.language === "string" ? node.attrs.language : "";
+          const code = (node.content ?? [])
+            .map((c) => (c.type === "text" ? (c.text ?? "") : ""))
+            .join("");
+          return `<pre><code${language ? ` class="language-${escapeHtml(language)}"` : ""}>${escapeHtml(code)}</code></pre>`;
+        }
+        case "mermaidBlock": {
+          const code =
+            typeof node.attrs?.code === "string" ? node.attrs.code : "";
+          return `<div data-type="mermaidBlock" data-mermaid-code="${escapeHtml(code)}"></div>`;
+        }
+        case "mathBlock": {
+          const latex =
+            typeof node.attrs?.latex === "string" ? node.attrs.latex : "";
+          return `<div data-type="mathBlock" data-latex="${escapeHtml(latex)}"></div>`;
+        }
+        case "divider":
+          return "<hr>";
+        case "image": {
+          const assetId =
+            typeof node.attrs?.assetId === "string" ? node.attrs.assetId : "";
+          const alt =
+            typeof node.attrs?.altText === "string" ? node.attrs.altText : "";
+          const ref = imageByPlaceholder.get(assetId);
+          if (ref && ref.kind === "external") {
+            const safe = normalizeSafeHref(ref.sourceRef);
+            if (safe) {
+              return `<img src="${escapeHtml(safe)}" alt="${escapeHtml(alt)}">`;
+            }
           }
-          body.push(lines[cursor]);
-          cursor += 1;
+          if (
+            assetId &&
+            ref &&
+            (ref.sourceRef.startsWith("kdoc://asset/") ||
+              ref.sourceRef.startsWith("docfabric://asset/"))
+          ) {
+            return `<img data-asset-id="${escapeHtml(assetId)}" alt="${escapeHtml(alt)}">`;
+          }
+          return alt ? `<p>${escapeHtml(alt)}</p>` : "";
         }
-        if (closed) {
-          const latex = body.join("\n").trim();
-          out.push(
-            `<div data-type="mathBlock" data-latex="${escapeHtml(latex)}"></div>`,
-          );
-          index = cursor;
-          continue;
-        }
+        default:
+          return "";
       }
-    }
-
-    const fence = FENCE.exec(line);
-    if (fence) {
-      const marker = fence[1];
-      const language = fence[2] ?? "";
-      const body: string[] = [];
-      index += 1;
-      while (index < lines.length && !lines[index].trim().startsWith(marker)) {
-        body.push(lines[index]);
-        index += 1;
-      }
-      if (index < lines.length) index += 1;
-      if (language.toLowerCase() === "mermaid") {
-        out.push(
-          `<div data-type="mermaidBlock" data-mermaid-code="${escapeHtml(body.join("\n"))}"></div>`,
-        );
-        continue;
-      }
-      out.push(
-        `<pre><code${language ? ` class="language-${escapeHtml(language)}"` : ""}>${escapeHtml(body.join("\n"))}</code></pre>`,
-      );
-      continue;
-    }
-
-    const heading = HEADING.exec(line);
-    if (heading) {
-      const level = heading[1].length;
-      out.push(`<h${level}>${inlineMarkdown(heading[2])}</h${level}>`);
-      index += 1;
-      continue;
-    }
-
-    if (HR.test(line)) {
-      out.push("<hr>");
-      index += 1;
-      continue;
-    }
-
-    if (/^\s*>\s?/.test(line)) {
-      const quoted: string[] = [];
-      while (index < lines.length && /^\s*>\s?/.test(lines[index])) {
-        quoted.push(lines[index].replace(/^\s*>\s?/, ""));
-        index += 1;
-      }
-      out.push(`<blockquote>${parseBlocks(quoted)}</blockquote>`);
-      continue;
-    }
-
-    if (isTableStart(lines, index)) {
-      const table = parseTable(lines, index);
-      out.push(table.html);
-      index = table.next;
-      continue;
-    }
-
-    if (LIST_ITEM.test(line)) {
-      const list = parseList(lines, index, indentOf(line));
-      out.push(list.html);
-      index = list.next;
-      continue;
-    }
-
-    // 段落：连续非空行，遇到下一个块级结构或空行结束。
-    const paragraph: string[] = [];
-    while (
-      index < lines.length &&
-      lines[index].trim() &&
-      (paragraph.length === 0 || !isBlockStart(lines, index))
-    ) {
-      paragraph.push(lines[index]);
-      index += 1;
-    }
-    const html = paragraph
-      .map((part, partIndex) => {
-        const hardBreak = / {2,}$/.test(part) || /\\$/.test(part);
-        const text = inlineMarkdown(part.replace(/\\$/, "").trimEnd());
-        if (partIndex === paragraph.length - 1) return text;
-        return hardBreak ? `${text}<br>` : `${text} `;
-      })
-      .join("");
-    out.push(`<p>${html}</p>`);
-  }
-  return out.join("");
+    })
+    .join("");
 }
 
 /**
- * Markdown 源文本 → 受限 HTML。不是 Markdown 或没有可转换内容时返回 null。
+ * Markdown 源文本 → 受限 HTML。复用 `@jacktea/kdoc-markdown` 的 `markdownToKdoc`。
+ * 不是 Markdown 或没有可转换内容时返回 null。
  */
 export function markdownToHtml(markdown: string): string | null {
   if (!looksLikeMarkdown(markdown)) return null;
-  const html = parseBlocks(markdown.replace(/\r\n?/g, "\n").split("\n"));
+  const parsed = markdownToKdoc(markdown);
+  const imageByPlaceholder = new Map(
+    parsed.images.map((ref) => [ref.placeholderAssetId, ref] as const),
+  );
+  const html = renderBlocks(parsed.document.content, imageByPlaceholder);
   return html.trim() ? html : null;
 }
 
