@@ -105,6 +105,25 @@ type extractCaseResult struct {
 	Index kdoc.ExtractedIndex `json:"index"`
 }
 
+type chunkFixture struct {
+	Cases []chunkCase `json:"cases"`
+}
+
+type chunkCase struct {
+	Name          string            `json:"name"`
+	Doc           kdoc.Document     `json:"doc"`
+	DocumentID    string            `json:"document_id,omitempty"`
+	MaxTokens     int               `json:"max_tokens,omitempty"`
+	MinTokens     int               `json:"min_tokens,omitempty"`
+	OverlapBlocks int               `json:"overlap_blocks,omitempty"`
+	DrawingTexts  map[string]string `json:"drawing_texts,omitempty"`
+}
+
+type chunkCaseResult struct {
+	Name   string               `json:"name"`
+	Chunks []kdoc.DocumentChunk `json:"chunks"`
+}
+
 func runMarkdown(path string) (any, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -247,9 +266,38 @@ func runExtract(path string) (any, error) {
 	return out, nil
 }
 
+func runChunk(path string) (any, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var fixture chunkFixture
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		return nil, err
+	}
+	out := make([]chunkCaseResult, 0, len(fixture.Cases))
+	for _, c := range fixture.Cases {
+		if c.Doc != nil {
+			transfer.NormalizeKDocArrays(c.Doc)
+		}
+		chunks := kdoc.ChunkDocument(c.Doc, kdoc.ChunkOptions{
+			DocumentID:    c.DocumentID,
+			MaxTokens:     c.MaxTokens,
+			MinTokens:     c.MinTokens,
+			OverlapBlocks: c.OverlapBlocks,
+			DrawingTexts:  c.DrawingTexts,
+		})
+		out = append(out, chunkCaseResult{
+			Name:   c.Name,
+			Chunks: chunks,
+		})
+	}
+	return out, nil
+}
+
 func main() {
 	if len(os.Args) != 3 {
-		fmt.Fprintln(os.Stderr, "usage: kdocsymmetry <markdown|patch|extract> <fixture-path>")
+		fmt.Fprintln(os.Stderr, "usage: kdocsymmetry <markdown|patch|extract|chunk> <fixture-path>")
 		os.Exit(2)
 	}
 	var (
@@ -263,6 +311,8 @@ func main() {
 		result, err = runPatch(os.Args[2])
 	case "extract":
 		result, err = runExtract(os.Args[2])
+	case "chunk":
+		result, err = runChunk(os.Args[2])
 	default:
 		fmt.Fprintf(os.Stderr, "kdocsymmetry: unknown subcommand %q\n", os.Args[1])
 		os.Exit(2)

@@ -431,3 +431,4 @@ export function tiptapToKdoc(input: unknown): AdapterResult<KDocDocument> {
 
 export * from "./patch.ts";
 export * from "./extract.ts";
+export * from "./chunk.ts";
