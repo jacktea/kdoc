@@ -72,7 +72,18 @@ const nodeArgs = [];
 if (supportsStripTypes) {
   nodeArgs.push("--experimental-strip-types");
 } else {
-  const registerCode = `import { register } from "node:module"; register(${JSON.stringify(loaderUrl)});`;
+  const registerCode = [
+    `import { register } from "node:module";`,
+    `if (typeof globalThis.navigator === "undefined") {`,
+    `  Object.defineProperty(globalThis, "navigator", {`,
+    `    configurable: true,`,
+    `    writable: true,`,
+    `    enumerable: true,`,
+    `    value: { userAgent: "Node.js/" + process.versions.node, platform: "" },`,
+    `  });`,
+    `}`,
+    `register(${JSON.stringify(loaderUrl)});`,
+  ].join(" ");
   nodeArgs.push(
     "--import",
     `data:text/javascript,${encodeURIComponent(registerCode)}`,
