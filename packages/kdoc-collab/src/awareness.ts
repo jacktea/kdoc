@@ -171,8 +171,19 @@ export function createCollabCursorPlugin(awareness: Awareness): Plugin {
       const handle = origView(editorView);
       const origDestroy = handle.destroy;
       handle.destroy = () => {
-        const syncState = getYSyncState(editorView.state);
-        if (syncState?.binding) {
+        const syncState = getYSyncState(editorView.state) as
+          | {
+              binding?: {
+                isDestroyed?: boolean;
+                prosemirrorView?: EditorView | null;
+              };
+            }
+          | undefined;
+        if (
+          syncState?.binding &&
+          (!syncState.binding.prosemirrorView ||
+            syncState.binding.prosemirrorView === editorView)
+        ) {
           syncState.binding.isDestroyed = true;
         }
         origDestroy?.();

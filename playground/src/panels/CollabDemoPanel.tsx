@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as Y from "yjs";
 import { KdocEditor } from "@jacktea/kdoc-editor";
 import { mountKdocEditorCore } from "@jacktea/kdoc-editor/core";
@@ -71,6 +71,7 @@ function collectIds(doc: KDocDocument): string[] {
 }
 
 interface CollabSession {
+  id: number;
   alice: KdocCollabBinding;
   bob: KdocCollabBinding;
   aliceTransport: KdocCollabTransport;
@@ -91,6 +92,8 @@ interface CollabDemoWindowBridge {
 }
 
 export function CollabDemoPanel({ theme }: CollabDemoPanelProps) {
+  const sessionSeqRef = useRef(0);
+  const mountedRef = useRef(true);
   const [session, setSession] = useState<CollabSession | null>(null);
   const [aliceStatus, setAliceStatus] =
     useState<KdocCollabConnectionStatus>("connected");
@@ -103,7 +106,36 @@ export function CollabDemoPanel({ theme }: CollabDemoPanelProps) {
   const [repairedCount, setRepairedCount] = useState(0);
   const [healedCount, setHealedCount] = useState(0);
 
+  const scheduleUpdate = useCallback((fn: () => void) => {
+    queueMicrotask(() => {
+      if (mountedRef.current) fn();
+    });
+  }, []);
+
+  const handleAliceDocChange = useCallback(
+    (next: KDocDocument) => {
+      scheduleUpdate(() => setAliceDoc(next));
+    },
+    [scheduleUpdate],
+  );
+  const handleBobDocChange = useCallback(
+    (next: KDocDocument) => {
+      scheduleUpdate(() => setBobDoc(next));
+    },
+    [scheduleUpdate],
+  );
+
   useEffect(() => {
+    mountedRef.current = true;
+    let cancelled = false;
+    const defer = (fn: () => void) => {
+      queueMicrotask(() => {
+        if (!cancelled) fn();
+      });
+    };
+
+    sessionSeqRef.current += 1;
+    const sessionId = sessionSeqRef.current;
     const hub = createInMemoryCollabHub();
     const aliceDocY = new Y.Doc();
     const bobDocY = new Y.Doc();
@@ -111,14 +143,18 @@ export function CollabDemoPanel({ theme }: CollabDemoPanelProps) {
     const alice = createKdocCollab({
       doc: aliceDocY,
       user: { id: "u-alice", name: "Alice", color: "#1a5e48" },
-      onBlockIdRepaired: (ids) => setRepairedCount((c) => c + ids.length),
-      onInvariantHealed: (evs) => setHealedCount((c) => c + evs.length),
+      onBlockIdRepaired: (ids) =>
+        defer(() => setRepairedCount((c) => c + ids.length)),
+      onInvariantHealed: (evs) =>
+        defer(() => setHealedCount((c) => c + evs.length)),
     });
     const bob = createKdocCollab({
       doc: bobDocY,
       user: { id: "u-bob", name: "Bob", color: "#2563eb" },
-      onBlockIdRepaired: (ids) => setRepairedCount((c) => c + ids.length),
-      onInvariantHealed: (evs) => setHealedCount((c) => c + evs.length),
+      onBlockIdRepaired: (ids) =>
+        defer(() => setRepairedCount((c) => c + ids.length)),
+      onInvariantHealed: (evs) =>
+        defer(() => setHealedCount((c) => c + evs.length)),
     });
 
     const seedHost = document.createElement("div");
@@ -135,22 +171,28 @@ export function CollabDemoPanel({ theme }: CollabDemoPanelProps) {
     const aliceTransport = createInMemoryCollabTransport(hub, {
       doc: alice.doc,
       awareness: alice.awareness,
-      onStatusChange: setAliceStatus,
+      onStatusChange: (next) => defer(() => setAliceStatus(next)),
     });
     const bobTransport = createInMemoryCollabTransport(hub, {
       doc: bob.doc,
       awareness: bob.awareness,
-      onStatusChange: setBobStatus,
+      onStatusChange: (next) => defer(() => setBobStatus(next)),
     });
 
     setAliceStatus(aliceTransport.status);
     setBobStatus(bobTransport.status);
-    const unsubAlicePresence = alice.subscribePresence(setAlicePeers);
-    const unsubBobPresence = bob.subscribePresence(setBobPeers);
+    const unsubAlicePresence = alice.subscribePresence((peers) =>
+      defer(() => setAlicePeers(peers)),
+    );
+    const unsubBobPresence = bob.subscribePresence((peers) =>
+      defer(() => setBobPeers(peers)),
+    );
 
-    setSession({ alice, bob, aliceTransport, bobTransport });
+    setSession({ id: sessionId, alice, bob, aliceTransport, bobTransport });
 
     return () => {
+      cancelled = true;
+      mountedRef.current = false;
       unsubAlicePresence();
       unsubBobPresence();
       aliceTransport.destroy();
@@ -301,11 +343,13 @@ export function CollabDemoPanel({ theme }: CollabDemoPanelProps) {
             </header>
             <div className="pg-collab-editor-wrap">
               <KdocEditor
+                key={`alice-${session.id}`}
+                resetKey={session.id}
                 defaultValue={INITIAL_COLLAB_DOC}
                 variant="block"
                 theme={theme}
                 externalExtensions={session.alice.externalExtensions}
-                onKdocChange={setAliceDoc}
+                onKdocChange={handleAliceDocChange}
               />
             </div>
           </article>
@@ -335,11 +379,13 @@ export function CollabDemoPanel({ theme }: CollabDemoPanelProps) {
             </header>
             <div className="pg-collab-editor-wrap">
               <KdocEditor
+                key={`bob-${session.id}`}
+                resetKey={session.id}
                 defaultValue={INITIAL_COLLAB_DOC}
                 variant="block"
                 theme={theme}
                 externalExtensions={session.bob.externalExtensions}
-                onKdocChange={setBobDoc}
+                onKdocChange={handleBobDocChange}
               />
             </div>
           </article>

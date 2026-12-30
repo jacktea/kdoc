@@ -690,3 +690,112 @@ test("6. blockPermissions blocks local readonly edits Fail-Closed while remote e
     teardown();
   }
 });
+
+test("7. survives React StrictMode double-mount sharing one collab binding without losing sync or undo", () => {
+  const teardown = setupDom();
+  try {
+    const initial: KDocDocument = {
+      schema: "kdoc",
+      version: 1,
+      type: "document",
+      content: [
+        {
+          type: "paragraph",
+          id: "sm-p1",
+          content: [{ type: "text", text: "Hello" }],
+        },
+      ],
+    };
+
+    const hub = createInMemoryCollabHub();
+    const docA = new Y.Doc();
+    const docB = new Y.Doc();
+    const alice = createKdocCollab({
+      doc: docA,
+      user: { id: "u-alice", name: "Alice", color: "#1a5e48" },
+    });
+    const bob = createKdocCollab({
+      doc: docB,
+      user: { id: "u-bob", name: "Bob", color: "#2563eb" },
+    });
+
+    const hostA1 = document.createElement("div");
+    const hostA2 = document.createElement("div");
+    const hostB = document.createElement("div");
+    document.body.append(hostA1, hostA2, hostB);
+
+    const aliceEditor1 = mountKdocEditorCore(hostA1, {
+      value: initial,
+      valueFormat: "kdoc",
+      externalExtensions: alice.externalExtensions,
+    });
+    alice.seedIfEmpty(initial, aliceEditor1.editor.schema);
+
+    const tA = createInMemoryCollabTransport(hub, {
+      doc: alice.doc,
+      awareness: alice.awareness,
+    });
+    const tB = createInMemoryCollabTransport(hub, {
+      doc: bob.doc,
+      awareness: bob.awareness,
+    });
+    const bobEditor = mountKdocEditorCore(hostB, {
+      value: initial,
+      valueFormat: "kdoc",
+      externalExtensions: bob.externalExtensions,
+    });
+
+    // Simulate React StrictMode: mount second editor sharing the exact same
+    // plugin instances BEFORE destroying the first editor.
+    const aliceEditor2 = mountKdocEditorCore(hostA2, {
+      value: initial,
+      valueFormat: "kdoc",
+      externalExtensions: alice.externalExtensions,
+    });
+    aliceEditor1.destroy();
+
+    // Typing into aliceEditor2 must sync cleanly to bobEditor (no null view error)
+    const viewA2 = aliceEditor2.editor.view;
+    viewA2.dispatch(
+      viewA2.state.tr.insertText(
+        " StrictMode",
+        viewA2.state.doc.content.size - 1,
+      ),
+    );
+    const afterTyping = assertConvergedAndValid(
+      [aliceEditor2, bobEditor],
+      "strictmode-after-typing",
+    );
+    assert.equal(afterTyping.content[0].content?.[0].text, "Hello StrictMode");
+
+    // Shared UndoManager must still work after stale view destruction
+    assert.equal(aliceEditor2.canUndo(), true);
+    aliceEditor2.undo();
+    const afterUndo = assertConvergedAndValid(
+      [aliceEditor2, bobEditor],
+      "strictmode-after-undo",
+    );
+    assert.equal(afterUndo.content[0].content?.[0].text, "Hello");
+
+    aliceEditor2.redo();
+    const afterRedo = assertConvergedAndValid(
+      [aliceEditor2, bobEditor],
+      "strictmode-after-redo",
+    );
+    assert.equal(afterRedo.content[0].content?.[0].text, "Hello StrictMode");
+
+    aliceEditor2.destroy();
+    bobEditor.destroy();
+    tA.destroy();
+    tB.destroy();
+    alice.destroy();
+    bob.destroy();
+    docA.destroy();
+    docB.destroy();
+    hostA1.remove();
+    hostA2.remove();
+    hostB.remove();
+  } finally {
+    teardown();
+  }
+});

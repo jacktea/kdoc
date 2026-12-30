@@ -60,6 +60,18 @@ export const SAMPLE_REQUIREMENT_BLOCK: KdocReactCustomBlockDefinition = {
 
 export const DECISION_BOX_BLOCK: KdocReactCustomBlockDefinition = {
   ...DECISION_BOX_CORE_DEF,
+  getDomAttributes: ({ attrs }) => {
+    const status: DecisionStatus =
+      attrs.status === "accepted" ||
+      attrs.status === "rejected" ||
+      attrs.status === "proposed"
+        ? attrs.status
+        : "proposed";
+    return {
+      "data-custom-block": "decisionBox",
+      "data-decision-status": status,
+    };
+  },
   renderHeader: ({ attrs, effectiveReadOnly, updateAttrs }) => {
     const status: DecisionStatus =
       attrs.status === "accepted" ||
@@ -74,9 +86,10 @@ export const DECISION_BOX_BLOCK: KdocReactCustomBlockDefinition = {
         className={`pg-decision-header is-${status}`}
         contentEditable={false}
       >
-        <span className="pg-decision-label">架构决策容器（decisionBox）</span>
+        <span className="pg-decision-tag">ADR 决策记录</span>
+        <span className="pg-decision-label">decisionBox</span>
         <select
-          className="pg-decision-select"
+          className={`pg-decision-select is-${status}`}
           value={status}
           disabled={effectiveReadOnly}
           aria-label="决策状态"
@@ -96,6 +109,7 @@ export const DECISION_BOX_BLOCK: KdocReactCustomBlockDefinition = {
             type="text"
             value={owner}
             readOnly={effectiveReadOnly}
+            aria-label="负责人"
             onChange={(event) => updateAttrs({ owner: event.target.value })}
           />
         </label>
@@ -118,8 +132,8 @@ export const DECISION_BOX_BLOCK: KdocReactCustomBlockDefinition = {
     return (
       <div className="pg-decision-footer" contentEditable={false}>
         <span>
-          container → callout (<code>kind: &quot;{mappedKind}&quot;</code>) ·
-          嵌套标准块无损保留
+          无损导出为标准 <code>callout (kind: &quot;{mappedKind}&quot;)</code> ·
+          容器内标准段落 / 列表 / 代码完整保留
         </span>
       </div>
     );

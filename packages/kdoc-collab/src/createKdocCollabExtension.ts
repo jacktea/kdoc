@@ -2,6 +2,8 @@ import type {
   KdocExternalExtensionConfig,
   KdocHistoryController,
 } from "@jacktea/kdoc-editor/core";
+import type { EditorState } from "@tiptap/pm/state";
+import type { EditorView } from "@tiptap/pm/view";
 import { Awareness } from "y-protocols/awareness";
 import {
   defaultDeleteFilter,
@@ -9,6 +11,7 @@ import {
   ySyncPlugin,
   ySyncPluginKey,
   yUndoPlugin,
+  yUndoPluginKey,
 } from "y-prosemirror";
 import * as Y from "yjs";
 import {
@@ -58,6 +61,97 @@ export function createKdocCollab(
     captureTransaction: (tr) => tr.meta.get("addToHistory") !== false,
   });
 
+  // React StrictMode (and remounts sharing one collab binding) can construct a
+  // second EditorView before destroying the first. Guard ySyncPlugin so the
+  // stale view's destroy() cannot tear down the active view's binding.
+  let activeSyncView: EditorView | null = null;
+  const syncPlugin = ySyncPlugin(fragment);
+  const origSyncView = syncPlugin.spec.view;
+  if (origSyncView) {
+    syncPlugin.spec.view = (editorView: EditorView) => {
+      const syncState = ySyncPluginKey.getState(editorView.state) as
+        { binding?: { isDestroyed?: boolean } } | undefined;
+      if (syncState?.binding) {
+        syncState.binding.isDestroyed = false;
+      }
+      activeSyncView = editorView;
+      const handle = origSyncView(editorView);
+      const origUpdate = handle.update;
+      const origDestroy = handle.destroy;
+      return {
+        update: (view: EditorView, prevState: EditorState) => {
+          const liveState = ySyncPluginKey.getState(view.state) as
+            | {
+                binding?: {
+                  isDestroyed?: boolean;
+                  prosemirrorView?: EditorView | null;
+                  initView?: (v: EditorView) => void;
+                };
+              }
+            | undefined;
+          if (
+            liveState?.binding &&
+            liveState.binding.prosemirrorView !== view &&
+            !view.isDestroyed
+          ) {
+            liveState.binding.isDestroyed = false;
+            liveState.binding.initView?.(view);
+            activeSyncView = view;
+          }
+          origUpdate?.(view, prevState);
+        },
+        destroy: () => {
+          if (activeSyncView === editorView) {
+            activeSyncView = null;
+            origDestroy?.();
+          }
+        },
+      };
+    };
+  }
+
+  // Keep the shared UndoManager alive across view remounts; only detach this
+  // view's listeners on unmount and destroy the UndoManager in collab.destroy().
+  const undoPlugin = yUndoPlugin({ undoManager });
+  undoPlugin.spec.view = (editorView: EditorView) => {
+    const onStackItemAdded = ({
+      stackItem,
+    }: {
+      stackItem: { meta: Map<unknown, unknown> };
+    }) => {
+      if (editorView.isDestroyed) return;
+      const liveSync = ySyncPluginKey.getState(editorView.state) as
+        { binding?: unknown } | undefined;
+      const liveUndo = yUndoPluginKey.getState(editorView.state) as
+        { prevSel?: unknown } | undefined;
+      if (liveSync?.binding) {
+        stackItem.meta.set(liveSync.binding, liveUndo?.prevSel);
+      }
+    };
+    const onStackItemPopped = ({
+      stackItem,
+    }: {
+      stackItem: { meta: Map<unknown, unknown> };
+    }) => {
+      if (editorView.isDestroyed) return;
+      const liveSync = ySyncPluginKey.getState(editorView.state) as
+        { binding?: { beforeTransactionSelection?: unknown } } | undefined;
+      if (liveSync?.binding) {
+        liveSync.binding.beforeTransactionSelection =
+          stackItem.meta.get(liveSync.binding) ||
+          liveSync.binding.beforeTransactionSelection;
+      }
+    };
+    undoManager.on("stack-item-added", onStackItemAdded);
+    undoManager.on("stack-item-popped", onStackItemPopped);
+    return {
+      destroy: () => {
+        undoManager.off("stack-item-added", onStackItemAdded);
+        undoManager.off("stack-item-popped", onStackItemPopped);
+      },
+    };
+  };
+
   const yUndoController: KdocHistoryController = {
     undo: () => undoManager.undo() != null,
     redo: () => undoManager.redo() != null,
@@ -71,8 +165,8 @@ export function createKdocCollab(
 
   const externalExtensions: KdocExternalExtensionConfig = {
     plugins: [
-      { slot: "after-guards", plugin: ySyncPlugin(fragment) },
-      { slot: "after-guards", plugin: yUndoPlugin({ undoManager }) },
+      { slot: "after-guards", plugin: syncPlugin },
+      { slot: "after-guards", plugin: undoPlugin },
       {
         slot: "before-id-repair",
         plugin: createCollabInvariantGuardPlugin({

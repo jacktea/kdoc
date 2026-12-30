@@ -192,4 +192,37 @@ test.describe("Theme switching, print media, and Playground smoke @smoke", () =>
       `Unexpected console errors: ${consoleErrors.join("; ")}`,
     ).toEqual([]);
   });
+
+  test("main Playground annotation sidebar sits beside content without overlap and active buttons retain high-contrast hover @smoke", async ({
+    page,
+  }) => {
+    await page.goto("/#editor");
+    await expect(page.locator(".tiptap").first()).toBeVisible();
+
+    // 1. Open annotation sidebar and confirm zero horizontal overlap with editor content
+    await page.getByRole("button", { name: /批注侧栏/ }).click();
+    const sidebar = page.locator('[data-testid="annotation-thread-sidebar"]');
+    await expect(sidebar).toBeVisible();
+    const [editorBox, sidebarBox] = await Promise.all([
+      page.locator(".tiptap").first().boundingBox(),
+      sidebar.boundingBox(),
+    ]);
+    expect(editorBox).not.toBeNull();
+    expect(sidebarBox).not.toBeNull();
+    expect(editorBox!.x + editorBox!.width).toBeLessThanOrEqual(
+      sidebarBox!.x + 1,
+    );
+
+    // 2. Hover active accent buttons in nav and demo bar; background must stay dark accent (not light gray)
+    const activeDemoBtn = page.locator(".pg-demo-bar button.is-active").first();
+    await activeDemoBtn.hover();
+    await expect
+      .poll(async () => {
+        const hoverBg = await activeDemoBtn.evaluate(
+          (el) => getComputedStyle(el).backgroundColor,
+        );
+        return parseRgbLuminance(hoverBg);
+      })
+      .toBeLessThan(0.35);
+  });
 });

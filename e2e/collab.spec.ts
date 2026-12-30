@@ -20,6 +20,15 @@ test.describe("Real-time collaborative editing (#collab) @smoke", () => {
   test("syncs edits bidirectionally, shows remote peer focus/cursor, and converges offline concurrent splits @smoke", async ({
     page,
   }) => {
+    const pageErrors: string[] = [];
+    const reactConsoleErrors: string[] = [];
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+    page.on("console", (msg) => {
+      if (msg.type() === "error") {
+        reactConsoleErrors.push(msg.text());
+      }
+    });
+
     await page.goto("/#collab");
 
     const alicePane = page.locator('[data-testid="pg-collab-alice-pane"]');
@@ -107,5 +116,14 @@ test.describe("Real-time collaborative editing (#collab) @smoke", () => {
     expect(text).toContain("Bob实时");
     expect(text).toContain("Alice新段");
     expect(text).toContain("Bob新段");
+
+    expect(
+      pageErrors,
+      `Unexpected page errors: ${pageErrors.join("; ")}`,
+    ).toEqual([]);
+    expect(
+      reactConsoleErrors,
+      `Unexpected console errors: ${reactConsoleErrors.join("; ")}`,
+    ).toEqual([]);
   });
 });

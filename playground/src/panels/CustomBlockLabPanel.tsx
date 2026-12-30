@@ -148,6 +148,11 @@ export function CustomBlockLabPanel({ theme }: CustomBlockLabPanelProps) {
             <h2>自定义块交互编辑区</h2>
             <span className="pg-muted">支持斜杠菜单「/需求」「/决策」</span>
           </div>
+          <p className="pg-lab-hint">
+            左侧编辑宿主私有业务卡片（<code>sampleRequirement</code> /{" "}
+            <code>decisionBox</code>），右侧实时无损导出为标准 KDoc V1
+            JSON，零私有节点泄漏。可切换决策状态、修改负责人或在决策容器内回车插入列表。
+          </p>
           <KdocEditor
             ref={editorRef}
             resetKey={resetKey}

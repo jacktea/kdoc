@@ -19,6 +19,7 @@ import {
   blockAlignOf,
   bubbleView,
   canEditBlockAt,
+  canInsertAtPos,
   canMoveBlockAt,
   changeIndent,
   columnsMetrics,
@@ -761,8 +762,8 @@ export function renderEditorBlockMenu({
       canEdit={blockPerm.edit}
       canDelete={blockPerm.delete}
       canMove={blockPerm.move}
-      canInsertBefore={blockPerm.insertBefore}
-      canInsertAfter={blockPerm.insertAfter}
+      canInsertBefore={canInsertAtPos(editor.state, blockPos, "before")}
+      canInsertAfter={canInsertAtPos(editor.state, blockPos, "after")}
       aiEnabled={
         aiEnabled &&
         (kind === "insert" || supportsBlockAiMenu(currentBlock?.type.name))

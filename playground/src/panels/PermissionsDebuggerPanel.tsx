@@ -206,6 +206,10 @@ export function PermissionsDebuggerPanel({
               <h2>6 位块权限矩阵</h2>
               <span className="pg-pill">default: {defaultPermission}</span>
             </div>
+            <p className="pg-perm-hint">
+              提示：在容器内部新增子块需同时开启父容器 <code>insertChild</code>{" "}
+              与目标块的 <code>insertBefore</code> / <code>insertAfter</code>。
+            </p>
             <div className="pg-perm-matrix">
               {blocks.map((block) => {
                 const bits = getEffectiveDisplayBits(block.id);
