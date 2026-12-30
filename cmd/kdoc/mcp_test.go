@@ -521,14 +521,17 @@ func TestMCPNullIDValidateLayerAndSymlinkHardening(t *testing.T) {
 		mustJSONLine(t, map[string]any{"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": map[string]any{"name": "kdoc_convert", "arguments": map[string]any{"content": "# hijack", "from": "markdown", "output_path": "link-file.json"}}}),
 		mustJSONLine(t, map[string]any{"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": map[string]any{"name": "kdoc_convert", "arguments": map[string]any{"content": "# hijack", "from": "markdown", "output_path": "link-dangling.json"}}}),
 		mustJSONLine(t, map[string]any{"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": map[string]any{"name": "kdoc_convert", "arguments": map[string]any{"content": "# hijack", "from": "markdown", "output_path": "link-dir/../escape.json"}}}),
+		// Direct symlinked directory traversal (without "..") must also be rejected.
+		mustJSONLine(t, map[string]any{"jsonrpc": "2.0", "id": 8, "method": "tools/call", "params": map[string]any{"name": "kdoc_get_outline", "arguments": map[string]any{"path": "link-dir/secret.json"}}}),
+		mustJSONLine(t, map[string]any{"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": map[string]any{"name": "kdoc_convert", "arguments": map[string]any{"content": "# hijack", "from": "markdown", "output_path": "link-dir/escape-direct.json"}}}),
 	}
 
 	resps, code, stderr := runMCPSession(t, []string{"--root", dir}, reqs)
 	if code != exitOK {
 		t.Fatalf("expected exit 0, got %d (stderr=%s)", code, stderr)
 	}
-	if len(resps) != 9 {
-		t.Fatalf("expected 9 responses (2 notifications skipped), got %d: %+v", len(resps), resps)
+	if len(resps) != 11 {
+		t.Fatalf("expected 11 responses (2 notifications skipped), got %d: %+v", len(resps), resps)
 	}
 	if resps[0].ID != nil || resps[0].Error == nil || resps[0].Error.Code != -32601 {
 		t.Fatalf("id:null unknown method = %+v, want id=null code=-32601", resps[0])
@@ -544,7 +547,7 @@ func TestMCPNullIDValidateLayerAndSymlinkHardening(t *testing.T) {
 		t.Fatalf("kdoc_validate layer=formal expected invalid_arguments, got isError=%v payload=%+v", res.IsError, p)
 	}
 
-	for i := 4; i <= 8; i++ {
+	for i := 4; i <= 10; i++ {
 		if res, p := decodeToolPayload(t, resps[i]); !res.IsError || p["code"] != "sandbox_violation" {
 			t.Fatalf("resp %d expected sandbox_violation, got isError=%v payload=%+v", i, res.IsError, p)
 		}
@@ -556,5 +559,8 @@ func TestMCPNullIDValidateLayerAndSymlinkHardening(t *testing.T) {
 	}
 	if _, err := os.Stat(danglingTarget); !os.IsNotExist(err) {
 		t.Fatalf("dangling symlink target should not exist, err=%v", err)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "escape-direct.json")); !os.IsNotExist(err) {
+		t.Fatalf("direct symlink target should not exist, err=%v", err)
 	}
 }

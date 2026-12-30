@@ -391,12 +391,27 @@ func isWithinRoot(root, candidate string, strict bool) bool {
 	return true
 }
 
+func hasParentTraversal(rawPath string) bool {
+	parts := strings.FieldsFunc(rawPath, func(r rune) bool {
+		return r == '/' || r == '\\'
+	})
+	for _, part := range parts {
+		if part == ".." {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *mcpServer) toRelSandboxPath(rawPath string) (string, error) {
 	if rawPath == "" {
 		return "", fmt.Errorf("%w: empty path", errSandboxViolation)
 	}
 	if strings.ContainsRune(rawPath, 0) {
 		return "", fmt.Errorf("%w: path contains NUL byte", errSandboxViolation)
+	}
+	if hasParentTraversal(rawPath) {
+		return "", fmt.Errorf("%w: %s", errSandboxViolation, rawPath)
 	}
 	if filepath.IsAbs(rawPath) {
 		clean := filepath.Clean(rawPath)
@@ -409,12 +424,13 @@ func (s *mcpServer) toRelSandboxPath(rawPath string) (string, error) {
 		}
 		return rel, nil
 	}
+	if filepath.VolumeName(rawPath) != "" || rawPath[0] == '/' || rawPath[0] == '\\' {
+		return "", fmt.Errorf("%w: %s", errSandboxViolation, rawPath)
+	}
 	clean := filepath.Clean(rawPath)
 	if clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) || filepath.IsAbs(clean) {
 		return "", fmt.Errorf("%w: %s", errSandboxViolation, rawPath)
 	}
-	// Pass rawPath (not filepath.Clean) so os.Root inspects every component,
-	// including symlinked parent segments paired with "..".
 	return rawPath, nil
 }
 
@@ -525,11 +541,6 @@ func (s *mcpServer) writeSandboxFile(rawPath string, data []byte) (string, error
 		}
 	} else if !errors.Is(lerr, os.ErrNotExist) {
 		return "", wrapRootError(rawPath, lerr)
-	}
-	if rawDir := filepath.Dir(rawPath); rawDir != "." && rawDir != "" && !filepath.IsAbs(rawPath) && strings.Contains(rawPath, "..") {
-		if _, err := s.rootFS.Stat(rawDir); err != nil {
-			return "", wrapRootError(rawPath, err)
-		}
 	}
 
 	cleanRel := filepath.Clean(rel)
