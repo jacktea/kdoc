@@ -477,3 +477,84 @@ func TestMCPSecurityBoundariesPolicySandboxSizeAndReadOnly(t *testing.T) {
 		t.Fatalf("expected file_too_large, got isError=%v payload=%+v", res.IsError, p)
 	}
 }
+
+func TestMCPNullIDValidateLayerAndSymlinkHardening(t *testing.T) {
+	dir := t.TempDir()
+	outside := t.TempDir()
+
+	docPath := filepath.Join(dir, "doc.json")
+	docBytes, _ := json.Marshal(sampleMCPDoc())
+	if err := os.WriteFile(docPath, docBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	secretPath := filepath.Join(outside, "secret.json")
+	secretContent := []byte(`{"schema":"kdoc","version":1,"type":"document","content":[]}`)
+	if err := os.WriteFile(secretPath, secretContent, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	danglingTarget := filepath.Join(outside, "created-via-symlink.json")
+
+	if err := os.Symlink(secretPath, filepath.Join(dir, "link-file.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(danglingTarget, filepath.Join(dir, "link-dangling.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(dir, "link-dir")); err != nil {
+		t.Fatal(err)
+	}
+
+	reqs := []string{
+		// True notification without id emits no response.
+		mustJSONLine(t, map[string]any{"jsonrpc": "2.0", "method": "ping"}),
+		// Explicit notifications/* emits no response even if id is null.
+		mustJSONLine(t, map[string]any{"jsonrpc": "2.0", "id": nil, "method": "notifications/initialized"}),
+		// Non-notification requests with explicit id: null must return JSON-RPC errors with id: null.
+		mustJSONLine(t, map[string]any{"jsonrpc": "2.0", "id": nil, "method": "unknown/method"}),
+		mustJSONLine(t, map[string]any{"jsonrpc": "2.0", "id": nil, "method": "tools/call", "params": map[string]any{"name": "missing_tool"}}),
+		// kdoc_validate layer handling: "all" preserved, undeclared "formal" rejected.
+		mustJSONLine(t, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "kdoc_validate", "arguments": map[string]any{"path": "doc.json", "layer": "all"}}}),
+		mustJSONLine(t, map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": map[string]any{"name": "kdoc_validate", "arguments": map[string]any{"path": "doc.json", "layer": "formal"}}}),
+		// Symlink escape regressions (read + write existing + write dangling + symlinked parent with ..).
+		mustJSONLine(t, map[string]any{"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": map[string]any{"name": "kdoc_get_outline", "arguments": map[string]any{"path": "link-file.json"}}}),
+		mustJSONLine(t, map[string]any{"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": map[string]any{"name": "kdoc_get_outline", "arguments": map[string]any{"path": "link-dir/../secret.json"}}}),
+		mustJSONLine(t, map[string]any{"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": map[string]any{"name": "kdoc_convert", "arguments": map[string]any{"content": "# hijack", "from": "markdown", "output_path": "link-file.json"}}}),
+		mustJSONLine(t, map[string]any{"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": map[string]any{"name": "kdoc_convert", "arguments": map[string]any{"content": "# hijack", "from": "markdown", "output_path": "link-dangling.json"}}}),
+		mustJSONLine(t, map[string]any{"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": map[string]any{"name": "kdoc_convert", "arguments": map[string]any{"content": "# hijack", "from": "markdown", "output_path": "link-dir/../escape.json"}}}),
+	}
+
+	resps, code, stderr := runMCPSession(t, []string{"--root", dir}, reqs)
+	if code != exitOK {
+		t.Fatalf("expected exit 0, got %d (stderr=%s)", code, stderr)
+	}
+	if len(resps) != 9 {
+		t.Fatalf("expected 9 responses (2 notifications skipped), got %d: %+v", len(resps), resps)
+	}
+	if resps[0].ID != nil || resps[0].Error == nil || resps[0].Error.Code != -32601 {
+		t.Fatalf("id:null unknown method = %+v, want id=null code=-32601", resps[0])
+	}
+	if resps[1].ID != nil || resps[1].Error == nil || resps[1].Error.Code != -32602 {
+		t.Fatalf("id:null unknown tool = %+v, want id=null code=-32602", resps[1])
+	}
+
+	if res, p := decodeToolPayload(t, resps[2]); res.IsError || p["ok"] != true || p["layer"] != "all" {
+		t.Fatalf("kdoc_validate layer=all got isError=%v payload=%+v", res.IsError, p)
+	}
+	if res, p := decodeToolPayload(t, resps[3]); !res.IsError || p["code"] != "invalid_arguments" {
+		t.Fatalf("kdoc_validate layer=formal expected invalid_arguments, got isError=%v payload=%+v", res.IsError, p)
+	}
+
+	for i := 4; i <= 8; i++ {
+		if res, p := decodeToolPayload(t, resps[i]); !res.IsError || p["code"] != "sandbox_violation" {
+			t.Fatalf("resp %d expected sandbox_violation, got isError=%v payload=%+v", i, res.IsError, p)
+		}
+	}
+
+	gotSecret, err := os.ReadFile(secretPath)
+	if err != nil || !bytes.Equal(gotSecret, secretContent) {
+		t.Fatalf("outside secret modified! err=%v got=%s", err, string(gotSecret))
+	}
+	if _, err := os.Stat(danglingTarget); !os.IsNotExist(err) {
+		t.Fatalf("dangling symlink target should not exist, err=%v", err)
+	}
+}

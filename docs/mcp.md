@@ -81,7 +81,7 @@ kdoc mcp [--root <dir>] [--policy <permissions.json>] [--max-bytes <N>] [--read-
 
 ## 结构感知 RAG 分块器
 
-Go（`kdoc.ChunkDocument` / `kdoc.EstimateTokens`）与 TypeScript（`@jacktea/kdoc-tiptap` 的 `chunkDocument` / `estimateTokens`，亦从 `@jacktea/kdoc-tiptap/chunk` 与 `@jacktea/kdoc-tiptap/extract` 导出）通过 `schema/kdoc/symmetry/chunk-cases.json` 保持 1:1 逐字节对称：
+Go（`kdoc.ChunkDocument` / `kdoc.EstimateTokens`）与 TypeScript（`@jacktea/kdoc-tiptap` 的 `chunkDocument` / `estimateTokens`，亦从 `@jacktea/kdoc-tiptap/chunk` 导出）通过 `schema/kdoc/symmetry/chunk-cases.json` 保持 1:1 逐字节对称：
 
 - **绝不跨 `section` 边界**：顶层 `section` 独立切分，重置标题栈与重叠缓冲。
 - **绝不截断原子块**：长表格、`codeBlock`、`mathBlock`、`mermaidBlock`、`callout`、`details`、`tabs`、`columns` 等整体保留；单块超过 `maxTokens` 时独立输出并标记 `oversized: true`。

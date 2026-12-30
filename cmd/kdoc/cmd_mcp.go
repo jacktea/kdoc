@@ -3,6 +3,8 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,6 +36,7 @@ var (
 
 type mcpServer struct {
 	root      string
+	rootFS    *os.Root
 	maxBytes  int64
 	readOnly  bool
 	hasPolicy bool
@@ -106,8 +109,15 @@ func runMCP(env ioEnv, args []string) int {
 		return emitError(env, false, "ROOT_ERROR", fmt.Sprintf("sandbox root is not an accessible directory: %s", *rootFlag), "", exitRuntime)
 	}
 
+	rootFS, err := os.OpenRoot(evalRoot)
+	if err != nil {
+		return emitError(env, false, "ROOT_ERROR", err.Error(), "", exitRuntime)
+	}
+	defer rootFS.Close()
+
 	srv := &mcpServer{
 		root:     evalRoot,
+		rootFS:   rootFS,
 		maxBytes: *maxBytes,
 		readOnly: *readOnly,
 		stderr:   env.stderr,
@@ -253,7 +263,7 @@ func (s *mcpServer) handleLine(raw []byte) *rpcResponse {
 	if req.Method == "notifications/initialized" || strings.HasPrefix(req.Method, "notifications/") {
 		return nil
 	}
-	if len(req.ID) == 0 || bytes.Equal(bytes.TrimSpace(req.ID), []byte("null")) {
+	if len(req.ID) == 0 {
 		// Unsolicited notification without id.
 		return nil
 	}
@@ -381,128 +391,98 @@ func isWithinRoot(root, candidate string, strict bool) bool {
 	return true
 }
 
-func (s *mcpServer) resolveSandboxPath(rawPath string, forWrite bool) (string, error) {
+func (s *mcpServer) toRelSandboxPath(rawPath string) (string, error) {
 	if rawPath == "" {
 		return "", fmt.Errorf("%w: empty path", errSandboxViolation)
 	}
 	if strings.ContainsRune(rawPath, 0) {
 		return "", fmt.Errorf("%w: path contains NUL byte", errSandboxViolation)
 	}
-	var candidate string
 	if filepath.IsAbs(rawPath) {
-		candidate = filepath.Clean(rawPath)
-	} else {
-		candidate = filepath.Join(s.root, rawPath)
+		clean := filepath.Clean(rawPath)
+		if !isWithinRoot(s.root, clean, true) {
+			return "", fmt.Errorf("%w: %s", errSandboxViolation, rawPath)
+		}
+		rel, err := filepath.Rel(s.root, clean)
+		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return "", fmt.Errorf("%w: %s", errSandboxViolation, rawPath)
+		}
+		return rel, nil
 	}
-	if !isWithinRoot(s.root, candidate, true) {
+	clean := filepath.Clean(rawPath)
+	if clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) || filepath.IsAbs(clean) {
 		return "", fmt.Errorf("%w: %s", errSandboxViolation, rawPath)
 	}
-
-	if !forWrite {
-		eval, err := filepath.EvalSymlinks(candidate)
-		if err == nil {
-			if !isWithinRoot(s.root, eval, true) {
-				return "", fmt.Errorf("%w: symlink resolves outside root: %s", errSandboxViolation, rawPath)
-			}
-			return eval, nil
-		}
-		if os.IsNotExist(err) {
-			if err := s.checkExistingAncestorInRoot(candidate); err != nil {
-				return "", err
-			}
-			return "", err
-		}
-		return "", err
-	}
-
-	// Write target: check existing path/symlink or deepest existing ancestor.
-	if _, lerr := os.Lstat(candidate); lerr == nil {
-		eval, err := filepath.EvalSymlinks(candidate)
-		if err != nil {
-			return "", fmt.Errorf("%w: cannot resolve symlink target: %s", errSandboxViolation, rawPath)
-		}
-		if !isWithinRoot(s.root, eval, true) {
-			return "", fmt.Errorf("%w: symlink resolves outside root: %s", errSandboxViolation, rawPath)
-		}
-		return eval, nil
-	} else if !os.IsNotExist(lerr) {
-		return "", lerr
-	}
-
-	resolved, err := s.resolveNewWritePath(candidate)
-	if err != nil {
-		return "", err
-	}
-	return resolved, nil
+	// Pass rawPath (not filepath.Clean) so os.Root inspects every component,
+	// including symlinked parent segments paired with "..".
+	return rawPath, nil
 }
 
-func (s *mcpServer) checkExistingAncestorInRoot(candidate string) error {
-	cur := filepath.Dir(candidate)
-	for {
-		eval, err := filepath.EvalSymlinks(cur)
-		if err == nil {
-			if !isWithinRoot(s.root, eval, false) {
-				return fmt.Errorf("%w: parent escapes root", errSandboxViolation)
-			}
-			return nil
+func wrapRootError(rawPath string, err error) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, errSandboxViolation) {
+		return err
+	}
+	if strings.Contains(err.Error(), "path escapes from parent") {
+		return fmt.Errorf("%w: %s", errSandboxViolation, rawPath)
+	}
+	return err
+}
+
+func mkdirAllInRoot(root *os.Root, relDir string, perm os.FileMode) error {
+	clean := filepath.Clean(relDir)
+	if clean == "." || clean == "" {
+		return nil
+	}
+	parts := strings.Split(clean, string(filepath.Separator))
+	cur := ""
+	for _, part := range parts {
+		if part == "" || part == "." {
+			continue
 		}
-		if !os.IsNotExist(err) {
+		if part == ".." {
+			return errSandboxViolation
+		}
+		if cur == "" {
+			cur = part
+		} else {
+			cur = filepath.Join(cur, part)
+		}
+		if err := root.Mkdir(cur, perm); err != nil {
+			if errors.Is(err, os.ErrExist) {
+				info, statErr := root.Stat(cur)
+				if statErr != nil {
+					return statErr
+				}
+				if !info.IsDir() {
+					return fmt.Errorf("not a directory: %s", cur)
+				}
+				continue
+			}
 			return err
 		}
-		parent := filepath.Dir(cur)
-		if parent == cur {
-			return fmt.Errorf("%w: no existing parent in root", errSandboxViolation)
-		}
-		cur = parent
 	}
+	return nil
 }
 
-func (s *mcpServer) resolveNewWritePath(candidate string) (string, error) {
-	var missing []string
-	cur := candidate
-	for {
-		_, lerr := os.Lstat(cur)
-		if lerr == nil {
-			eval, err := filepath.EvalSymlinks(cur)
-			if err != nil {
-				return "", fmt.Errorf("%w: cannot resolve ancestor symlink", errSandboxViolation)
-			}
-			if !isWithinRoot(s.root, eval, false) {
-				return "", fmt.Errorf("%w: parent symlink escapes root", errSandboxViolation)
-			}
-			full := eval
-			for i := len(missing) - 1; i >= 0; i-- {
-				seg := missing[i]
-				if seg == "" || seg == "." || seg == ".." {
-					return "", fmt.Errorf("%w: invalid path segment %q", errSandboxViolation, seg)
-				}
-				full = filepath.Join(full, seg)
-			}
-			if !isWithinRoot(s.root, full, true) {
-				return "", fmt.Errorf("%w: output escapes root", errSandboxViolation)
-			}
-			return full, nil
-		}
-		if !os.IsNotExist(lerr) {
-			return "", lerr
-		}
-		parent := filepath.Dir(cur)
-		if parent == cur {
-			return "", fmt.Errorf("%w: output escapes root", errSandboxViolation)
-		}
-		missing = append(missing, filepath.Base(cur))
-		cur = parent
+func randomTempName() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
 	}
+	return ".kdoc-tmp-" + hex.EncodeToString(b[:]), nil
 }
 
 func (s *mcpServer) readSandboxFile(rawPath string) ([]byte, string, error) {
-	resolved, err := s.resolveSandboxPath(rawPath, false)
+	rel, err := s.toRelSandboxPath(rawPath)
 	if err != nil {
 		return nil, "", err
 	}
-	f, err := os.Open(resolved)
+	f, err := s.rootFS.Open(rel)
 	if err != nil {
-		return nil, "", err
+		return nil, "", wrapRootError(rawPath, err)
 	}
 	defer f.Close()
 	info, err := f.Stat()
@@ -522,21 +502,93 @@ func (s *mcpServer) readSandboxFile(rawPath string) ([]byte, string, error) {
 	if int64(len(data)) > s.maxBytes {
 		return nil, "", fmt.Errorf("%w: > %d", errFileTooLarge, s.maxBytes)
 	}
-	return data, resolved, nil
+	return data, filepath.Join(s.root, filepath.Clean(rel)), nil
 }
 
 func (s *mcpServer) writeSandboxFile(rawPath string, data []byte) (string, error) {
 	if s.readOnly {
 		return "", errReadOnlyMode
 	}
-	resolved, err := s.resolveSandboxPath(rawPath, true)
+	rel, err := s.toRelSandboxPath(rawPath)
 	if err != nil {
 		return "", err
 	}
-	if err := writeFileAtomic(resolved, data, 0o644); err != nil {
+	// Reject escaping symlinks (including dangling ones) before creating any
+	// parent directory or temp file.
+	if info, lerr := s.rootFS.Lstat(rel); lerr == nil {
+		if info.Mode()&os.ModeSymlink != 0 {
+			if _, serr := s.rootFS.Stat(rel); serr != nil {
+				return "", wrapRootError(rawPath, serr)
+			}
+		} else if info.IsDir() {
+			return "", fmt.Errorf("path is a directory: %s", rawPath)
+		}
+	} else if !errors.Is(lerr, os.ErrNotExist) {
+		return "", wrapRootError(rawPath, lerr)
+	}
+	if rawDir := filepath.Dir(rawPath); rawDir != "." && rawDir != "" && !filepath.IsAbs(rawPath) && strings.Contains(rawPath, "..") {
+		if _, err := s.rootFS.Stat(rawDir); err != nil {
+			return "", wrapRootError(rawPath, err)
+		}
+	}
+
+	cleanRel := filepath.Clean(rel)
+	relDir := filepath.Dir(cleanRel)
+	baseName := filepath.Base(cleanRel)
+	if baseName == "" || baseName == "." || baseName == ".." {
+		return "", fmt.Errorf("%w: %s", errSandboxViolation, rawPath)
+	}
+	if relDir != "." && relDir != "" {
+		if err := mkdirAllInRoot(s.rootFS, relDir, 0o755); err != nil {
+			return "", wrapRootError(rawPath, err)
+		}
+	}
+
+	// Pin the parent directory via os.Root (Go 1.24 compatible) so the temp
+	// file is created inside the confined directory descriptor rather than
+	// following a swapped parent symlink.
+	dirRoot := s.rootFS
+	if relDir != "." && relDir != "" {
+		var openErr error
+		dirRoot, openErr = s.rootFS.OpenRoot(relDir)
+		if openErr != nil {
+			return "", wrapRootError(rawPath, openErr)
+		}
+		defer dirRoot.Close()
+	}
+
+	tmpName, err := randomTempName()
+	if err != nil {
 		return "", err
 	}
-	return resolved, nil
+	tmp, err := dirRoot.OpenFile(tmpName, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err != nil {
+		return "", wrapRootError(rawPath, err)
+	}
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = dirRoot.Remove(tmpName)
+		}
+	}()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return "", err
+	}
+	if err := tmp.Close(); err != nil {
+		return "", err
+	}
+
+	// os.Rename replaces the final target entry without following a target
+	// symlink, and an unguessable temp name inside the pinned dirRoot prevents
+	// writing outside the sandbox even if relDir is swapped concurrently.
+	targetAbs := filepath.Join(s.root, cleanRel)
+	tmpAbs := filepath.Join(s.root, relDir, tmpName)
+	if err := os.Rename(tmpAbs, targetAbs); err != nil {
+		return "", err
+	}
+	cleanup = false
+	return targetAbs, nil
 }
 
 func mapPathOrIOError(err error) mcpToolResult {

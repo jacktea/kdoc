@@ -973,9 +973,12 @@ button.block-fold-standalone:hover {
 
 /* M2.4 (#15): Mobile/touch ergonomics for handles, menus, and floating bars. */
 @media (pointer: coarse), (max-width: 768px) {
-  .block-handle {
-    opacity: 1 !important;
-    pointer-events: auto !important;
+  .block-handle.is-visible,
+  .block-handle:focus-within,
+  .block-handle:active,
+  .block-handle:has(.block-handle-btn.is-open) {
+    opacity: 1;
+    pointer-events: auto;
   }
 
   .block-handle-btn {

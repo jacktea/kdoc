@@ -1006,3 +1006,144 @@ test("Slice 5b: when underlying filterTransaction rejects an accept transaction,
     restore();
   }
 });
+
+test("Slice 5c: acceptAllAiSuggestions reports runtime-skipped IDs and handles mixed modified + moved(delete:false) batches", () => {
+  const restore = installDom();
+  const { editor, cleanup } = createHeadlessEditor(
+    {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          attrs: { id: "mix-a" },
+          content: [{ type: "text", text: "Keep A" }],
+        },
+        {
+          type: "paragraph",
+          attrs: { id: "mix-b" },
+          content: [{ type: "text", text: "Editable paragraph B original." }],
+        },
+        {
+          type: "paragraph",
+          attrs: { id: "mix-gone" },
+          content: [{ type: "text", text: "Paragraph removed before apply." }],
+        },
+        {
+          type: "paragraph",
+          attrs: { id: "mix-move" },
+          content: [{ type: "text", text: "Move only paragraph" }],
+        },
+        {
+          type: "paragraph",
+          attrs: { id: "mix-ro" },
+          content: [{ type: "text", text: "Readonly paragraph stays." }],
+        },
+      ],
+    },
+    {
+      blockPermissions: {
+        blocks: {
+          "mix-move": { edit: true, delete: false, move: true },
+          "mix-ro": { edit: false, delete: false, move: false },
+        },
+      },
+    },
+  );
+
+  try {
+    const candidateKdoc = {
+      schema: "kdoc",
+      version: 1,
+      type: "document",
+      content: [
+        {
+          type: "paragraph",
+          id: "mix-move",
+          content: [{ type: "text", text: "Move only paragraph" }],
+        },
+        {
+          type: "paragraph",
+          id: "mix-a",
+          content: [{ type: "text", text: "Keep A" }],
+        },
+        {
+          type: "paragraph",
+          id: "mix-b",
+          content: [{ type: "text", text: "Editable paragraph B updated." }],
+        },
+        {
+          type: "paragraph",
+          id: "mix-gone",
+          content: [{ type: "text", text: "Edited vanished paragraph." }],
+        },
+        {
+          type: "paragraph",
+          id: "mix-ro",
+          content: [{ type: "text", text: "AI tries editing readonly." }],
+        },
+      ],
+    };
+
+    const session = setAiSuggestionReview(editor, candidateKdoc);
+    assert.ok(session);
+    const roItem = session.items.find((i) => i.targetBlockId === "mix-ro");
+    const goneItem = session.items.find((i) => i.targetBlockId === "mix-gone");
+    const modItem = session.items.find((i) => i.targetBlockId === "mix-b");
+    const moveItem = session.items.find((i) => i.kind === "moved");
+    assert.ok(roItem && goneItem && modItem && moveItem);
+    assert.equal(roItem.permissionBlocked, true);
+    assert.equal(moveItem.permissionBlocked, false);
+
+    // Delete mix-gone outside the review session so it becomes a runtime-skipped item.
+    let gonePos = -1;
+    let goneEnd = -1;
+    editor.state.doc.forEach((node, pos) => {
+      if (node.attrs?.id === "mix-gone") {
+        gonePos = pos;
+        goneEnd = pos + node.nodeSize;
+      }
+    });
+    assert.ok(gonePos >= 0);
+    editor.view.dispatch(editor.state.tr.delete(gonePos, goneEnd));
+
+    const res = acceptAllAiSuggestions(editor);
+    assert.equal(res.ok, true);
+    assert.equal(res.appliedCount, 2);
+    assert.ok(
+      res.skippedBlockedIds.includes(roItem.id),
+      "permission-blocked ID must be reported",
+    );
+    assert.ok(
+      res.skippedBlockedIds.includes(goneItem.id),
+      "runtime-skipped ID must be reported",
+    );
+    assert.equal(
+      res.skippedBlockedIds.length,
+      new Set(res.skippedBlockedIds).size,
+      "skippedBlockedIds must be deduplicated",
+    );
+
+    // Both the modified block and the move:true && delete:false block applied.
+    assert.equal(editor.state.doc.child(0).attrs.id, "mix-move");
+    const bNode = editor.state.doc.content.content.find(
+      (n) => n.attrs?.id === "mix-b",
+    );
+    assert.equal(bNode?.textContent, "Editable paragraph B updated.");
+    const afterSession = getAiSuggestionReviewState(editor);
+    assert.equal(
+      afterSession?.items.find((i) => i.id === modItem.id)?.status,
+      "accepted",
+    );
+    assert.equal(
+      afterSession?.items.find((i) => i.id === moveItem.id)?.status,
+      "accepted",
+    );
+    assert.equal(
+      afterSession?.items.find((i) => i.id === goneItem.id)?.status,
+      "pending",
+    );
+  } finally {
+    cleanup();
+    restore();
+  }
+});
