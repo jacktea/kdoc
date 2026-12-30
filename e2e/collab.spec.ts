@@ -58,6 +58,11 @@ test.describe("Real-time collaborative editing (#collab) @smoke", () => {
     await expect(
       alicePane.locator('[data-kdoc-collab-peer="Bob"]').first(),
     ).toBeVisible();
+    const focusBoxShadow = await alicePane
+      .locator('[data-kdoc-collab-peer="Bob"]')
+      .first()
+      .evaluate((el) => getComputedStyle(el).boxShadow);
+    expect(focusBoxShadow).toBe("none");
     await expect(
       alicePane.locator(".kdoc-collab-cursor").first(),
     ).toBeVisible();

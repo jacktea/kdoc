@@ -797,7 +797,6 @@ button.pg-status-badge.is-error:active:not(:disabled) {
   gap: 8px;
   padding: 9px 12px;
   border: 1px solid var(--pg-border);
-  border-left: 3px solid var(--pg-accent);
   border-radius: 8px;
   background: var(--pg-surface);
   box-shadow: var(--pg-shadow);
@@ -882,7 +881,6 @@ button.pg-status-badge.is-error:active:not(:disabled) {
   --pg-dec-fg: var(--pg-info);
   --pg-dec-soft: var(--pg-info-soft);
   border: 1px solid var(--pg-border);
-  border-left: 4px solid var(--pg-dec-accent);
   border-radius: 10px;
   background: var(--pg-surface);
   box-shadow: var(--pg-shadow);
@@ -904,7 +902,6 @@ button.pg-status-badge.is-error:active:not(:disabled) {
 
 .kdoc-custom-block[data-custom-block="decisionBox"]:hover {
   border-color: var(--pg-border-strong);
-  border-left-color: var(--pg-dec-accent);
   outline: none;
 }
 
@@ -931,7 +928,7 @@ button.pg-status-badge.is-error:active:not(:disabled) {
   align-items: center;
   gap: 8px;
   padding: 9px 14px;
-  border-radius: 6px 9px 0 0;
+  border-radius: 9px 9px 0 0;
   border-bottom: 1px solid var(--pg-border);
   background: var(--pg-dec-soft, var(--pg-info-soft));
   font-size: 12px;
@@ -989,7 +986,7 @@ button.pg-status-badge.is-error:active:not(:disabled) {
 
 .pg-decision-footer {
   padding: 6px 14px;
-  border-radius: 0 0 9px 6px;
+  border-radius: 0 0 9px 9px;
   border-top: 1px solid var(--pg-border);
   background: var(--pg-surface-muted);
   font-size: 11px;

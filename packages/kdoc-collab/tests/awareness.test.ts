@@ -210,6 +210,15 @@ test("KDOC_COLLAB_SHADOW_CSS matches src/styles.css and supports light/dark them
   assert.match(diskCss, /\.kdoc-collab-cursor/);
   assert.match(diskCss, /\.kdoc-collab-selection/);
   assert.match(diskCss, /\.kdoc-collab-block-focused/);
+  const blockFocusedRule = diskCss.match(
+    /\.kdoc-collab-block-focused\s*\{[^}]*\}/,
+  );
+  assert.ok(blockFocusedRule, "expected .kdoc-collab-block-focused rule");
+  assert.doesNotMatch(
+    blockFocusedRule[0],
+    /box-shadow|border-left/i,
+    "block focus should use subtle tint without a left highlight bar",
+  );
   assert.match(diskCss, /--kdoc-collab-peer-color/);
   assert.match(diskCss, /data-kdoc-editor-theme="dark"/);
   assert.doesNotMatch(diskCss, /@docfabric|tailwindcss|console-palette/);

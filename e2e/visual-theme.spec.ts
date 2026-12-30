@@ -224,5 +224,20 @@ test.describe("Theme switching, print media, and Playground smoke @smoke", () =>
         return parseRgbLuminance(hoverBg);
       })
       .toBeLessThan(0.35);
+
+    // 3. Custom blocks lab cards use uniform 1px borders without thick left accent bars
+    await page.goto("/#custom-blocks");
+    const reqCard = page.locator(".pg-custom-block").first();
+    const decisionCard = page
+      .locator('.kdoc-custom-block[data-custom-block="decisionBox"]')
+      .first();
+    await expect(reqCard).toBeVisible();
+    await expect(decisionCard).toBeVisible();
+    expect(
+      await reqCard.evaluate((el) => getComputedStyle(el).borderLeftWidth),
+    ).toBe("1px");
+    expect(
+      await decisionCard.evaluate((el) => getComputedStyle(el).borderLeftWidth),
+    ).toBe("1px");
   });
 });

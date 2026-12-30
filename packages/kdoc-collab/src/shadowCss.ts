@@ -52,16 +52,13 @@ export const KDOC_COLLAB_SHADOW_CSS = `/* @jacktea/kdoc-collab styles — light/
 
 .kdoc-collab-block-focused {
   position: relative;
-  box-shadow: -3px 0 0 0 var(--kdoc-collab-peer-color, #1a5e48);
   background-color: color-mix(
     in srgb,
     var(--kdoc-collab-peer-color, #1a5e48) 6%,
     transparent
   );
-  border-radius: 2px;
-  transition:
-    box-shadow 120ms ease,
-    background-color 120ms ease;
+  border-radius: 4px;
+  transition: background-color 120ms ease;
 }
 
 [data-kdoc-editor-theme="dark"] .kdoc-collab-cursor-label,
