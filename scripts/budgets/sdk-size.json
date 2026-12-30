@@ -1,0 +1,30 @@
+{
+  "_comment": "Gzip level-9 budgets (+20% headroom rounded up to 128 B) for packages/*/dist excluding .d.ts and .map. Note: M1.3 will recalibrate kdoc-markdown and kdoc-tiptap budgets after merging.",
+  "packages": {
+    "kdoc-markdown": {
+      "jsGzipBytes": 3968,
+      "cssGzipBytes": 0,
+      "totalGzipBytes": 3968
+    },
+    "kdoc-tiptap": {
+      "jsGzipBytes": 64000,
+      "cssGzipBytes": 0,
+      "totalGzipBytes": 64000
+    },
+    "kdoc-renderer": {
+      "jsGzipBytes": 417152,
+      "cssGzipBytes": 14592,
+      "totalGzipBytes": 431744
+    },
+    "kdoc-diff": {
+      "jsGzipBytes": 127232,
+      "cssGzipBytes": 21120,
+      "totalGzipBytes": 148352
+    },
+    "kdoc-editor": {
+      "jsGzipBytes": 604288,
+      "cssGzipBytes": 66432,
+      "totalGzipBytes": 670592
+    }
+  }
+}

@@ -77,6 +77,7 @@ export function packIndividualPackage(
     ...(srcPkg.license ? { license: srcPkg.license } : {}),
     ...(srcPkg.repository ? { repository: srcPkg.repository } : {}),
     ...(srcPkg.publishConfig ? { publishConfig: srcPkg.publishConfig } : {}),
+    ...(srcPkg.engines ? { engines: srcPkg.engines } : {}),
     ...(srcPkg.description ? { description: srcPkg.description } : {}),
     ...(srcPkg.types ? { types: srcPkg.types } : {}),
     ...(srcPkg.exports ? { exports: srcPkg.exports } : {}),

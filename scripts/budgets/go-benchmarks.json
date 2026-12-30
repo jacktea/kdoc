@@ -1,0 +1,184 @@
+{
+  "_comment": "Baseline captured with -benchtime=200ms -count=3 (median values). Hard gate on B/op and allocs/op; zero-alloc baselines must stay 0; ns/op emits warnings only.",
+  "benchtime": "200ms",
+  "count": 3,
+  "tolerances": {
+    "bytesPercent": 0.05,
+    "bytesMinDelta": 64,
+    "allocsPercent": 0.05,
+    "allocsMinDelta": 2,
+    "nsWarningPercent": 0.25
+  },
+  "benchmarks": {
+    "./kdoc/BenchmarkApplyBlockOps/Medium": {
+      "nsPerOp": 418222,
+      "bytesPerOp": 383641,
+      "allocsPerOp": 4440
+    },
+    "./kdoc/BenchmarkMigrate/Medium": {
+      "nsPerOp": 288108,
+      "bytesPerOp": 294085,
+      "allocsPerOp": 3407
+    },
+    "./kdoc/BenchmarkNormalizeArrays/AlreadyNormalizedLarge": {
+      "nsPerOp": 110030,
+      "bytesPerOp": 0,
+      "allocsPerOp": 0
+    },
+    "./kdoc/BenchmarkNormalizeArrays/WithNilSlicesAndIntsLarge": {
+      "nsPerOp": 174292,
+      "bytesPerOp": 1540,
+      "allocsPerOp": 128
+    },
+    "./kdoc/BenchmarkValidate/InvalidLarge": {
+      "nsPerOp": 368439,
+      "bytesPerOp": 2619,
+      "allocsPerOp": 300
+    },
+    "./kdoc/BenchmarkValidate/ValidLarge": {
+      "nsPerOp": 776615,
+      "bytesPerOp": 344661,
+      "allocsPerOp": 8278
+    },
+    "./kdoc/BenchmarkValidate/ValidMedium": {
+      "nsPerOp": 183922,
+      "bytesPerOp": 85845,
+      "allocsPerOp": 1711
+    },
+    "./kdoc/BenchmarkValidate/ValidSmall": {
+      "nsPerOp": 603,
+      "bytesPerOp": 368,
+      "allocsPerOp": 6
+    },
+    "./kdoc/BenchmarkValidateIntegrity/Large": {
+      "nsPerOp": 607117,
+      "bytesPerOp": 227422,
+      "allocsPerOp": 4286
+    },
+    "./transfer/BenchmarkBigramDiceSimilarity/LongText": {
+      "nsPerOp": 51748,
+      "bytesPerOp": 147776,
+      "allocsPerOp": 18
+    },
+    "./transfer/BenchmarkCanonicalBlockSignature/RichBlock": {
+      "nsPerOp": 1534,
+      "bytesPerOp": 625,
+      "allocsPerOp": 3
+    },
+    "./transfer/BenchmarkInheritBlockIDs/Large": {
+      "nsPerOp": 2226775,
+      "bytesPerOp": 2114606,
+      "allocsPerOp": 13058
+    },
+    "./transfer/BenchmarkInheritBlockIDs/Medium": {
+      "nsPerOp": 741731,
+      "bytesPerOp": 668647,
+      "allocsPerOp": 4448
+    },
+    "./transfer/BenchmarkValidateDrawingSVG/Large": {
+      "nsPerOp": 2555916,
+      "bytesPerOp": 771554,
+      "allocsPerOp": 18576
+    },
+    "./transfer/BenchmarkValidateDrawingSVG/Small": {
+      "nsPerOp": 34973,
+      "bytesPerOp": 10240,
+      "allocsPerOp": 233
+    },
+    "./transfer/docx/BenchmarkExport/Large": {
+      "nsPerOp": 719093,
+      "bytesPerOp": 2266267,
+      "allocsPerOp": 7804
+    },
+    "./transfer/docx/BenchmarkParse/Large": {
+      "nsPerOp": 4560725,
+      "bytesPerOp": 5288450,
+      "allocsPerOp": 74501
+    },
+    "./transfer/docx/BenchmarkParse/Small": {
+      "nsPerOp": 584867,
+      "bytesPerOp": 871173,
+      "allocsPerOp": 8570
+    },
+    "./transfer/docxroundtrip/BenchmarkComputeAssetFingerprint/JPEG_800x600": {
+      "nsPerOp": 3762022,
+      "bytesPerOp": 773967,
+      "allocsPerOp": 17
+    },
+    "./transfer/docxroundtrip/BenchmarkComputeAssetFingerprint/PNG_800x600": {
+      "nsPerOp": 2191207,
+      "bytesPerOp": 1987008,
+      "allocsPerOp": 27
+    },
+    "./transfer/docxroundtrip/BenchmarkComputeAssetFingerprint/SVG_Complex": {
+      "nsPerOp": 238623333,
+      "bytesPerOp": 6053120,
+      "allocsPerOp": 4536
+    },
+    "./transfer/docxroundtrip/BenchmarkNormalizeSectionForCompare/Large": {
+      "nsPerOp": 179952,
+      "bytesPerOp": 308106,
+      "allocsPerOp": 3687
+    },
+    "./transfer/markdown/BenchmarkParse/Large": {
+      "nsPerOp": 3894393,
+      "bytesPerOp": 4869893,
+      "allocsPerOp": 56073
+    },
+    "./transfer/markdown/BenchmarkParse/Small": {
+      "nsPerOp": 101616,
+      "bytesPerOp": 135335,
+      "allocsPerOp": 1501
+    },
+    "./transfer/markdown/BenchmarkParseArchive/MultiDoc": {
+      "nsPerOp": 2972753,
+      "bytesPerOp": 4301193,
+      "allocsPerOp": 35288
+    },
+    "./transfer/nativepkg/BenchmarkOpenArchiveBytes/SpaceMultiDoc": {
+      "nsPerOp": 4031131,
+      "bytesPerOp": 3881225,
+      "allocsPerOp": 45076
+    },
+    "./transfer/nativepkg/BenchmarkWritePackage/SpaceMultiDoc": {
+      "nsPerOp": 3052944,
+      "bytesPerOp": 873494,
+      "allocsPerOp": 12366
+    },
+    "./transfer/pkgschema/BenchmarkValidate/Manifest": {
+      "nsPerOp": 3106,
+      "bytesPerOp": 400,
+      "allocsPerOp": 18
+    },
+    "./transfer/pkgschema/BenchmarkValidate/Space": {
+      "nsPerOp": 2474,
+      "bytesPerOp": 480,
+      "allocsPerOp": 43
+    },
+    "./transfer/pkgschema/BenchmarkValidate/VariantLarge": {
+      "nsPerOp": 815404,
+      "bytesPerOp": 231854,
+      "allocsPerOp": 6253
+    },
+    "./transfer/reqif/BenchmarkComputeAssetFingerprint/PNG_800x600": {
+      "nsPerOp": 1930284,
+      "bytesPerOp": 1987013,
+      "allocsPerOp": 27
+    },
+    "./transfer/reqif/BenchmarkComputeAssetFingerprint/SVG_Complex": {
+      "nsPerOp": 248830000,
+      "bytesPerOp": 6053104,
+      "allocsPerOp": 4536
+    },
+    "./transfer/reqif/BenchmarkDecodeXML/Large": {
+      "nsPerOp": 2492545,
+      "bytesPerOp": 1927325,
+      "allocsPerOp": 38365
+    },
+    "./transfer/reqif/BenchmarkDiff/Medium": {
+      "nsPerOp": 1926489,
+      "bytesPerOp": 2455946,
+      "allocsPerOp": 21190
+    }
+  }
+}

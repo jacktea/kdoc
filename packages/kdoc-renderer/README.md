@@ -90,7 +90,21 @@ const html = renderKdocHtml(doc.content, { context });
 
 ## Mermaid 图表
 
-核心图型（flowchart、sequence、state、class、ER、XY chart）由 `beautiful-mermaid` 同步渲染；扩展图型或语法变体由浏览器端的 `attachKdocMermaid` / `renderMermaidInBrowser` 动态加载官方 `mermaid` 完成。`mermaid` 是本包运行时依赖，构建消费方 bundle 时会随浏览器分支打包；如果没有执行浏览器端动态渲染，可使用 `renderMermaidToHtml` 等服务端/同步路径。渲染输出会经过 SVG 清洗（`sanitizeMermaidSvg`）。
+核心图型（flowchart、sequence、state、class、ER、XY chart）由 `beautiful-mermaid` 同步渲染，零 DOM 依赖，无需安装 `mermaid`。扩展图型（pie、gantt、mindmap、gitGraph、timeline 等）或语法变体通过可选 `peerDependencies` 中的 `mermaid`（`>=11 <13`）或显式注入的加载器在浏览器端渐进渲染。
+
+宿主可通过 `registerMermaidLoader` 注册全局加载器，或在 `attachKdocMermaid`、`renderMermaidInBrowser`、`renderMermaidToPng` 中传入 `options.mermaidLoader` 按需加载：
+
+```ts
+import {
+  registerMermaidLoader,
+  attachKdocMermaid,
+} from "@jacktea/kdoc-renderer";
+
+registerMermaidLoader(() => import("mermaid"));
+attachKdocMermaid(root);
+```
+
+未安装且未注入 `mermaid` 时，核心图型仍正常同步渲染；扩展图型会优雅降级（`ok: false` 并返回说明原因的 `error`），不会阻塞 Vite/Rollup/esbuild/Webpack 打包。所有渲染输出均经过 SVG 清洗（`sanitizeMermaidSvg`）。
 
 ## 样式与结构
 

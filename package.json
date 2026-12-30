@@ -6,7 +6,7 @@
   "license": "AGPL-3.0-only",
   "packageManager": "pnpm@12.21.0",
   "engines": {
-    "node": ">=24 <25"
+    "node": ">=20.19.0"
   },
   "repository": {
     "type": "git",
@@ -20,9 +20,12 @@
     "lint:scripts": "prettier --check package.json pnpm-workspace.yaml tsconfig.json \"scripts/**/*.mjs\" && tsc --noEmit",
     "lint": "node scripts/check-sdk-boundaries.mjs && pnpm run codegen:check && pnpm run lint:scripts && pnpm -r run lint",
     "format": "prettier --write package.json pnpm-workspace.yaml tsconfig.json \"scripts/**/*.mjs\" && pnpm -r run format",
-    "test:go": "GOTOOLCHAIN=local CGO_ENABLED=0 go vet ./... && GOTOOLCHAIN=local CGO_ENABLED=0 go test -count=1 ./...",
+    "test:go": "node scripts/run-with-env.mjs GOTOOLCHAIN=local CGO_ENABLED=0 -- go vet ./... && node scripts/run-with-env.mjs GOTOOLCHAIN=local CGO_ENABLED=0 -- go test -count=1 ./...",
     "test:ts": "pnpm -r --filter \"./packages/*\" run test",
-    "test:contracts": "GOTOOLCHAIN=local CGO_ENABLED=0 node --test scripts/kdoc-contract.test.mjs scripts/kdoc-validator.test.mjs scripts/kdoc-migration.test.mjs scripts/package-contract.test.mjs",
+    "test:contracts": "node scripts/run-with-env.mjs GOTOOLCHAIN=local CGO_ENABLED=0 -- node --test scripts/kdoc-contract.test.mjs scripts/kdoc-validator.test.mjs scripts/kdoc-migration.test.mjs scripts/package-contract.test.mjs",
+    "bench:go": "node scripts/check-go-benchmarks.mjs --report-only",
+    "check:bench": "node scripts/check-go-benchmarks.mjs",
+    "check:size": "node scripts/check-sdk-size.mjs",
     "test": "pnpm run build:packages && pnpm run test:go && pnpm run test:ts && pnpm run test:contracts",
     "pack:sdk": "node scripts/pack-sdk.mjs",
     "publish:sdk": "node scripts/publish-sdk.mjs",

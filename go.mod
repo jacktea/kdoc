@@ -1,6 +1,6 @@
 module github.com/jacktea/kdoc
 
-go 1.27.0
+go 1.24.0
 
 require (
 	github.com/srwiley/oksvg v0.0.0-20221011165216-be6e8873101c

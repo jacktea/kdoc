@@ -1,6 +1,9 @@
 {
   "name": "@jacktea/kdoc-renderer",
   "version": "0.0.3",
+  "engines": {
+    "node": ">=20.19.0"
+  },
   "type": "module",
   "types": "./dist/index.d.ts",
   "files": [
@@ -30,7 +33,7 @@
     "lint": "prettier --check package.json tsconfig.json src tests README.md && tsc --noEmit",
     "format": "prettier --write package.json tsconfig.json src tests README.md",
     "build": "tsc && node ../../scripts/build-kdoc-styles.mjs kdoc-renderer",
-    "test": "node --experimental-strip-types --test tests/*.test.ts"
+    "test": "node ../../scripts/run-ts-tests.mjs tests/*.test.ts"
   },
   "devDependencies": {
     "@types/katex": "^0.16.8",
@@ -40,8 +43,15 @@
     "@jacktea/kdoc-markdown": "workspace:*",
     "beautiful-mermaid": "1.1.3",
     "katex": "^0.19.1",
-    "mermaid": "12.4.0",
     "prismjs": "1.30.0"
+  },
+  "peerDependencies": {
+    "mermaid": ">=11 <13"
+  },
+  "peerDependenciesMeta": {
+    "mermaid": {
+      "optional": true
+    }
   },
   "license": "AGPL-3.0-only",
   "publishConfig": {
