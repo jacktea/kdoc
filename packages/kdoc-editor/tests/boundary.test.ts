@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const root = new URL("../src/", import.meta.url);
-const distRoot = new URL("../dist/", import.meta.url);
+const rootPath = fileURLToPath(new URL("../src/", import.meta.url));
+const distRootPath = fileURLToPath(new URL("../dist/", import.meta.url));
 
 function sources(dir: string): string[] {
   const out: string[] = [];
@@ -16,7 +17,9 @@ function sources(dir: string): string[] {
   return out;
 }
 
-const files = sources(root.pathname);
+const files = sources(rootPath);
+const relFromRoot = (file: string) =>
+  relative(rootPath, file).replace(/\\/g, "/");
 const forbidden = [
   {
     pattern: /from\s+"[^"]*admin-web/,
@@ -47,10 +50,7 @@ test("engine sources stay inside the package boundary", () => {
   for (const file of files) {
     const text = readFileSync(file, "utf8");
     for (const rule of forbidden) {
-      assert.ok(
-        !rule.pattern.test(text),
-        `${file.replace(root.pathname, "")}: ${rule.why}`,
-      );
+      assert.ok(!rule.pattern.test(text), `${relFromRoot(file)}: ${rule.why}`);
     }
   }
 });
@@ -95,11 +95,11 @@ test("package has zero @docfabric/ui or Radix dependencies across src, dist, and
     assert.doesNotMatch(
       text,
       /from\s+["']@docfabric\/ui/,
-      `${file.replace(root.pathname, "")} must not import @docfabric/ui`,
+      `${relFromRoot(file)} must not import @docfabric/ui`,
     );
   }
 
-  const distFiles = readdirSync(distRoot.pathname, {
+  const distFiles = readdirSync(distRootPath, {
     recursive: true,
     withFileTypes: true,
   })
@@ -307,7 +307,7 @@ function extractStaticClassSnippets(source: string): string[] {
 test("kdoc-editor sources contain zero Tailwind utilities, tw-animate-css classes, or console-palette", () => {
   const violations: string[] = [];
   for (const file of files) {
-    const rel = file.replace(root.pathname, "");
+    const rel = relFromRoot(file);
     if (rel === "web-component/shadowCss.ts") continue;
     const text = readFileSync(file, "utf8");
     const snippets = extractStaticClassSnippets(text);

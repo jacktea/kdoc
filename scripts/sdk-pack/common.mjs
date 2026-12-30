@@ -13,15 +13,30 @@ export const SDK_PACKAGES = [
 ];
 
 /**
+ * Quote a single argument for Windows cmd.exe when launching .cmd shims.
+ *
+ * @param {string} arg
+ */
+function quoteWindowsArg(arg) {
+  if (!/[\s"&|<>^()]/.test(arg)) return arg;
+  return `"${arg.replace(/"/g, '\\"')}"`;
+}
+
+/**
  * @param {string} cmd
  * @param {string[]} args
  * @param {string} cwd
  */
 export function runCommand(cmd, args, cwd) {
-  const res = spawnSync(cmd, args, {
+  const isWinCmd =
+    process.platform === "win32" && (cmd === "pnpm" || cmd === "npm");
+  const actualCmd = isWinCmd ? `${cmd}.cmd` : cmd;
+  const actualArgs = isWinCmd ? args.map(quoteWindowsArg) : args;
+  const res = spawnSync(actualCmd, actualArgs, {
     cwd,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
+    ...(isWinCmd ? { shell: true } : {}),
   });
   if (res.status !== 0) {
     const detail = [res.stdout, res.stderr].filter(Boolean).join("\n");
