@@ -200,6 +200,22 @@ import {
   type SnippetCopyResult,
 } from "../core/index.ts";
 import { AiAuthoringPanel } from "./chrome/AiAuthoringPanel.tsx";
+import { AiSuggestionReviewBar } from "./chrome/AiSuggestionReviewBar.tsx";
+import {
+  acceptAiSuggestionItem,
+  acceptAllAiSuggestions,
+  clearAiSuggestionReview,
+  getAiSuggestionReviewState,
+  registerAiSuggestionActionHandlers,
+  rejectAiSuggestionItem,
+  rejectAllAiSuggestions,
+  setAiSuggestionReview,
+  stepAiSuggestion,
+  type AiSuggestionApplyResult,
+  type AiSuggestionItem,
+  type AiSuggestionReviewOptions,
+  type AiSuggestionReviewSession,
+} from "../core/aiSuggestionReview.ts";
 import {
   BlockHandleMenu,
   type TableMenuControls,
@@ -269,6 +285,15 @@ export type {
   KdocImageSourceMode,
   KdocResourceAdapter,
 } from "@jacktea/kdoc-renderer";
+export type {
+  AiSuggestionApplyResult,
+  AiSuggestionItem,
+  AiSuggestionKind,
+  AiSuggestionReviewOptions,
+  AiSuggestionReviewSession,
+  AiSuggestionReviewStats,
+  AiSuggestionStatus,
+} from "../core/aiSuggestionReview.ts";
 export type {
   KdocAiAction,
   KdocAiAuthoringRequest,
@@ -601,6 +626,10 @@ export interface KdocEditorProps {
   renderCustomBlockMenu?: (
     ctx: KdocBlockMenuContext,
   ) => ReactNode | null | undefined;
+  /** AI 多块行内审阅会话状态变更回调（M2.3 / #14）。 */
+  onAiSuggestionReviewChange?: (
+    session: AiSuggestionReviewSession | null,
+  ) => void;
 }
 
 export interface KdocEditorHandle {
@@ -669,6 +698,17 @@ export interface KdocEditorHandle {
     config: BlockPermissionConfig,
     structureConstraint?: KdocStructureConstraint,
   ): void;
+  setAiSuggestions(
+    candidateKdoc: unknown,
+    options?: AiSuggestionReviewOptions,
+  ): AiSuggestionReviewSession | null;
+  getAiSuggestionReviewState(): AiSuggestionReviewSession | null;
+  acceptAiSuggestion(itemId: string): AiSuggestionApplyResult;
+  rejectAiSuggestion(itemId: string): boolean;
+  acceptAllAiSuggestions(): AiSuggestionApplyResult;
+  rejectAllAiSuggestions(): number;
+  stepAiSuggestion(delta: number): AiSuggestionItem | null;
+  clearAiSuggestions(): void;
 }
 
 interface UploadCard {
@@ -823,6 +863,7 @@ export const KdocEditor = forwardRef<KdocEditorHandle, KdocEditorProps>(
       getBlockHandleConfig,
       getBlockMenuItems,
       renderCustomBlockMenu,
+      onAiSuggestionReviewChange,
     },
     ref,
   ) {
@@ -1471,6 +1512,13 @@ export const KdocEditor = forwardRef<KdocEditorHandle, KdocEditorProps>(
       streaming: boolean;
     } | null>(null);
     const aiRestoreFocusRef = useRef<HTMLElement | null>(null);
+    const [aiSuggestionSession, setAiSuggestionSession] =
+      useState<AiSuggestionReviewSession | null>(null);
+    const onAiSuggestionReviewChangeRef = useRef(onAiSuggestionReviewChange);
+    onAiSuggestionReviewChangeRef.current = onAiSuggestionReviewChange;
+    const prevAiSuggestionSessionRef = useRef<AiSuggestionReviewSession | null>(
+      null,
+    );
 
     const suppressUpdateEmitRef = useRef(false);
     const pendingDeletedAnnotationThreadIdsRef = useRef<Set<string>>(new Set());
@@ -2854,6 +2902,34 @@ export const KdocEditor = forwardRef<KdocEditorHandle, KdocEditorProps>(
 
     useEffect(() => {
       if (!editor) return;
+      const syncReviewState = () => {
+        const next = getAiSuggestionReviewState(editor);
+        if (next === prevAiSuggestionSessionRef.current) return;
+        prevAiSuggestionSessionRef.current = next;
+        setAiSuggestionSession(next);
+        onAiSuggestionReviewChangeRef.current?.(next);
+      };
+      syncReviewState();
+      editor.on("transaction", syncReviewState);
+      const unregister = registerAiSuggestionActionHandlers(editor, {
+        onAccept: (itemId) => {
+          const res = acceptAiSuggestionItem(editor, itemId);
+          if (!res.ok && res.reason) {
+            setNotice(res.reason);
+          }
+        },
+        onReject: (itemId) => {
+          rejectAiSuggestionItem(editor, itemId);
+        },
+      });
+      return () => {
+        editor.off("transaction", syncReviewState);
+        unregister();
+      };
+    }, [editor]);
+
+    useEffect(() => {
+      if (!editor) return;
       const hadSession = hadAiSessionRef.current;
       hadAiSessionRef.current = Boolean(aiSession);
       setAiAnchorHighlight(editor, aiSession?.anchor ?? null);
@@ -3720,6 +3796,31 @@ export const KdocEditor = forwardRef<KdocEditorHandle, KdocEditorProps>(
         setBlockPermissions(config, nextConstraint) {
           if (!editor || editor.isDestroyed) return;
           setBlockPermissions(editor.view, config, nextConstraint);
+        },
+        setAiSuggestions(candidateKdoc, options) {
+          if (!editor || editor.isDestroyed) return null;
+          return setAiSuggestionReview(editor, candidateKdoc, options);
+        },
+        getAiSuggestionReviewState() {
+          return getAiSuggestionReviewState(editor);
+        },
+        acceptAiSuggestion(itemId) {
+          return acceptAiSuggestionItem(editor, itemId);
+        },
+        rejectAiSuggestion(itemId) {
+          return rejectAiSuggestionItem(editor, itemId);
+        },
+        acceptAllAiSuggestions() {
+          return acceptAllAiSuggestions(editor);
+        },
+        rejectAllAiSuggestions() {
+          return rejectAllAiSuggestions(editor);
+        },
+        stepAiSuggestion(delta) {
+          return stepAiSuggestion(editor, delta);
+        },
+        clearAiSuggestions() {
+          clearAiSuggestionReview(editor);
         },
       }),
       [editor],
@@ -5525,6 +5626,42 @@ export const KdocEditor = forwardRef<KdocEditorHandle, KdocEditorProps>(
                   {notice}
                 </div>
               )}
+              {aiSuggestionSession && editor && (
+                <AiSuggestionReviewBar
+                  session={aiSuggestionSession}
+                  onStep={(delta) => {
+                    const next = stepAiSuggestion(editor, delta);
+                    if (next && !editor.isDestroyed && editor.view) {
+                      requestAnimationFrame(() => {
+                        if (editor.isDestroyed || !editor.view) return;
+                        const el = editor.view.dom.querySelector<HTMLElement>(
+                          `[data-suggestion-id="${next.id}"]`,
+                        );
+                        el?.scrollIntoView({
+                          block: "nearest",
+                          behavior: "smooth",
+                        });
+                      });
+                    }
+                  }}
+                  onAcceptAll={() => {
+                    const res = acceptAllAiSuggestions(editor);
+                    if (res.skippedBlockedIds.length > 0) {
+                      setNotice(
+                        res.appliedCount > 0
+                          ? `已采纳 ${res.appliedCount} 处建议，跳过 ${res.skippedBlockedIds.length} 处只读锁定项。`
+                          : res.reason || "所有待审阅建议均受权限保护。",
+                      );
+                    }
+                  }}
+                  onRejectAll={() => {
+                    rejectAllAiSuggestions(editor);
+                  }}
+                  onClear={() => {
+                    clearAiSuggestionReview(editor);
+                  }}
+                />
+              )}
               {aiSession && aiEnabled && aiAssistant && (
                 <AiAuthoringPanel
                   assistant={aiAssistant}
@@ -5608,6 +5745,60 @@ export const KdocEditor = forwardRef<KdocEditorHandle, KdocEditorProps>(
                       }
                       closeAiSession(true);
                     }
+                  }}
+                  onReviewSuggestions={(kdocPreview) => {
+                    const previewContent = Array.isArray(
+                      (kdocPreview as { content?: unknown }).content,
+                    )
+                      ? ((kdocPreview as { content: unknown[] }).content ?? [])
+                      : [];
+                    if (previewContent.length === 0) return;
+                    const currentKdoc = tiptapJsonToKdocDocument(
+                      editorJSON(editor),
+                      {
+                        imageSourceMode: imageSourceModeRef.current,
+                        customBlocks: coreCustomBlocksRef.current,
+                      },
+                    );
+                    const totalBlocks = editor.state.doc.childCount;
+                    const isWholeDoc =
+                      aiSession.anchor.mode !== "insert" &&
+                      aiSession.anchor.blockCount >= totalBlocks;
+                    let candidateKdoc: Record<string, unknown> = kdocPreview;
+                    if (!isWholeDoc && Array.isArray(currentKdoc.content)) {
+                      const anchor = aiSession.anchor;
+                      let startIdx = 0;
+                      let offset = 0;
+                      for (let i = 0; i < totalBlocks; i += 1) {
+                        if (offset >= anchor.blockPos) {
+                          startIdx = i;
+                          break;
+                        }
+                        offset += editor.state.doc.child(i).nodeSize;
+                      }
+                      const nextContent = [...currentKdoc.content];
+                      if (anchor.mode === "insert") {
+                        nextContent.splice(
+                          Math.min(startIdx + 1, nextContent.length),
+                          0,
+                          ...(previewContent as typeof currentKdoc.content),
+                        );
+                      } else {
+                        nextContent.splice(
+                          startIdx,
+                          Math.max(1, anchor.blockCount),
+                          ...(previewContent as typeof currentKdoc.content),
+                        );
+                      }
+                      candidateKdoc = {
+                        ...currentKdoc,
+                        content: nextContent,
+                      } as unknown as Record<string, unknown>;
+                    }
+                    setAiSuggestionReview(editor, candidateKdoc, {
+                      sourceLabel: "AI 建议审阅",
+                    });
+                    closeAiSession(false);
                   }}
                   onClose={() => closeAiSession(false)}
                 />

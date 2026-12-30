@@ -7102,6 +7102,247 @@ button.block-fold-standalone:hover {
   color: var(--kdoc-editor-danger-fg);
 }
 
+/* ── AI Multi-Block Suggestion / Track Changes Review (M2.3 / #14) ────────── */
+
+.kdoc-ai-suggestion-bar {
+  position: sticky;
+  top: 8px;
+  z-index: 26;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--kdoc-editor-selection-border);
+  background: var(--kdoc-editor-surface);
+  color: var(--kdoc-editor-text);
+  box-shadow: var(--kdoc-editor-shadow-md);
+}
+
+.kdoc-ai-suggestion-bar-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.kdoc-ai-suggestion-bar-title {
+  font-weight: 600;
+  color: var(--kdoc-editor-text);
+}
+
+.kdoc-ai-suggestion-bar-counter {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--kdoc-editor-muted);
+}
+
+.kdoc-ai-suggestion-bar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.kdoc-ai-suggestion-original,
+.kdoc-ai-suggestion-modified {
+  border-left: 3px solid var(--kdoc-editor-accent);
+  padding-left: 10px;
+  background: rgb(var(--kdoc-editor-accent-channels) / 0.05);
+  border-radius: 0 6px 6px 0;
+}
+
+.kdoc-ai-suggestion-removed {
+  border-left: 3px solid var(--kdoc-editor-danger-border);
+  padding-left: 10px;
+  background: var(--kdoc-editor-danger-bg);
+  text-decoration: line-through;
+  opacity: 0.78;
+  border-radius: 0 6px 6px 0;
+}
+
+.kdoc-ai-suggestion-moved {
+  border-left: 3px dashed var(--kdoc-editor-accent);
+  padding-left: 10px;
+  background: rgb(var(--kdoc-editor-accent-channels) / 0.04);
+  border-radius: 0 6px 6px 0;
+}
+
+.kdoc-ai-suggestion-active {
+  box-shadow: 0 0 0 2px rgb(var(--kdoc-editor-accent-channels) / 0.28);
+}
+
+.kdoc-ai-suggestion-blocked {
+  border-left-color: var(--kdoc-editor-control-border);
+  background: var(--kdoc-editor-subtle);
+}
+
+.kdoc-ai-suggestion-conflict {
+  border-left-color: var(--kdoc-editor-danger-border);
+}
+
+.kdoc-ai-suggestion-widget {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px 0 12px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--kdoc-editor-selection-border);
+  background: var(--kdoc-editor-surface);
+  color: var(--kdoc-editor-text);
+  box-shadow: var(--kdoc-editor-shadow-sm);
+  font-size: 12px;
+  user-select: none;
+}
+
+.kdoc-ai-suggestion-widget.kdoc-ai-suggestion-added {
+  border-color: var(--success-border, #a7f3d0);
+  background: var(--success-surface, #ecfdf5);
+}
+
+.kdoc-ai-suggestion-widget.kdoc-ai-suggestion-removed {
+  text-decoration: none;
+  opacity: 1;
+  border-color: var(--kdoc-editor-danger-border);
+  background: var(--kdoc-editor-danger-bg);
+}
+
+.kdoc-ai-suggestion-widget.kdoc-ai-suggestion-blocked {
+  border-color: var(--kdoc-editor-control-border);
+  background: var(--kdoc-editor-subtle);
+}
+
+.kdoc-ai-suggestion-widget.kdoc-ai-suggestion-active {
+  box-shadow:
+    0 0 0 2px rgb(var(--kdoc-editor-accent-channels) / 0.28),
+    var(--kdoc-editor-shadow-sm);
+}
+
+.kdoc-ai-suggestion-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.kdoc-ai-suggestion-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--kdoc-editor-selected);
+  color: var(--kdoc-editor-accent-strong);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.kdoc-ai-suggestion-widget.kdoc-ai-suggestion-conflict
+  .kdoc-ai-suggestion-badge {
+  background: var(--kdoc-editor-danger-bg);
+  color: var(--kdoc-editor-danger-fg);
+}
+
+.kdoc-ai-suggestion-move-meta {
+  font-size: 11px;
+  color: var(--kdoc-editor-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.kdoc-ai-suggestion-lock {
+  font-size: 11px;
+  color: var(--kdoc-editor-muted);
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--kdoc-editor-control-border);
+  background: var(--kdoc-editor-surface);
+}
+
+.kdoc-ai-suggestion-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.kdoc-ai-suggestion-btn {
+  box-sizing: border-box;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--kdoc-editor-control-border);
+  background: var(--kdoc-editor-surface);
+  color: var(--kdoc-editor-text);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.kdoc-ai-suggestion-btn-accept {
+  border-color: var(--kdoc-editor-accent);
+  background: var(--kdoc-editor-accent);
+  color: #ffffff;
+}
+
+.kdoc-ai-suggestion-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.kdoc-ai-suggestion-inline-diff {
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--kdoc-editor-border);
+  background: var(--kdoc-editor-subtle);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.kdoc-ai-suggestion-preview {
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--kdoc-editor-border);
+  background: var(--kdoc-editor-surface);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.kdoc-ai-suggestion-preview > :first-child {
+  margin-top: 0;
+}
+
+.kdoc-ai-suggestion-preview > :last-child {
+  margin-bottom: 0;
+}
+
+@media print {
+  .kdoc-ai-suggestion-bar,
+  .kdoc-ai-suggestion-widget {
+    display: none !important;
+  }
+  .kdoc-ai-suggestion-original,
+  .kdoc-ai-suggestion-modified,
+  .kdoc-ai-suggestion-removed,
+  .kdoc-ai-suggestion-moved,
+  .kdoc-ai-suggestion-active,
+  .kdoc-ai-suggestion-blocked,
+  .kdoc-ai-suggestion-conflict {
+    border-left: none !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    padding-left: 0 !important;
+    text-decoration: none !important;
+    opacity: 1 !important;
+  }
+}
+
 /* M2.4 (#15): Find & Replace floating panel. */
 .kdoc-find-replace-panel {
   position: sticky;

@@ -14,6 +14,7 @@ export * from "./chrome/ColorPickerPanels.tsx";
 export * from "./chrome/BorderPanel.tsx";
 export * from "./chrome/KdocDiffView.tsx";
 export * from "./chrome/ClassicToolbar.tsx";
+export * from "./chrome/AiSuggestionReviewBar.tsx";
 export * from "./chrome/FindReplacePanel.tsx";
 export * from "./chrome/AnnotationThreadSidebar.tsx";
 export * from "./BlockEditorShell.tsx";
