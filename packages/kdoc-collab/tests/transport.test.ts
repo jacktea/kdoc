@@ -114,3 +114,65 @@ test("createBroadcastChannelTransport degrades gracefully when BroadcastChannel 
     globalThis.BroadcastChannel = original;
   }
 });
+
+test("in-memory collab hub cancels pending delivery timers on disconnect and destroy", async () => {
+  const activeTimers = new Set<ReturnType<typeof setTimeout>>();
+  const clearedTimers = new Set<ReturnType<typeof setTimeout>>();
+  const origSetTimeout = globalThis.setTimeout;
+  const origClearTimeout = globalThis.clearTimeout;
+  globalThis.setTimeout = ((...args: Parameters<typeof setTimeout>) => {
+    const id = origSetTimeout(...args);
+    activeTimers.add(id);
+    return id;
+  }) as typeof setTimeout;
+  globalThis.clearTimeout = ((id: ReturnType<typeof setTimeout>) => {
+    if (id !== undefined) {
+      clearedTimers.add(id);
+      activeTimers.delete(id);
+    }
+    return origClearTimeout(id);
+  }) as typeof clearTimeout;
+
+  try {
+    const hub = createInMemoryCollabHub({ deliveryDelayMs: 60_000 });
+    const docA = new Y.Doc();
+    const docB = new Y.Doc();
+    const docC = new Y.Doc();
+    const tA = createInMemoryCollabTransport(hub, { doc: docA });
+    const tB = createInMemoryCollabTransport(hub, { doc: docB });
+    const tC = createInMemoryCollabTransport(hub, { doc: docC });
+
+    // syncPair queued 6 timers (B<->A, C<->A, C<->B) + docA update queued 2 (A->B, A->C) = 8
+    docA.getText("t").insert(0, "from-A");
+    assert.equal(activeTimers.size, 8);
+
+    // Disconnecting A cancels only A's 6 pending timers; B<->C's 2 timers stay queued
+    tA.disconnect();
+    assert.equal(activeTimers.size, 2);
+    assert.equal(clearedTimers.size, 6);
+    assert.equal(docB.getText("t").toString(), "");
+    assert.equal(docC.getText("t").toString(), "");
+
+    // Re-queue updates and verify destroy() clears remaining timers so flush resolves immediately
+    tA.connect();
+    docA.getText("t").insert(0, "x");
+    assert.ok(activeTimers.size > 2);
+    tA.destroy();
+    tB.destroy();
+    tC.destroy();
+    assert.equal(activeTimers.size, 0);
+    await hub.flush();
+    assert.equal(docB.getText("t").toString(), "");
+    assert.equal(docC.getText("t").toString(), "");
+
+    docA.destroy();
+    docB.destroy();
+    docC.destroy();
+  } finally {
+    for (const id of activeTimers) {
+      origClearTimeout(id);
+    }
+    globalThis.setTimeout = origSetTimeout;
+    globalThis.clearTimeout = origClearTimeout;
+  }
+});

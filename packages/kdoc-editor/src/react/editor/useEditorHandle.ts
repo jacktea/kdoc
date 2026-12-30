@@ -52,6 +52,10 @@ import {
   setAiSuggestionReview,
   stepAiSuggestion,
 } from "../../core/aiSuggestionReview.ts";
+import {
+  queryHistoryCapability,
+  runHistoryCommand,
+} from "../../core/extensions/historyStrategy.ts";
 import type { FindReplaceMode } from "../useFindReplace.ts";
 import type { KdocEditorHandle } from "./types.ts";
 
@@ -143,6 +147,46 @@ export function useEditorHandle(opts: UseEditorHandleOptions): void {
     syncToc,
     syncContextual,
   } = opts;
+
+  const applyNormalizedInput = (
+    input: Parameters<KdocEditorHandle["setValue"]>[0],
+    format: Parameters<KdocEditorHandle["setValue"]>[1],
+    includeCustomBlocks: boolean,
+  ): boolean => {
+    if (!editor || editor.isDestroyed) return false;
+    const normalized = normalizeEditorInputToTiptap(input, {
+      format,
+      imageSourceMode: imageSourceModeRef.current,
+      resourceAdapter: resourceAdapterRef.current,
+      ...(includeCustomBlocks
+        ? { customBlocks: coreCustomBlocksRef.current }
+        : {}),
+      ...imageSrcPolicyRef.current,
+    });
+    if (normalized.warnings.length > 0) {
+      onImportWarnings(normalized.warnings);
+    }
+    try {
+      const parsedDoc = editor.state.schema.nodeFromJSON(
+        contentForEditor(normalized.tiptap),
+      );
+      const tr = editor.state.tr
+        .replaceWith(0, editor.state.doc.content.size, parsedDoc.content)
+        .setMeta("addToHistory", false)
+        .setMeta(annotationHighlightKey, { resetLiveAnchors: true });
+      suppressUpdateEmitRef.current = true;
+      try {
+        editor.view.dispatch(tr);
+      } finally {
+        suppressUpdateEmitRef.current = false;
+      }
+      syncToc(editor);
+      syncContextual(editor);
+      return true;
+    } catch {
+      return false;
+    }
+  };
 
   useImperativeHandle(
     ref,
@@ -534,135 +578,52 @@ export function useEditorHandle(opts: UseEditorHandleOptions): void {
         return { kdoc, tiptap: json, html };
       },
       setValue(input, format) {
-        if (!editor || editor.isDestroyed) return false;
-        const resolvedFormat = format ?? detectEditorValueFormat(input);
-        const normalized = normalizeEditorInputToTiptap(input, {
-          format: resolvedFormat,
-          imageSourceMode: imageSourceModeRef.current,
-          resourceAdapter: resourceAdapterRef.current,
-          customBlocks: coreCustomBlocksRef.current,
-          ...imageSrcPolicyRef.current,
-        });
-        if (normalized.warnings.length > 0) {
-          onImportWarnings(normalized.warnings);
-        }
-        try {
-          const parsedDoc = editor.state.schema.nodeFromJSON(
-            contentForEditor(normalized.tiptap),
-          );
-          const tr = editor.state.tr
-            .replaceWith(0, editor.state.doc.content.size, parsedDoc.content)
-            .setMeta("addToHistory", false)
-            .setMeta(annotationHighlightKey, { resetLiveAnchors: true });
-          suppressUpdateEmitRef.current = true;
-          try {
-            editor.view.dispatch(tr);
-          } finally {
-            suppressUpdateEmitRef.current = false;
-          }
-          syncToc(editor);
-          syncContextual(editor);
-          return true;
-        } catch {
-          return false;
-        }
+        return applyNormalizedInput(
+          input,
+          format ?? detectEditorValueFormat(input),
+          true,
+        );
       },
       setHtml(html) {
-        if (!editor || editor.isDestroyed) return false;
-        const normalized = normalizeEditorInputToTiptap(html, {
-          format: "html",
-          imageSourceMode: imageSourceModeRef.current,
-          resourceAdapter: resourceAdapterRef.current,
-          ...imageSrcPolicyRef.current,
-        });
-        if (normalized.warnings.length > 0) {
-          onImportWarnings(normalized.warnings);
-        }
-        try {
-          const parsedDoc = editor.state.schema.nodeFromJSON(
-            contentForEditor(normalized.tiptap),
-          );
-          const tr = editor.state.tr
-            .replaceWith(0, editor.state.doc.content.size, parsedDoc.content)
-            .setMeta("addToHistory", false)
-            .setMeta(annotationHighlightKey, { resetLiveAnchors: true });
-          suppressUpdateEmitRef.current = true;
-          try {
-            editor.view.dispatch(tr);
-          } finally {
-            suppressUpdateEmitRef.current = false;
-          }
-          syncToc(editor);
-          syncContextual(editor);
-          return true;
-        } catch {
-          return false;
-        }
+        return applyNormalizedInput(html, "html", false);
       },
       focus() {
         if (editor && !editor.isDestroyed) editor.chain().focus().run();
       },
       undo() {
-        const strategy = externalExtensionsRef.current?.historyStrategy;
-        if (strategy === "disabled") return;
-        if (
-          strategy &&
-          typeof strategy === "object" &&
-          strategy.mode === "external"
-        ) {
-          strategy.controller.undo();
-          return;
-        }
-        if (editor) undo(editor.state, editor.view.dispatch);
+        runHistoryCommand(
+          externalExtensionsRef.current?.historyStrategy,
+          "undo",
+          () => (editor ? undo(editor.state, editor.view.dispatch) : false),
+        );
       },
       redo() {
-        const strategy = externalExtensionsRef.current?.historyStrategy;
-        if (strategy === "disabled") return;
-        if (
-          strategy &&
-          typeof strategy === "object" &&
-          strategy.mode === "external"
-        ) {
-          strategy.controller.redo();
-          return;
-        }
-        if (editor) redo(editor.state, editor.view.dispatch);
+        runHistoryCommand(
+          externalExtensionsRef.current?.historyStrategy,
+          "redo",
+          () => (editor ? redo(editor.state, editor.view.dispatch) : false),
+        );
       },
       canUndo() {
-        const strategy = externalExtensionsRef.current?.historyStrategy;
-        if (strategy === "disabled") return false;
-        if (
-          strategy &&
-          typeof strategy === "object" &&
-          strategy.mode === "external"
-        ) {
-          return strategy.controller.canUndo?.() ?? false;
-        }
-        return editor ? undo(editor.state) : false;
+        return queryHistoryCapability(
+          externalExtensionsRef.current?.historyStrategy,
+          "canUndo",
+          () => (editor ? undo(editor.state) : false),
+        );
       },
       canRedo() {
-        const strategy = externalExtensionsRef.current?.historyStrategy;
-        if (strategy === "disabled") return false;
-        if (
-          strategy &&
-          typeof strategy === "object" &&
-          strategy.mode === "external"
-        ) {
-          return strategy.controller.canRedo?.() ?? false;
-        }
-        return editor ? redo(editor.state) : false;
+        return queryHistoryCapability(
+          externalExtensionsRef.current?.historyStrategy,
+          "canRedo",
+          () => (editor ? redo(editor.state) : false),
+        );
       },
       clearHistory() {
-        const strategy = externalExtensionsRef.current?.historyStrategy;
-        if (strategy === "disabled") return false;
-        if (
-          strategy &&
-          typeof strategy === "object" &&
-          strategy.mode === "external"
-        ) {
-          return strategy.controller.clearHistory?.() ?? false;
-        }
-        return editor ? clearEditorHistory(editor) : false;
+        return queryHistoryCapability(
+          externalExtensionsRef.current?.historyStrategy,
+          "clearHistory",
+          () => (editor ? clearEditorHistory(editor) : false),
+        );
       },
       setBlockPermissions(config, nextConstraint) {
         if (!editor || editor.isDestroyed) return;

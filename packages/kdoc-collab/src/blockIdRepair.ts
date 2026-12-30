@@ -1,9 +1,13 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
-import { ySyncPluginKey } from "y-prosemirror";
 import * as Y from "yjs";
 import { BLOCK_PERMISSION_BYPASS_META } from "@jacktea/kdoc-editor/core";
-import { fnv1aBase36, KDOC_BLOCK_ID_RE } from "./docCodec.ts";
+import {
+  fnv1aBase36,
+  getYSyncBindingMapping,
+  getYSyncState,
+  KDOC_BLOCK_ID_RE,
+} from "./docCodec.ts";
 
 export const KDOC_COLLAB_ID_REPAIR_META = "kdocCollabIdRepair";
 
@@ -11,15 +15,6 @@ export const collabBlockIdRepairPluginKey = new PluginKey<{
   repairPasses: number;
   oscillationDetected: boolean;
 }>("kdocCollabBlockIdRepair");
-
-interface YSyncBindingLike {
-  mapping?: Map<Y.AbstractType<unknown>, ProseMirrorNode | ProseMirrorNode[]>;
-}
-
-interface YSyncStateLike {
-  binding?: YSyncBindingLike;
-  doc?: Y.Doc;
-}
 
 export interface DeterministicBlockIdInput {
   itemId?: { client: number; clock: number } | null;
@@ -66,9 +61,7 @@ function invertBindingMapping(
   state: EditorState,
 ): Map<ProseMirrorNode, Y.XmlElement> {
   const inverted = new Map<ProseMirrorNode, Y.XmlElement>();
-  const syncState = ySyncPluginKey.getState(state) as
-    YSyncStateLike | undefined;
-  const mapping = syncState?.binding?.mapping;
+  const mapping = getYSyncBindingMapping(state);
   if (!mapping) return inverted;
   for (const [yType, pmTarget] of mapping) {
     if (yType instanceof Y.XmlElement && pmTarget && !Array.isArray(pmTarget)) {
@@ -115,15 +108,7 @@ export function createCollabBlockIdRepairPlugin(
         (tr) =>
           !tr.docChanged || Boolean(tr.getMeta(KDOC_COLLAB_ID_REPAIR_META)),
       );
-      if (repairOnly) {
-        if (consecutiveRepairPasses >= 1) {
-          const message =
-            "kdoc-collab blockId repair exceeded 1 pass on unchanged input; stopping to prevent oscillation.";
-          options.onRepairOscillation?.(message);
-          console.warn(`[kdoc-collab] ${message}`);
-          return undefined;
-        }
-      } else {
+      if (!repairOnly) {
         consecutiveRepairPasses = 0;
       }
 
@@ -131,8 +116,7 @@ export function createCollabBlockIdRepairPlugin(
       const seen = new Set<string>();
       const assignedIds: string[] = [];
       const tr = state.tr;
-      const syncState = ySyncPluginKey.getState(state) as
-        YSyncStateLike | undefined;
+      const syncState = getYSyncState(state);
       const clientId = syncState?.doc?.clientID ?? options.doc.clientID;
 
       const walk = (parent: ProseMirrorNode, basePos: number, path: string) => {
@@ -177,6 +161,14 @@ export function createCollabBlockIdRepairPlugin(
       walk(state.doc, 0, "");
       if (!tr.docChanged) {
         consecutiveRepairPasses = 0;
+        return undefined;
+      }
+
+      if (repairOnly && consecutiveRepairPasses >= 1) {
+        const message =
+          "kdoc-collab blockId repair exceeded 1 pass on unchanged input; stopping to prevent oscillation.";
+        options.onRepairOscillation?.(message);
+        console.warn(`[kdoc-collab] ${message}`);
         return undefined;
       }
 

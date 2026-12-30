@@ -123,7 +123,6 @@ test("invariantGuard blocks local nesting violations and heals remote empty cont
       plugins: [
         ySyncPlugin(frag),
         createCollabInvariantGuardPlugin({
-          doc: ydoc,
           onInvariantHealed: (ev) => healedEvents.push([...ev]),
         }),
       ],
@@ -241,7 +240,6 @@ test("invariantGuard emits onRemotePermissionViolation when remote update modifi
       plugins: [
         ySyncPlugin(frag),
         createCollabInvariantGuardPlugin({
-          doc: ydoc,
           blockPermissions: { blocks: { "p-ro": "readonly" } },
           onRemotePermissionViolation: (ev) => audits.push(ev),
         }),

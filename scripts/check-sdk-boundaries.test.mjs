@@ -15,7 +15,7 @@ const SDK_PACKAGES = [
 ];
 
 /**
- * Creates a minimal synthetic workspace fixture with root and all 5 SDK packages.
+ * Creates a minimal synthetic workspace fixture with root and all 6 SDK packages.
  * @param {{ rootVersion?: unknown; rootLicense?: unknown; overrides?: Record<string, Record<string, unknown>> }} [opts]
  */
 function createWorkspaceFixture(opts = {}) {

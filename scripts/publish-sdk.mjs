@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Publishes the 5 @jacktea/kdoc-* tarballs produced by scripts/pack-sdk.mjs
+// Publishes the 6 @jacktea/kdoc-* tarballs produced by scripts/pack-sdk.mjs
 // to https://registry.npmjs.org in strict dependency order with idempotent
 // skip-if-already-published protection.
 //

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Packs the 5 standalone @jacktea/kdoc-* frontend SDK packages into offline
+// Packs the 6 standalone @jacktea/kdoc-* frontend SDK packages into offline
 // .tgz tarballs (replacing "workspace:*" with an exact semver), copies
 // schema/kdoc/schema.json to kdoc-schema.json, and emits manifest.json.
 //

@@ -1,8 +1,40 @@
-import type { Schema } from "@tiptap/pm/model";
-import type { Transaction } from "@tiptap/pm/state";
+import type { Node as ProseMirrorNode, Schema } from "@tiptap/pm/model";
+import type { EditorState, Transaction } from "@tiptap/pm/state";
 import { kdocToTiptap, type KDocDocument } from "@jacktea/kdoc-tiptap";
 import { prosemirrorToYXmlFragment, ySyncPluginKey } from "y-prosemirror";
 import type * as Y from "yjs";
+
+export type YSyncMapping = Map<
+  Y.AbstractType<unknown>,
+  ProseMirrorNode | ProseMirrorNode[]
+>;
+
+export interface YSyncStateSnapshot {
+  doc?: Y.Doc;
+  type?: Y.XmlFragment;
+  binding?: {
+    mapping?: YSyncMapping;
+    isDestroyed?: boolean;
+  };
+}
+
+/**
+ * Read the typed `ySyncPluginKey` state snapshot for the given editor state.
+ */
+export function getYSyncState(
+  state: EditorState,
+): YSyncStateSnapshot | undefined {
+  return ySyncPluginKey.getState(state) as YSyncStateSnapshot | undefined;
+}
+
+/**
+ * Read the live Yjs-to-ProseMirror binding mapping from `ySyncPluginKey` state.
+ */
+export function getYSyncBindingMapping(
+  state: EditorState,
+): YSyncMapping | undefined {
+  return getYSyncState(state)?.binding?.mapping;
+}
 
 export const KDOC_COLLAB_SEED_ORIGIN = Symbol("kdoc-collab-seed");
 export const KDOC_COLLAB_SYSTEM_ORIGIN = Symbol("kdoc-collab-system");

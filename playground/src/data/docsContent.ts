@@ -31,11 +31,11 @@ export const DOC_SECTIONS: readonly DocSection[] = [
     title: "架构与快速上手",
     shortTitle: "架构与上手",
     summary:
-      "kdoc 是一套面向结构化技术文档的跨语言工具集：以封闭严格的 KDoc V1 文档契约为中心，提供纯 Go（CGO_ENABLED=0）校验/迁移/分块/转换内核与 5 个模块化 @jacktea/kdoc-* TypeScript/React SDK 包。所有包遵循 lockstep 版本 v0.0.3 与 AGPL-3.0-only 许可。",
+      "kdoc 是一套面向结构化技术文档的跨语言工具集：以封闭严格的 KDoc V1 文档契约为中心，提供纯 Go（CGO_ENABLED=0）校验/迁移/分块/转换内核与 6 个模块化 @jacktea/kdoc-* TypeScript/React SDK 包（其中 @jacktea/kdoc-collab 为可选协同包）。所有包遵循 lockstep 版本 v0.0.3 与 AGPL-3.0-only 许可。",
     highlights: [
       "编辑器无关：KDoc Document 与 Tiptap 内存态彻底解耦，标题、Space、审批状态等外围元数据留在 Host。",
       "双端一致性：Go 与 TypeScript 共享同一套 JSON Schema 2020-12 与契约测试矩阵（校验、迁移、分块、.dfpkg）。",
-      "零外部样式依赖：5 个 TS 包自包含 CSS 与 KaTeX .woff2 字体资源（Web Component 模式通过 data URL 注入 Shadow DOM 宿主文档），宿主无需 Tailwind CSS。",
+      "零外部样式依赖：6 个 TS 包自包含 CSS 与 KaTeX .woff2 字体资源（Web Component 模式通过 data URL 注入 Shadow DOM 宿主文档），宿主无需 Tailwind CSS。",
       "目标 LTS 最低支持策略：Node.js >= 20.19.0、Go 1.24。",
     ],
     table: {
@@ -54,7 +54,7 @@ export const DOC_SECTIONS: readonly DocSection[] = [
           "多格式编解码：Markdown、DOCX、Word 往返、Typst PDF、EPUB、ReqIF 1.2、.dfpkg",
         ],
         ["cmd/kdoc", "统一纯 Go 命令行工具，并内置 `kdoc mcp` stdio Server"],
-        ["packages/", "5 个 @jacktea/kdoc-* TypeScript SDK 包"],
+        ["packages/", "6 个 @jacktea/kdoc-* TypeScript SDK 包"],
         ["playground/", "纯静态 React + Vite 交互式文档站与在线沙盒"],
       ],
     },
@@ -192,10 +192,10 @@ export const DOC_SECTIONS: readonly DocSection[] = [
   },
   {
     id: "sdk",
-    title: "5 个 @jacktea/kdoc-* TypeScript SDK 包",
+    title: "6 个 @jacktea/kdoc-* TypeScript SDK 包",
     shortTitle: "TS SDK 包",
     summary:
-      "五个包按职责分层且严格隔离宿主边界（零 @docfabric / @radix-ui / tailwindcss 运行时依赖），均支持 Node 20/22/24，并提供 React、Vanilla DOM 命令式挂载与 Shadow DOM Web Component。",
+      "六个包按职责分层且严格隔离宿主边界（零 @docfabric / @radix-ui / tailwindcss 运行时依赖），均支持 Node 20/22/24，并提供 React、Vanilla DOM 命令式挂载与 Shadow DOM Web Component；其中 @jacktea/kdoc-collab 为可选实时协同包。",
     highlights: [
       "@jacktea/kdoc-markdown：共享 Markdown 语法基元、容器序列化与 browser-safe markdownToKdoc 解析器。",
       "@jacktea/kdoc-tiptap：KDoc ↔ Tiptap 双向适配器、Schema 校验、Block Permission 策略、Block Patch、Compose、ExtractIndex 与 RAG 分块。",
@@ -246,6 +246,7 @@ export const DOC_SECTIONS: readonly DocSection[] = [
     tryLinks: [
       { label: "体验块权限调试器", tab: "permissions" },
       { label: "体验自定义业务块实验室", tab: "custom-blocks" },
+      { label: "体验实时协同演练场（#collab）", tab: "collab" },
     ],
   },
   {
