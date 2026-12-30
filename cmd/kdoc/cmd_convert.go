@@ -9,15 +9,18 @@ import (
 	"strings"
 
 	"github.com/jacktea/kdoc/transfer"
+	"github.com/jacktea/kdoc/transfer/confluence"
 	"github.com/jacktea/kdoc/transfer/docx"
 	"github.com/jacktea/kdoc/transfer/markdown"
+	"github.com/jacktea/kdoc/transfer/notion"
+	"github.com/jacktea/kdoc/transfer/openapi"
 	"github.com/jacktea/kdoc/transfer/reqif"
 )
 
 func runConvert(env ioEnv, args []string) int {
 	jsonHint := hasJSONFlag(args)
 	fs := newFlagSet("convert", env.stderr)
-	from := fs.String("from", "auto", "input format: auto|markdown|docx|reqif")
+	from := fs.String("from", "auto", "input format: auto|markdown|docx|reqif|confluence|notion|openapi")
 	filename := fs.String("filename", "", "virtual filename hint for title fallback and format detection")
 	var output string
 	fs.StringVar(&output, "output", "", "write KDoc V1 JSON document to file")
@@ -31,9 +34,9 @@ func runConvert(env ioEnv, args []string) int {
 		return emitError(env, *jsonMode, "USAGE_ERROR", fmt.Sprintf("expected at most 1 input file, got %d", len(pos)), "", exitUsage)
 	}
 	switch *from {
-	case "auto", "markdown", "docx", "reqif":
+	case "auto", "markdown", "docx", "reqif", "confluence", "notion", "openapi":
 	default:
-		return emitError(env, *jsonMode, "USAGE_ERROR", fmt.Sprintf("invalid --from %q (expected auto|markdown|docx|reqif)", *from), "", exitUsage)
+		return emitError(env, *jsonMode, "USAGE_ERROR", fmt.Sprintf("invalid --from %q (expected auto|markdown|docx|reqif|confluence|notion|openapi)", *from), "", exitUsage)
 	}
 
 	inputPath := "-"
@@ -103,6 +106,71 @@ func runConvert(env ioEnv, args []string) int {
 				Path:    w.Path,
 			})
 		}
+	case "confluence":
+		parsed, err := confluence.Parse(raw, confluence.ParseOptions{FileName: nameHint})
+		if err != nil {
+			return emitError(env, *jsonMode, "CONVERT_ERROR", err.Error(), "", exitRuntime)
+		}
+		docBody = parsed.Body
+		suggestedTitle = parsed.SuggestedTitle
+		explicitTitle = parsed.ExplicitTitle
+		if parsed.Warnings != nil {
+			warnings = parsed.Warnings
+		}
+	case "notion":
+		if len(raw) >= 4 && raw[0] == 'P' && raw[1] == 'K' {
+			arch, err := notion.ParseArchive(raw, notion.ArchiveParseOptions{})
+			if err != nil {
+				return emitError(env, *jsonMode, "CONVERT_ERROR", err.Error(), "", exitRuntime)
+			}
+			if arch.State == transfer.ImportArchiveStateBlocked {
+				msg := "notion archive blocked"
+				if len(arch.BlockingErrors) > 0 {
+					msg = arch.BlockingErrors[0].Message
+				}
+				return emitError(env, *jsonMode, "CONVERT_ERROR", msg, "", exitRuntime)
+			}
+			first := arch.OrderedDocs[0]
+			docBody = first.Parsed.Body
+			suggestedTitle = first.Title
+			explicitTitle = first.Parsed.ExplicitTitle
+			if arch.Warnings != nil {
+				warnings = arch.Warnings
+			}
+			if len(arch.OrderedDocs) > 1 {
+				fmt.Fprintf(env.stderr, "warning: Notion archive contains %d pages; CLI convert emitted only the first page (%q)\n", len(arch.OrderedDocs), first.EntryPath)
+			}
+		} else {
+			parsed, err := notion.ParseMarkdown(raw, notion.ParseOptions{FileName: nameHint})
+			if err != nil {
+				return emitError(env, *jsonMode, "CONVERT_ERROR", err.Error(), "", exitRuntime)
+			}
+			docBody = parsed.Body
+			suggestedTitle = parsed.SuggestedTitle
+			explicitTitle = parsed.ExplicitTitle
+			if parsed.Warnings != nil {
+				warnings = parsed.Warnings
+			}
+		}
+	case "openapi":
+		spec, err := openapi.Parse(raw, openapi.ParseOptions{})
+		if err != nil {
+			return emitError(env, *jsonMode, "CONVERT_ERROR", err.Error(), "", exitRuntime)
+		}
+		var genOpts openapi.GenerateOptions
+		if nameHint != "" {
+			base := filepath.Base(nameHint)
+			stem := strings.TrimSuffix(base, filepath.Ext(base))
+			if transfer.IsValidKDocID(stem) {
+				genOpts.APIDefinitionID = stem
+			}
+		}
+		docBody, err = openapi.GenerateKDoc(spec, genOpts)
+		if err != nil {
+			return emitError(env, *jsonMode, "CONVERT_ERROR", err.Error(), "", exitRuntime)
+		}
+		suggestedTitle = spec.Title
+		explicitTitle = spec.Title
 	}
 
 	var docBuf bytes.Buffer
@@ -163,6 +231,8 @@ func detectInputFormat(filename string, raw []byte) string {
 		return "docx"
 	case ".reqif", ".reqifz":
 		return "reqif"
+	case ".xhtml":
+		return "confluence"
 	}
 	if len(raw) >= 4 && raw[0] == 'P' && raw[1] == 'K' {
 		if zr, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw))); err == nil {
@@ -178,12 +248,43 @@ func detectInputFormat(filename string, raw []byte) string {
 	trimmed = bytes.TrimSpace(trimmed)
 	if len(trimmed) > 0 && trimmed[0] == '<' {
 		sample := trimmed
-		if len(sample) > 512 {
-			sample = sample[:512]
+		if len(sample) > 1024 {
+			sample = sample[:1024]
 		}
 		upper := strings.ToUpper(string(sample))
 		if strings.Contains(upper, "REQ-IF") || strings.Contains(upper, "REQIF") {
 			return "reqif"
+		}
+		if strings.Contains(upper, "<AC:") || strings.Contains(upper, "<RI:") {
+			return "confluence"
+		}
+	}
+	if len(trimmed) > 0 {
+		sample := trimmed
+		if len(sample) > 512 {
+			sample = sample[:512]
+		}
+		if trimmed[0] == '{' {
+			var probe map[string]any
+			if err := json.Unmarshal(trimmed, &probe); err == nil {
+				if ver, ok := probe["openapi"].(string); ok && strings.HasPrefix(strings.TrimSpace(ver), "3.") {
+					return "openapi"
+				}
+			}
+		} else {
+			for _, line := range strings.Split(string(sample), "\n") {
+				t := strings.TrimSpace(line)
+				if strings.HasPrefix(t, "openapi:") {
+					val := strings.Trim(strings.TrimSpace(strings.TrimPrefix(t, "openapi:")), `"'`)
+					if strings.HasPrefix(val, "3.") {
+						return "openapi"
+					}
+					break
+				}
+				if t != "" && !strings.HasPrefix(t, "#") && !strings.HasPrefix(t, "---") {
+					break
+				}
+			}
 		}
 	}
 	return "markdown"

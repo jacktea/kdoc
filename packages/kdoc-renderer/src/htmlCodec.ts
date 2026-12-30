@@ -454,6 +454,8 @@ function extractInlineMarks(
   if (tag === "strong" || tag === "b") marks.push({ type: "bold" });
   else if (tag === "em" || tag === "i") marks.push({ type: "italic" });
   else if (tag === "u" || tag === "ins") marks.push({ type: "underline" });
+  else if (tag === "sub") marks.push({ type: "sub" });
+  else if (tag === "sup") marks.push({ type: "sup" });
   else if (tag === "s" || tag === "strike" || tag === "del")
     marks.push({ type: "strike" });
   else if (tag === "code") marks.push({ type: "code" });
@@ -1500,9 +1502,19 @@ export function htmlToKdoc(
           cellAttrs.colwidth = [explicitCellWidth];
         }
 
+        const dataAlign = (cellChild.attrs["data-align"] ?? "")
+          .trim()
+          .toLowerCase();
+        if (
+          dataAlign === "left" ||
+          dataAlign === "center" ||
+          dataAlign === "right"
+        ) {
+          cellAttrs.align = dataAlign;
+        }
         const cellBlocks = parseChildBlocks(
           cellChild.children,
-          cellAlign ? { align: cellAlign } : undefined,
+          !cellAttrs.align && cellAlign ? { align: cellAlign } : undefined,
         );
         cells.push({
           type: cellChild.tag === "th" ? "tableHeader" : "tableCell",
@@ -2033,6 +2045,12 @@ export function htmlToKdoc(
           parsedHeight <= 2000
             ? parsedHeight
             : undefined;
+        const showLineNumbers = el.attrs["data-line-numbers"] === "true";
+        const rawHighlightLines = (el.attrs["data-highlight-lines"] ?? "")
+          .split(",")
+          .map((token) => Number.parseInt(token.trim(), 10))
+          .filter((n) => Number.isInteger(n) && n >= 1 && n <= 100000)
+          .slice(0, 200);
         const codeText = plainTextOfAst(codeEl ?? preEl ?? el).replace(
           /\r\n/g,
           "\n",
@@ -2047,6 +2065,10 @@ export function htmlToKdoc(
               ...(titleText ? { title: titleText } : {}),
               ...(collapsed ? { collapsed: true } : {}),
               ...(height !== undefined ? { height } : {}),
+              ...(showLineNumbers ? { showLineNumbers: true } : {}),
+              ...(rawHighlightLines.length > 0
+                ? { highlightLines: rawHighlightLines }
+                : {}),
             },
             content: codeText ? [{ type: "text", text: codeText }] : [],
           },

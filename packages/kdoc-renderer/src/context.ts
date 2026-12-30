@@ -85,6 +85,19 @@ export interface KdocEmbedResolution {
   href: string;
 }
 
+export interface KdocApiRefParameter {
+  name: string;
+  in: string;
+  required?: boolean;
+  schemaType?: string;
+  description?: string;
+}
+
+export interface KdocApiRefResponse {
+  status: string;
+  description?: string;
+}
+
 export interface KdocApiRefResolution {
   apiDefinitionId: string;
   operationId: string;
@@ -92,6 +105,12 @@ export interface KdocApiRefResolution {
   path?: string;
   summary?: string;
   apiName?: string;
+  description?: string;
+  deprecated?: boolean;
+  tags?: string[];
+  version?: string;
+  parameters?: KdocApiRefParameter[];
+  responses?: KdocApiRefResponse[];
   /** Same-Publication route of the referenced API page (reader hosts only). */
   href?: string;
 }

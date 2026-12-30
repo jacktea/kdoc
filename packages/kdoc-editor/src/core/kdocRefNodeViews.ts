@@ -1004,20 +1004,36 @@ export class ApiRefNodeView {
     path?: string;
     summary?: string;
     apiName?: string;
+    deprecated?: boolean;
+    parameters?: { name: string; in: string; required?: boolean }[];
   }) {
     this.dom.className = "kdoc-ref-card";
     this.dom.textContent = "";
+    const methodUpper = (resolved.method ?? "").trim().toUpperCase();
+    if (methodUpper) this.dom.setAttribute("data-api-method", methodUpper);
+    else this.dom.removeAttribute("data-api-method");
 
     const badge = document.createElement("span");
     badge.className = "kdoc-ref-badge";
-    badge.textContent = (resolved.method ?? "").trim().toUpperCase() || "API";
+    badge.textContent = methodUpper || "API";
 
     const title = document.createElement("span");
     title.className = "kdoc-ref-title";
 
     const pathCode = document.createElement("code");
-    pathCode.textContent = resolved.path?.trim() || resolved.operationId;
+    pathCode.textContent =
+      resolved.path?.trim() ||
+      resolved.operationId ||
+      resolved.apiName?.trim() ||
+      resolved.apiDefinitionId;
     title.append(pathCode);
+
+    if (resolved.deprecated) {
+      const dep = document.createElement("span");
+      dep.className = "kdoc-api-deprecated";
+      dep.textContent = "DEPRECATED";
+      title.append(dep);
+    }
 
     const metaParts: string[] = [];
     if (resolved.path?.trim() && resolved.operationId) {
@@ -1029,6 +1045,22 @@ export class ApiRefNodeView {
     if (metaParts.length > 0) {
       title.append(` · ${metaParts.join(" — ")}`);
     }
+    if (resolved.parameters && resolved.parameters.length > 0) {
+      const meta = document.createElement("span");
+      meta.className = "kdoc-api-meta";
+      for (const param of resolved.parameters) {
+        const chip = document.createElement("span");
+        chip.className = "kdoc-api-chip";
+        const nameCode = document.createElement("code");
+        nameCode.textContent = param.name;
+        chip.append(nameCode);
+        if (param.in) {
+          chip.append(` (${param.in}${param.required ? "*" : ""})`);
+        }
+        meta.append(chip);
+      }
+      title.append(meta);
+    }
 
     this.dom.append(badge, title);
   }
@@ -1038,7 +1070,7 @@ export class ApiRefNodeView {
     const resolver = this.hostRef.current?.apiRefs;
     const apiDefinitionId = attrString(this.node.attrs, "apiDefinitionId");
     const operationId = attrString(this.node.attrs, "operationId");
-    if (!resolver || !apiDefinitionId || !operationId) {
+    if (!resolver || !apiDefinitionId) {
       this.renderFallback();
       return;
     }

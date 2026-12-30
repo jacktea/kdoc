@@ -1,0 +1,15 @@
+{
+  "schema": "kdoc",
+  "version": 1,
+  "type": "document",
+  "content": [
+    {
+      "type": "embed",
+      "id": "emb-figma-bad",
+      "attrs": {
+        "provider": "figma",
+        "resourceId": "https://www.figma.com/design/AbCdEfGhIj123456"
+      }
+    }
+  ]
+}

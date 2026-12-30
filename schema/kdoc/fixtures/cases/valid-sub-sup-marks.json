@@ -1,0 +1,30 @@
+{
+  "schema": "kdoc",
+  "version": 1,
+  "type": "document",
+  "content": [
+    {
+      "type": "paragraph",
+      "id": "p-sub-sup",
+      "content": [
+        { "type": "text", "text": "H" },
+        { "type": "text", "text": "2", "marks": [{ "type": "sub" }] },
+        { "type": "text", "text": "O and E = mc" },
+        { "type": "text", "text": "2", "marks": [{ "type": "sup" }] },
+        {
+          "type": "text",
+          "text": "1",
+          "marks": [
+            { "type": "sup" },
+            { "type": "link", "attrs": { "href": "#fn-1" } }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "id": "fn-1",
+      "content": [{ "type": "text", "text": "Footnote note." }]
+    }
+  ]
+}

@@ -214,3 +214,5 @@ export {
   rewriteRouteToMarkdownHref,
 } from "./markdown.ts";
 export type { KdocMarkdownOptions, KdocSummaryOptions } from "./markdown.ts";
+export { createOpenApiRefResolver, parseOpenApiSpec } from "./openapi.ts";
+export type { ParsedOpenApiOperation, ParsedOpenApiSpec } from "./openapi.ts";

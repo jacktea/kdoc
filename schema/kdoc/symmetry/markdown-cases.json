@@ -49,6 +49,10 @@
     {
       "name": "empty_frontmatter_and_unclosed_math",
       "markdown": "---\n---\n\n$$\nE = mc^2"
+    },
+    {
+      "name": "table_with_column_alignment",
+      "markdown": "| Left | Center | Right | Default |\n| :--- | :---: | ---: | --- |\n| a | b | c | d |"
     }
   ]
 }

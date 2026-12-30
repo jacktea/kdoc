@@ -925,8 +925,12 @@ func (w *docWriter) writeTable(b *strings.Builder, blk transfer.ResolvedBlock, i
 				b.WriteString(`<w:p/>`)
 			} else {
 				cellAvailWidth := shrinkAvailWidth(tcWidth, 280)
+				cellContent := slot.cell.Content
+				if cellAlign, _ := slot.cell.Attrs["align"].(string); cellAlign == "left" || cellAlign == "center" || cellAlign == "right" {
+					cellContent = applyDefaultCellAlign(cellContent, cellAlign)
+				}
 				var cellBuf strings.Builder
-				w.writeCellBlocks(&cellBuf, slot.cell.Content, cellAvailWidth)
+				w.writeCellBlocks(&cellBuf, cellContent, cellAvailWidth)
 				b.WriteString(ensureCellEndsWithParagraph(cellBuf.String()))
 			}
 			b.WriteString(`</w:tc>`)
@@ -1085,6 +1089,24 @@ func rowHasHeaderCell(row transfer.ResolvedBlock) bool {
 		}
 	}
 	return false
+}
+
+func applyDefaultCellAlign(blocks []transfer.ResolvedBlock, align string) []transfer.ResolvedBlock {
+	out := make([]transfer.ResolvedBlock, len(blocks))
+	for i, blk := range blocks {
+		out[i] = blk
+		if blk.Type == "paragraph" || blk.Type == "heading" {
+			if existing, _ := blk.Attrs["align"].(string); existing == "" {
+				copied := make(map[string]any, len(blk.Attrs)+1)
+				for k, v := range blk.Attrs {
+					copied[k] = v
+				}
+				copied["align"] = align
+				out[i].Attrs = copied
+			}
+		}
+	}
+	return out
 }
 
 func (w *docWriter) locale() string {
@@ -1481,10 +1503,14 @@ func (w *docWriter) writeAPIRefBox(b *strings.Builder, blk transfer.ResolvedBloc
 		if title == "" {
 			title = apiID
 		}
+		summarySuffix := ""
+		if s := strings.TrimSpace(blk.APIInfo.Summary); s != "" {
+			summarySuffix = " — " + s
+		}
 		if blk.APIInfo.Method != "" && blk.APIInfo.Path != "" {
-			label = fmt.Sprintf("%s%s (%s %s)", prefix, title, blk.APIInfo.Method, blk.APIInfo.Path)
+			label = fmt.Sprintf("%s%s (%s %s)%s", prefix, title, blk.APIInfo.Method, blk.APIInfo.Path, summarySuffix)
 		} else {
-			label = prefix + title
+			label = prefix + title + summarySuffix
 		}
 	} else if opID != "" {
 		label = fmt.Sprintf("%s%s#%s", prefix, apiID, opID)
@@ -1503,6 +1529,15 @@ func (w *docWriter) writeEmbedBox(b *strings.Builder, blk transfer.ResolvedBlock
 	case "vimeo":
 		label = w.t("Vimeo 视频", "Vimeo Video")
 		href = "https://vimeo.com/" + resID
+	case "figma":
+		label = w.t("Figma 设计", "Figma Design")
+		href = "https://www.figma.com/" + resID
+	case "bilibili":
+		label = w.t("Bilibili 视频", "Bilibili Video")
+		href = "https://www.bilibili.com/video/" + resID
+	case "codesandbox":
+		label = w.t("CodeSandbox 示例", "CodeSandbox Demo")
+		href = "https://codesandbox.io/s/" + resID
 	default:
 		w.writeNeutralBox(b, w.t("嵌入内容不可用", "Embed unavailable"), indentTwips, ctx)
 		return
@@ -1802,6 +1837,10 @@ func buildRunPropsXML(marks []transfer.ResolvedMark, hyperlinkStyle bool) string
 			b.WriteString(`<w:i/>`)
 		case "underline":
 			b.WriteString(`<w:u w:val="single"/>`)
+		case "sub":
+			b.WriteString(`<w:vertAlign w:val="subscript"/>`)
+		case "sup":
+			b.WriteString(`<w:vertAlign w:val="superscript"/>`)
 		case "strike":
 			b.WriteString(`<w:strike/>`)
 		case "code":

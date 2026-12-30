@@ -1,0 +1,18 @@
+{
+  "schema": "kdoc",
+  "version": 1,
+  "type": "document",
+  "content": [
+    {
+      "type": "paragraph",
+      "id": "p-sub-bad",
+      "content": [
+        {
+          "type": "text",
+          "text": "2",
+          "marks": [{ "type": "sub", "attrs": { "offset": 1 } }]
+        }
+      ]
+    }
+  ]
+}

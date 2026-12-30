@@ -1,0 +1,15 @@
+{
+  "schema": "kdoc",
+  "version": 1,
+  "type": "document",
+  "content": [
+    {
+      "type": "codeBlock",
+      "id": "cb-sup-bad",
+      "attrs": { "language": "text" },
+      "content": [
+        { "type": "text", "text": "x2", "marks": [{ "type": "sup" }] }
+      ]
+    }
+  ]
+}

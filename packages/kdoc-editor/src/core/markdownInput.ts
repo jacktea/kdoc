@@ -195,6 +195,22 @@ export const MARKDOWN_INPUT_PRIORITIES: readonly MarkdownSyntaxPriorityItem[] =
       trigger: "[label](href)",
       requiresMarks: ["link"],
     },
+    {
+      step: 3,
+      priority: 19,
+      id: "sub",
+      label: "下标",
+      trigger: "~text~",
+      requiresMarks: ["sub"],
+    },
+    {
+      step: 3,
+      priority: 20,
+      id: "sup",
+      label: "上标",
+      trigger: "^text^",
+      requiresMarks: ["sup"],
+    },
   ] as const;
 
 const MAX_SAFE_LIST_START = 9_007_199_254_740_991;
@@ -1058,6 +1074,32 @@ function createInlineMarkdownInputRules(schema: Schema): InputRule[] {
         allowOuterWhitespace: false,
         isValidPrefix: notInBacktickAnd((before) => !before.endsWith("~")),
         marks: () => [{ type: strikeType }],
+      }),
+    );
+  }
+
+  if (marks.sub) {
+    const subType = marks.sub;
+    rules.push(
+      createInlineMarkInputRule({
+        pattern: /~([^\s~\n]+)~$/,
+        openLength: 1,
+        allowOuterWhitespace: false,
+        isValidPrefix: notInBacktickAnd((before) => !before.endsWith("~")),
+        marks: () => [{ type: subType }],
+      }),
+    );
+  }
+
+  if (marks.sup) {
+    const supType = marks.sup;
+    rules.push(
+      createInlineMarkInputRule({
+        pattern: /\^([^\s^\n]+)\^$/,
+        openLength: 1,
+        allowOuterWhitespace: false,
+        isValidPrefix: notInBacktickAnd((before) => !before.endsWith("^")),
+        marks: () => [{ type: supType }],
       }),
     );
   }

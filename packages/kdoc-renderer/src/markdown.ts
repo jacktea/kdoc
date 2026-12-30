@@ -193,6 +193,8 @@ function applyMarks(
         break;
       case "underline":
       case "textStyle":
+      case "sub":
+      case "sup":
         // Natural degradation in pure Markdown without injecting raw HTML tags.
         result = applyNaturalDegradationMark(result);
         break;
@@ -293,6 +295,22 @@ function embedHref(attrs: Record<string, unknown>): string | null {
   }
   if (attrs.provider === "vimeo" && /^[1-9][0-9]{0,11}$/.test(resourceId)) {
     return `https://vimeo.com/${encodeURIComponent(resourceId)}`;
+  }
+  if (
+    attrs.provider === "figma" &&
+    /^(?:file|design|proto|board)\/[A-Za-z0-9]{10,64}$/.test(resourceId)
+  ) {
+    const [kind, key] = resourceId.split("/");
+    return `https://www.figma.com/${kind}/${encodeURIComponent(key)}`;
+  }
+  if (attrs.provider === "bilibili" && /^BV[0-9A-Za-z]{10}$/.test(resourceId)) {
+    return `https://www.bilibili.com/video/${encodeURIComponent(resourceId)}`;
+  }
+  if (
+    attrs.provider === "codesandbox" &&
+    /^[A-Za-z0-9][A-Za-z0-9_-]{2,63}$/.test(resourceId)
+  ) {
+    return `https://codesandbox.io/s/${encodeURIComponent(resourceId)}`;
   }
   return null;
 }
@@ -435,6 +453,23 @@ function renderTableMarkdown(
   }
 
   const cols = Math.max(1, maxCols);
+  const colAligns: string[] = Array.from({ length: cols }, () => "");
+  if (rows.length > 0) {
+    let cIdx = 0;
+    for (const cell of rows[0]?.content ?? []) {
+      const colspan = tableSpan(cell.attrs?.colspan) ?? 1;
+      const align =
+        cell.attrs?.align === "left" ||
+        cell.attrs?.align === "center" ||
+        cell.attrs?.align === "right"
+          ? cell.attrs.align
+          : "";
+      for (let dc = 0; dc < colspan && cIdx + dc < cols; dc += 1) {
+        if (!colAligns[cIdx + dc]) colAligns[cIdx + dc] = align;
+      }
+      cIdx += colspan;
+    }
+  }
   const formatRow = (cells: string[]): string => {
     const padded: string[] = [];
     for (let i = 0; i < cols; i += 1) {
@@ -442,7 +477,17 @@ function renderTableMarkdown(
     }
     return `| ${padded.join(" | ")} |`;
   };
-  const sep = `| ${Array.from({ length: cols }, () => "---").join(" | ")} |`;
+  const sep = `| ${colAligns
+    .map((align) =>
+      align === "left"
+        ? ":---"
+        : align === "center"
+          ? ":---:"
+          : align === "right"
+            ? "---:"
+            : "---",
+    )
+    .join(" | ")} |`;
   const out = [formatRow(grid[0] ?? []), sep];
   for (const row of grid.slice(1)) {
     out.push(formatRow(row));

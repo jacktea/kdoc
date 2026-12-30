@@ -501,6 +501,44 @@
   word-break: break-word;
 }
 
+.kdoc-body .kdoc-code-line {
+  display: inline-block;
+  min-width: 100%;
+  padding-inline: 0.25rem;
+  border-radius: 3px;
+}
+
+.kdoc-body .kdoc-code-line[data-highlighted="true"] {
+  background: color-mix(in srgb, var(--kdoc-brand) 10%, transparent);
+}
+
+.kdoc-body .kdoc-code[data-line-numbers="true"] .kdoc-code-line::before {
+  content: attr(data-line);
+  display: inline-block;
+  min-width: 2.2em;
+  margin-right: 0.9em;
+  text-align: right;
+  color: var(--kdoc-code-muted);
+  user-select: none;
+  opacity: 0.72;
+}
+
+.kdoc-body .kdoc-sub,
+.kdoc-body .kdoc-sup {
+  font-size: 0.75em;
+  line-height: 0;
+  position: relative;
+  vertical-align: baseline;
+}
+
+.kdoc-body .kdoc-sub {
+  bottom: -0.25em;
+}
+
+.kdoc-body .kdoc-sup {
+  top: -0.45em;
+}
+
 @media print {
   .kdoc-body .kdoc-code[data-collapsed="true"] .kdoc-code-scroll {
     display: block !important;
@@ -1487,6 +1525,54 @@
 
 .kdoc-body .kdoc-ref-arrow {
   color: var(--kdoc-muted);
+}
+
+.kdoc-body .kdoc-api-deprecated {
+  margin-left: 0.45rem;
+  font-size: 0.65rem;
+  font-weight: 700;
+  color: #b45309;
+  background: #fef3c7;
+  border-radius: 3px;
+  padding: 0.08rem 0.35rem;
+}
+
+.kdoc-body .kdoc-api-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-top: 0.35rem;
+  font-weight: 400;
+  font-size: 0.75rem;
+  color: var(--kdoc-muted);
+}
+
+.kdoc-body .kdoc-api-chip {
+  background: var(--kdoc-inline-bg);
+  border: 1px solid var(--kdoc-inline-border);
+  border-radius: 3px;
+  padding: 0.06rem 0.35rem;
+}
+
+.kdoc-body .kdoc-ref-card[data-api-method="GET"] .kdoc-ref-badge {
+  color: #047857;
+  background: #ecfdf5;
+}
+
+.kdoc-body .kdoc-ref-card[data-api-method="POST"] .kdoc-ref-badge {
+  color: #1d4ed8;
+  background: #eff6ff;
+}
+
+.kdoc-body .kdoc-ref-card[data-api-method="PUT"] .kdoc-ref-badge,
+.kdoc-body .kdoc-ref-card[data-api-method="PATCH"] .kdoc-ref-badge {
+  color: #b45309;
+  background: #fffbeb;
+}
+
+.kdoc-body .kdoc-ref-card[data-api-method="DELETE"] .kdoc-ref-badge {
+  color: #b91c1c;
+  background: #fef2f2;
 }
 
 /* ADR-055: a documentRef marker shows the referenced block's text in a

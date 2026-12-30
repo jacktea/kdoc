@@ -32,7 +32,7 @@ ID 词法为 `^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`，是不透明标识，不限�
 | heading                 | 0..N inline                                  | 必填 `level`（整数 1..6）；可选 `align`（`left`/`center`/`right`/`justify`）、`indent`（整数 1..6）、`numbering`（布尔）、`numberingStart`（正整数 1..9007199254740991）                                                            |
 | paragraph               | 0..N inline                                  | 可省略；可选 `align`、`indent`（整数 1..6）                                                                                                                                                                                         |
 | blockquote              | 1..N `block`                                 | 不允许                                                                                                                                                                                                                              |
-| codeBlock               | 0..N 无 Marks 的 `codeText`（`type:"text"`） | `attrs` 必填（可 `{}`）；可选 `language`（1..64 位字母/数字/`_+.#-`）、`wrap`（布尔）、`title`（≤200 字符）、`collapsed`（布尔）、`height`（整数 px 80..2000）                                                                      |
+| codeBlock               | 0..N 无 Marks 的 `codeText`（`type:"text"`） | `attrs` 必填（可 `{}`）；可选 `language`（1..64 位字母/数字/`_+.#-`）、`wrap`（布尔）、`title`（≤200 字符）、`collapsed`（布尔）、`height`（整数 px 80..2000）、`showLineNumbers`（布尔）、`highlightLines`（1..200 项整数数组，每项 1..100000） |
 | divider                 | 不允许                                       | 不允许                                                                                                                                                                                                                              |
 | bulletList              | 1..N `listItem`                              | 不允许                                                                                                                                                                                                                              |
 | orderedList             | 1..N `listItem`                              | 必填 `start`（正整数）                                                                                                                                                                                                              |
@@ -43,7 +43,7 @@ ID 词法为 `^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`，是不透明标识，不限�
 | attachment              | 不允许                                       | 必填 `assetId`                                                                                                                                                                                                                      |
 | table                   | 1..N `tableRow`                              | 可省略；可选外框 `borderStyle`（`none`/`solid`/`dashed`/`dotted`）、`borderWidth`（1..8）、`borderColor`（6 位 hex）、`borderOpacity`（1..100）                                                                                     |
 | tableRow                | 1..N `tableCell` / `tableHeader`             | 不允许                                                                                                                                                                                                                              |
-| tableCell / tableHeader | 1..N `block`                                 | 可选 `colspan`/`rowspan`（1..1000）、`colwidth`（非空整数数组，每项 1..2000，按跨列各列给出宽度）、`backgroundColor`（6 位 hex）、`backgroundOpacity`（1..100）与四边边框 `borderStyle`/`borderWidth`/`borderColor`/`borderOpacity` |
+| tableCell / tableHeader | 1..N `block`                                 | 可选 `colspan`/`rowspan`（1..1000）、`colwidth`（非空整数数组，每项 1..2000，按跨列各列给出宽度）、`backgroundColor`（6 位 hex）、`backgroundOpacity`（1..100）、四边边框 `borderStyle`/`borderWidth`/`borderColor`/`borderOpacity` 与水平对齐 `align`（`left`/`center`/`right`） |
 | callout                 | 1..N `block`                                 | 必填 `kind`（`info`/`tip`/`warning`/`danger`）                                                                                                                                                                                      |
 | steps                   | 1..N `step`                                  | 不允许                                                                                                                                                                                                                              |
 | step                    | 1..N `block`                                 | 不允许                                                                                                                                                                                                                              |
@@ -56,7 +56,7 @@ ID 词法为 `^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`，是不透明标识，不限�
 | documentRef             | 不允许                                       | 必填 `documentId`；可选 `blockId`（语义校验要求写入时非空）                                                                                                                                                                         |
 | documentInclude         | 不允许                                       | 必填 `documentId`；可选 `blockId`、正整数 `revision`、`headingOffset`（0..5，省略为 0）                                                                                                                                             |
 | apiRef                  | 不允许                                       | 必填 `apiDefinitionId`；可选非空字符串 `operationId`                                                                                                                                                                                |
-| embed                   | 不允许                                       | 必填 `provider` + `resourceId`：`youtube`（11 位字母/数字/`_`/`-`）或 `vimeo`（1..12 位正十进制数字字符串）                                                                                                                         |
+| embed                   | 不允许                                       | 必填 `provider` + `resourceId`：`youtube`（11 位字母/数字/`_`/`-`）、`vimeo`（1..12 位正十进制数字字符串）、`figma`（`^(?:file\|design\|proto\|board)/[A-Za-z0-9]{10,64}$`）、`bilibili`（`^BV[0-9A-Za-z]{10}$`）或 `codesandbox`（`^[A-Za-z0-9][A-Za-z0-9_-]{2,63}$`） |
 | mathBlock               | 不允许                                       | 必填字符串 `latex`；可选 `align`（`left`/`center`/`right`，省略为 center）                                                                                                                                                          |
 | mermaidBlock            | 不允许                                       | 必填字符串 `code`；可选 `align`（同上）                                                                                                                                                                                             |
 | drawingBlock            | 不允许                                       | 必填 `drawingId`、正整数 `version`；可选 `title`（≤200 字符）、`width`（1..2000）、`align`（省略为 center）                                                                                                                         |
@@ -86,11 +86,11 @@ ID 词法为 `^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`，是不透明标识，不限�
 
 ## Marks 与文本格式
 
-仅 `text` 节点可以携带 Marks，共 9 类，均为封闭对象：
+仅 `text` 节点可以携带 Marks，共 11 类，均为封闭对象：
 
-| Mark                                                | attrs                                                                                                                                             |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bold` / `italic` / `underline` / `strike` / `code` | 不允许                                                                                                                                            |
+| Mark                                                               | attrs                                                                                                                                             |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bold` / `italic` / `underline` / `strike` / `code` / `sub` / `sup` | 不允许                                                                                                                                            |
 | `link`                                              | 必填 `href`：小写 `http://`、`https://`、`mailto:` 或 `#块ID`；拒绝协议相对地址、`javascript:`/`data:`、空白、尖括号、双引号与反斜线              |
 | `highlight`                                         | 可选 `attrs`：`color`（6 位 hex，`^#[0-9a-fA-F]{6}$`）、`opacity`（整数 1..100）；省略 `attrs` 使用消费端受控默认样式                             |
 | `documentLink`                                      | 必填 `occurrenceId`、`documentId`；可选 `blockId`。同一 `occurrenceId` 必须对应单个文本块内相邻且目标一致的连续文本范围，且不能与任何 `link` 重叠 |
@@ -136,7 +136,7 @@ Marks 顺序不定义样式优先级；Schema 不合并重复 Marks。`codeBlock
 - Go：[kdoc](../../kdoc) 包使用 `kdoc.NewFormal()`，提供 `Validate`、`ValidateStructure`、`ValidateIntegrity`。
 - `ValidateIntegrity` 用于已存内容兼容性：包含结构、重复块 ID 与 `documentLink` occurrence 检查，但排除写时新增的 `documentRef.blockId` 与嵌套限制。
 
-诊断按 JSON Pointer 排序：数字段优先并按整数值比较，同值按原 token 的 UTF-8 字节比较；其他段按 UTF-8 字节比较，短前缀优先。共享矩阵当前包含 157 条校验用例（4 条基线 + 153 条参数化用例）与 23 条迁移用例，TS/Go 双端必须给出完全一致的结论与诊断。
+诊断按 JSON Pointer 排序：数字段优先并按整数值比较，同值按原 token 的 UTF-8 字节比较；其他段按 UTF-8 字节比较，短前缀优先。共享矩阵当前包含 170 条校验用例（4 条基线 + 166 条参数化用例）与 24 条迁移用例，TS/Go 双端必须给出完全一致的结论与诊断。
 
 最小示例见 [valid.json](examples/valid.json) 与 [invalid.json](examples/invalid.json)；完整用例在 [fixtures/cases.json](fixtures/cases.json)（`fixtures/cases/` 下的文件必须在该文件中登记）。
 

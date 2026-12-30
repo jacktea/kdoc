@@ -15,9 +15,18 @@ import (
 	"github.com/jacktea/kdoc/transfer/epub"
 	"github.com/jacktea/kdoc/transfer/markdown"
 	"github.com/jacktea/kdoc/transfer/nativepkg"
+	"github.com/jacktea/kdoc/transfer/openapi"
 	"github.com/jacktea/kdoc/transfer/reqif"
 	"github.com/jacktea/kdoc/transfer/typst"
 )
+
+type stringListFlag []string
+
+func (s *stringListFlag) String() string { return strings.Join(*s, ",") }
+func (s *stringListFlag) Set(v string) error {
+	*s = append(*s, v)
+	return nil
+}
 
 type exportSourceDoc struct {
 	id    string
@@ -44,6 +53,10 @@ func runExport(env ioEnv, args []string) int {
 	title := fs.String("title", "", "override exported document/book title")
 	typstBin := fs.String("typst-bin", "", "path to external typst binary (for --to pdf)")
 	fontDir := fs.String("font-dir", "", "optional font directory passed to typst (for --to pdf)")
+	templateFlag := fs.String("template", "", "built-in Typst template name or path to custom .typ template")
+	themeFlag := fs.String("theme", "", "path to JSON or YAML Typst theme file")
+	var openAPIFlags stringListFlag
+	fs.Var(&openAPIFlags, "openapi", "OpenAPI 3.x spec for apiRef resolution: [apiDefId=]path (repeatable)")
 	jsonMode := fs.Bool("json", false, "output JSON metadata (requires -o for binary exports)")
 	pos, err := parseArgsInterspersed(fs, args)
 	if err != nil {
@@ -67,12 +80,21 @@ func runExport(env ioEnv, args []string) int {
 	}
 
 	ctx := context.Background()
-	src, code := loadExportInput(ctx, env, *jsonMode, inputPath, *title)
+	openAPIReg, err := loadOpenAPIRegistry(openAPIFlags)
+	if err != nil {
+		return emitError(env, *jsonMode, "OPENAPI_ERROR", err.Error(), "", exitRuntime)
+	}
+	src, code := loadExportInput(ctx, env, *jsonMode, inputPath, *title, openAPIReg)
 	if code != exitOK {
 		return code
 	}
 	if src.closer != nil {
 		defer func() { _ = src.closer() }()
+	}
+
+	typstTheme, customTpl, pdfTplPreset, err := loadTypstCustomization(*templateFlag, *themeFlag)
+	if err != nil {
+		return emitError(env, *jsonMode, "TEMPLATE_ERROR", err.Error(), "", exitRuntime)
 	}
 
 	var (
@@ -112,7 +134,14 @@ func runExport(env ioEnv, args []string) int {
 		isBinary = true
 
 	case "typst":
-		typOpts := typst.Options{SingleDocument: src.singleDoc}
+		typOpts := typst.Options{
+			SingleDocument: src.singleDoc,
+			Theme:          typstTheme,
+			CustomTemplate: customTpl,
+		}
+		if pdfTplPreset != nil {
+			typOpts.PdfOptions = &transfer.PDFOptions{Template: pdfTplPreset}
+		}
 		if !src.singleDoc && src.resolver != nil && src.bundle.SpaceCoverImageAssetID != "" {
 			typOpts.CoverImageAsset = transfer.ResolveOptionalCoverAsset(ctx, src.resolver, src.bundle.SpaceCoverImageAssetID, "cover image", src.bundle)
 		}
@@ -184,7 +213,15 @@ func runExport(env ioEnv, args []string) int {
 			BinPath: bin,
 			FontDir: *fontDir,
 		})
-		res, err := typst.ExportPDF(ctx, src.bundle, typst.Options{SingleDocument: src.singleDoc}, src.resolver, compiler)
+		typOpts := typst.Options{
+			SingleDocument: src.singleDoc,
+			Theme:          typstTheme,
+			CustomTemplate: customTpl,
+		}
+		if pdfTplPreset != nil {
+			typOpts.PdfOptions = &transfer.PDFOptions{Template: pdfTplPreset}
+		}
+		res, err := typst.ExportPDF(ctx, src.bundle, typOpts, src.resolver, compiler)
 		if err != nil {
 			if errors.Is(err, typst.ErrRendererUnavailable) {
 				return emitError(
@@ -319,9 +356,9 @@ func isTypstDirTarget(output string) bool {
 	return false
 }
 
-func loadExportInput(ctx context.Context, env ioEnv, jsonMode bool, inputPath, titleOverride string) (*exportInput, int) {
+func loadExportInput(ctx context.Context, env ioEnv, jsonMode bool, inputPath, titleOverride string, openAPIReg *openapi.Registry) (*exportInput, int) {
 	if inputPath != "-" && strings.EqualFold(filepath.Ext(inputPath), ".dfpkg") {
-		return loadDfpkgExportInput(ctx, env, jsonMode, inputPath, titleOverride)
+		return loadDfpkgExportInput(ctx, env, jsonMode, inputPath, titleOverride, openAPIReg)
 	}
 
 	raw, err := readInput(env, inputPath)
@@ -347,6 +384,10 @@ func loadExportInput(ctx context.Context, env ioEnv, jsonMode bool, inputPath, t
 		}
 	}
 
+	var resolver transfer.Resolver
+	if openAPIReg != nil {
+		resolver = openAPIReg.AsResolver(nil)
+	}
 	dc := &transfer.DocumentContent{
 		DocumentID: "doc-1",
 		Locale:     "en",
@@ -354,19 +395,20 @@ func loadExportInput(ctx context.Context, env ioEnv, jsonMode bool, inputPath, t
 		Slug:       "document",
 		Body:       doc,
 	}
-	bundle, err := transfer.BuildSingleDocumentBundle(ctx, dc, nil)
+	bundle, err := transfer.BuildSingleDocumentBundle(ctx, dc, resolver)
 	if err != nil {
 		return nil, emitError(env, jsonMode, "EXPORT_ERROR", err.Error(), "", exitRuntime)
 	}
 	return &exportInput{
 		bundle:    bundle,
+		resolver:  resolver,
 		singleDoc: true,
 		title:     docTitle,
 		docs:      []exportSourceDoc{{id: dc.DocumentID, title: docTitle, body: doc}},
 	}, exitOK
 }
 
-func loadDfpkgExportInput(ctx context.Context, env ioEnv, jsonMode bool, path, titleOverride string) (*exportInput, int) {
+func loadDfpkgExportInput(ctx context.Context, env ioEnv, jsonMode bool, path, titleOverride string, openAPIReg *openapi.Registry) (*exportInput, int) {
 	arch, closer, err := nativepkg.OpenArchiveFile(path, nil)
 	if err != nil {
 		var pe *nativepkg.PackageError
@@ -382,7 +424,10 @@ func loadDfpkgExportInput(ctx context.Context, env ioEnv, jsonMode bool, path, t
 		return nil
 	}
 
-	resolver := buildArchiveResolver(arch)
+	var resolver transfer.Resolver = buildArchiveResolver(arch)
+	if openAPIReg != nil {
+		resolver = openAPIReg.AsResolver(resolver)
+	}
 	primaryLocale := "en"
 	if len(arch.Manifest.Locales) > 0 && arch.Manifest.Locales[0] != "" {
 		primaryLocale = arch.Manifest.Locales[0]
@@ -660,4 +705,75 @@ func derefString(s *string) string {
 		return ""
 	}
 	return *s
+}
+
+func loadOpenAPIRegistry(entries []string) (*openapi.Registry, error) {
+	if len(entries) == 0 {
+		return nil, nil
+	}
+	reg := openapi.NewRegistry()
+	for _, rawEntry := range entries {
+		entry := strings.TrimSpace(rawEntry)
+		if entry == "" {
+			continue
+		}
+		var apiDefID, specPath string
+		if eq := strings.IndexByte(entry, '='); eq > 0 {
+			apiDefID = strings.TrimSpace(entry[:eq])
+			specPath = strings.TrimSpace(entry[eq+1:])
+		} else {
+			specPath = entry
+			base := filepath.Base(specPath)
+			apiDefID = strings.TrimSuffix(base, filepath.Ext(base))
+		}
+		data, err := os.ReadFile(specPath)
+		if err != nil {
+			return nil, fmt.Errorf("read OpenAPI spec %q: %w", specPath, err)
+		}
+		if _, err := reg.RegisterBytes(apiDefID, data); err != nil {
+			return nil, fmt.Errorf("parse OpenAPI spec %q: %w", specPath, err)
+		}
+	}
+	return reg, nil
+}
+
+func loadTypstCustomization(templateSpec, themePath string) (*typst.Theme, *typst.CustomTemplate, *transfer.PDFTemplate, error) {
+	var theme *typst.Theme
+	if tp := strings.TrimSpace(themePath); tp != "" {
+		raw, err := os.ReadFile(tp)
+		if err != nil {
+			return nil, nil, nil, fmt.Errorf("read theme %q: %w", tp, err)
+		}
+		ext := strings.ToLower(filepath.Ext(tp))
+		if ext == ".yaml" || ext == ".yml" {
+			theme, err = typst.ParseThemeYAML(raw)
+		} else {
+			theme, err = typst.ParseThemeJSON(raw)
+		}
+		if err != nil {
+			return nil, nil, nil, err
+		}
+	}
+
+	var custom *typst.CustomTemplate
+	var preset *transfer.PDFTemplate
+	if ts := strings.TrimSpace(templateSpec); ts != "" {
+		candidate := transfer.PDFTemplate(ts)
+		if candidate.Valid() {
+			preset = &candidate
+		} else {
+			raw, err := os.ReadFile(ts)
+			if err != nil {
+				return nil, nil, nil, fmt.Errorf("read custom template %q: %w", ts, err)
+			}
+			custom = &typst.CustomTemplate{
+				Name:   filepath.Base(ts),
+				Source: string(raw),
+			}
+			if err := custom.Validate(); err != nil {
+				return nil, nil, nil, err
+			}
+		}
+	}
+	return theme, custom, preset, nil
 }

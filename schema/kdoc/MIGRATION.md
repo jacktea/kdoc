@@ -75,7 +75,13 @@ format includes:
 - optional `highlight` attrs (`color` 6-digit hex, `opacity` 1..100); a
   highlight without `attrs` keeps its consumer-controlled default style;
 - the closed `documentLink` mark (`occurrenceId`, `documentId`, optional
-  `blockId`), with occurrence consistency checked after structural validation.
+  `blockId`), with occurrence consistency checked after structural validation;
+- closed `sub` and `sup` marks (no `attrs`);
+- optional `tableCell`/`tableHeader` `align` (`left`/`center`/`right`);
+- optional `codeBlock` `showLineNumbers` (boolean) and `highlightLines`
+  (1..200 integers in `1..100000`, without `uniqueItems`);
+- additional closed `embed` providers: `figma`, `bilibili`, and `codesandbox`
+  (see [ADR-0003](../../docs/adr/0003-kdoc-schema-evolution.md)).
 
 These additions are still **version 1**: the envelope, all pre-existing nodes/
 attrs/marks, and every dispatch rule above are unchanged. There is no source
@@ -105,13 +111,14 @@ migration-specific alternative sorting.
 
 ## Verification and future versions
 
-[23 shared cases](migration/cases.json) pin dispatch, exact status/messages/
+[24 shared cases](migration/cases.json) pin dispatch, exact status/messages/
 paths, current output equality, and input purity on both ends. They cover rich
-current content, invalid envelopes/versions, future bodies, and current
-unknown/duplicate structures. Both TS and Go also run migration over all 157
-shared validator fixtures, preserving valid current JSON and exact validator
-issues for invalid current fixtures. A future-version fixture deliberately
-receives `unsupported_version` instead of a V1 const error.
+current content, V1.x additive extensions, invalid envelopes/versions, future
+bodies, and current unknown/duplicate structures. Both TS and Go also run
+migration over all 170 shared validator fixtures, preserving valid current JSON
+and exact validator issues for invalid current fixtures. A future-version
+fixture deliberately receives `unsupported_version` instead of a V1 const
+error.
 
 ```bash
 pnpm test:contracts   # TS/Go migration matrix agreement and fixture discovery

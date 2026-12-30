@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -36,6 +37,54 @@ func assertJSONErrorEnvelope(t *testing.T, raw, wantCode string) {
 	}
 	if env.Error.Message == "" {
 		t.Fatalf("expected non-empty error.message in JSON error envelope, got %q", raw)
+	}
+}
+
+func TestExportWithThemeCustomTemplateAndOpenAPI(t *testing.T) {
+	dir := t.TempDir()
+	docPath := filepath.Join(dir, "doc.json")
+	if err := os.WriteFile(docPath, []byte(`{
+		"schema":"kdoc","version":1,"type":"document",
+		"content":[
+			{"type":"heading","id":"h1","attrs":{"level":1},"content":[{"type":"text","text":"API Guide"}]},
+			{"type":"apiRef","id":"a1","attrs":{"apiDefinitionId":"orders","operationId":"getOrder"}}
+		]
+	}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	specPath := filepath.Join(dir, "orders.yaml")
+	if err := os.WriteFile(specPath, []byte("openapi: \"3.0.3\"\ninfo:\n  title: Orders\npaths:\n  /orders/{id}:\n    get:\n      operationId: getOrder\n      summary: Get single order\n      responses:\n        \"200\":\n          description: OK\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	themePath := filepath.Join(dir, "theme.json")
+	if err := os.WriteFile(themePath, []byte(`{"accentColor":"#7C3AED","headerLeft":"ACME"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tplPath := filepath.Join(dir, "brand.typ")
+	if err := os.WriteFile(tplPath, []byte("#import \"/template-base.typ\" as base\n// brand-wrapper-marker\n#let docfabric-handbook(..args) = base.docfabric-handbook(..args)\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	code, mdOut, errOut := execCLI(t, []string{"export", docPath, "--to", "markdown", "--openapi", "orders=" + specPath}, "")
+	if code != exitOK || !strings.Contains(mdOut, "Get single order") {
+		t.Fatalf("markdown export with --openapi failed (%d): out=%s err=%s", code, mdOut, errOut)
+	}
+
+	code, typOut, errOut := execCLI(t, []string{"export", docPath, "--to", "typst", "--theme", themePath, "--template", tplPath, "--openapi", "orders=" + specPath}, "")
+	if code != exitOK || !strings.Contains(typOut, `accent-color: "#7C3AED"`) || !strings.Contains(typOut, `header-left: "ACME"`) || !strings.Contains(typOut, "Get single order") {
+		t.Fatalf("typst export with theme/template/openapi failed (%d): out=%s err=%s", code, typOut, errOut)
+	}
+
+	if _, err := exec.LookPath("typst"); err == nil {
+		pdfPath := filepath.Join(dir, "out.pdf")
+		code, _, pdfErr := execCLI(t, []string{"export", docPath, "--to", "pdf", "--theme", themePath, "--template", tplPath, "--openapi", "orders=" + specPath, "-o", pdfPath}, "")
+		if code != exitOK {
+			t.Fatalf("pdf export with aliased custom template failed (%d): err=%s", code, pdfErr)
+		}
+		pdfBytes, err := os.ReadFile(pdfPath)
+		if err != nil || !bytes.HasPrefix(pdfBytes, []byte("%PDF-")) {
+			t.Fatalf("expected valid PDF output, err=%v len=%d", err, len(pdfBytes))
+		}
 	}
 }
 

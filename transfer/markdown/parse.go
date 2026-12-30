@@ -1196,6 +1196,7 @@ func (b *kdocBuilder) convertTable(tbl *extast.Table) []any {
 			continue
 		}
 		cells := make([]any, 0)
+		colIdx := 0
 		for cellNode := rowNode.FirstChild(); cellNode != nil; cellNode = cellNode.NextSibling() {
 			cellType := "tableCell"
 			if isHeader {
@@ -1207,11 +1208,32 @@ func (b *kdocBuilder) convertTable(tbl *extast.Table) []any {
 			if len(cellBlocks) == 0 {
 				cellBlocks = []any{b.emptyParagraph()}
 			}
-			cells = append(cells, map[string]any{
+			cellObj := map[string]any{
 				"type":    cellType,
 				"id":      b.ids.NextBlockID(),
 				"content": cellBlocks,
-			})
+			}
+			if tc, ok := cellNode.(*extast.TableCell); ok {
+				switch tc.Alignment {
+				case extast.AlignLeft:
+					cellObj["attrs"] = map[string]any{"align": "left"}
+				case extast.AlignCenter:
+					cellObj["attrs"] = map[string]any{"align": "center"}
+				case extast.AlignRight:
+					cellObj["attrs"] = map[string]any{"align": "right"}
+				}
+			} else if colIdx < len(tbl.Alignments) {
+				switch tbl.Alignments[colIdx] {
+				case extast.AlignLeft:
+					cellObj["attrs"] = map[string]any{"align": "left"}
+				case extast.AlignCenter:
+					cellObj["attrs"] = map[string]any{"align": "center"}
+				case extast.AlignRight:
+					cellObj["attrs"] = map[string]any{"align": "right"}
+				}
+			}
+			cells = append(cells, cellObj)
+			colIdx++
 		}
 		if len(cells) == 0 {
 			continue

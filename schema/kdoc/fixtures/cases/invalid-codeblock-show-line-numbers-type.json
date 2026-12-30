@@ -1,0 +1,13 @@
+{
+  "schema": "kdoc",
+  "version": 1,
+  "type": "document",
+  "content": [
+    {
+      "type": "codeBlock",
+      "id": "cb-ln-bad",
+      "attrs": { "showLineNumbers": "yes" },
+      "content": [{ "type": "text", "text": "x" }]
+    }
+  ]
+}

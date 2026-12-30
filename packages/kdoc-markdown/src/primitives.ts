@@ -18,8 +18,10 @@ export const MARK_ORDER: Record<string, number> = {
   strike: 4,
   highlight: 5,
   underline: 6,
-  textStyle: 7,
-  link: 8,
+  sub: 7,
+  sup: 8,
+  textStyle: 9,
+  link: 10,
 };
 
 /** Unknown marks sort last; `strong`/`em` are aliases of `bold`/`italic`. */
@@ -32,7 +34,7 @@ export function markOrder(type: string): number {
  * Both serializers drop `underline` instead of injecting raw HTML so the
  * reader-facing Markdown stays portable.
  */
-export const NATURAL_DEGRADATION_MARKS = new Set(["underline"]);
+export const NATURAL_DEGRADATION_MARKS = new Set(["underline", "sub", "sup"]);
 
 export function applyNaturalDegradationMark(text: string): string {
   return text;

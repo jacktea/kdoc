@@ -134,6 +134,8 @@ function applyMark(text: string, mark: NormalizedMark): string {
     case "strike":
       return `~~${text}~~`;
     case "underline":
+    case "sub":
+    case "sup":
       return applyNaturalDegradationMark(text);
     case "highlight": {
       const parts: string[] = [];
@@ -339,6 +341,13 @@ function serializeTableCell(
   ) {
     meta.push(`bgOpacity=${attrs.backgroundOpacity}`);
   }
+  if (
+    attrs.align === "left" ||
+    attrs.align === "center" ||
+    attrs.align === "right"
+  ) {
+    meta.push(`align=${attrs.align}`);
+  }
   meta.push(...borderMetaTokens(attrs));
   const text = parts.join("<br>").trim();
   return { text, meta };
@@ -364,7 +373,42 @@ function serializeTable(
     return `| ${out.join(" | ")} |`;
   };
   const headerLine = padRow(serializedRows[0] ?? []);
-  const sepLine = `| ${Array.from({ length: maxCols }, () => "---").join(" | ")} |`;
+  const colAligns = Array.from({ length: maxCols }, () => "");
+  if (rows.length > 0) {
+    let cIdx = 0;
+    for (const cell of rows[0]?.content ?? []) {
+      const rawSpan = (cell.attrs as Record<string, unknown> | undefined)
+        ?.colspan;
+      const colspan =
+        typeof rawSpan === "number" &&
+        Number.isInteger(rawSpan) &&
+        rawSpan >= 2 &&
+        rawSpan <= 1000
+          ? rawSpan
+          : 1;
+      const rawAlign = (cell.attrs as Record<string, unknown> | undefined)
+        ?.align;
+      const align =
+        rawAlign === "left" || rawAlign === "center" || rawAlign === "right"
+          ? rawAlign
+          : "";
+      for (let dc = 0; dc < colspan && cIdx + dc < maxCols; dc += 1) {
+        if (!colAligns[cIdx + dc]) colAligns[cIdx + dc] = align;
+      }
+      cIdx += colspan;
+    }
+  }
+  const sepLine = `| ${colAligns
+    .map((align) =>
+      align === "left"
+        ? ":---"
+        : align === "center"
+          ? ":---:"
+          : align === "right"
+            ? "---:"
+            : "---",
+    )
+    .join(" | ")} |`;
   const bodyLines = serializedRows.slice(1).map(padRow);
 
   const cellMetaNotes: string[] = [];
