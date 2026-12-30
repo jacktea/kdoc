@@ -175,7 +175,7 @@ export function App() {
             variant={variant}
             theme={theme}
             customBlocks={SAMPLE_CUSTOM_BLOCKS}
-            onChange={(next) => setDoc(next.kdoc)}
+            onKdocChange={setDoc}
           />
         )}
         {tab === "diff" && (
