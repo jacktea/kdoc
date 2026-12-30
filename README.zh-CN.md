@@ -145,6 +145,7 @@ func main() {
 
 ## 文档导航
 
+- [交互式文档站与在线 Playground](./docs/playground.md) — 零后端静态沙盒（JSON 三层诊断、3-Way 合并、6 位块权限、自定义业务块实验室、格式转换与 RAG 分块对比器、可搜索文档站）与 GitHub Pages 部署说明。
 - [产品演进路线图](./ROADMAP.md) — 里程碑规划、依赖路径与关联 GitHub Issues。
 - [ADR-0001：许可证与发布治理决策](./docs/adr/0001-licensing-and-release-governance.md) — `AGPL-3.0-only` 决策、lockstep SemVer、LTS 兼容窗口与依赖许可核查。
 - [`kdoc` CLI 使用指南](./docs/cli.md) — 统一命令行工具、退出码、管道串联与 CI 示例。
