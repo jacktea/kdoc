@@ -245,6 +245,18 @@ function canonicalizeNodeWithoutId(value: unknown): unknown {
 const canonicalStableWithoutId = (value: unknown): string =>
   stable(canonicalizeNodeWithoutId(value));
 
+/**
+ * 规范化语义等价比较：忽略块 ID、默认等价属性与相邻同 mark 文本分片差异。
+ */
+export function areDiffNodesCanonicallyEqual(
+  a: JSONContent | undefined,
+  b: JSONContent | undefined,
+): boolean {
+  if (a === undefined && b === undefined) return true;
+  if (a === undefined || b === undefined) return false;
+  return canonicalStableWithoutId(a) === canonicalStableWithoutId(b);
+}
+
 const blockKey = (node: JSONContent, index: number): string => {
   const id = node.attrs?.id;
   return typeof id === "string" && id ? id : `#${index}:${node.type ?? "?"}`;

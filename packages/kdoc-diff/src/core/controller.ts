@@ -1,3 +1,4 @@
+import type { BlockPermissionConfig } from "@jacktea/kdoc-tiptap/permissions";
 import {
   resolveImageSrcPolicy,
   type KdocImageSourceMode,
@@ -27,6 +28,10 @@ import {
   unwrapPreviewHost,
   type DiffPreviewHostInput,
 } from "./resourceResolve.ts";
+import {
+  buildKdocThreeWayDiff,
+  type KdocThreeWayDiffResult,
+} from "./threeWay.ts";
 import type {
   JSONContent,
   KdocDiffImportWarning,
@@ -36,6 +41,8 @@ import type {
   KdocDiffSideInput,
   KdocDiffTheme,
   KdocDiffViewMode,
+  KdocThreeWayMergeChoice,
+  KdocThreeWayMergeDecisions,
   NormalizedDiffSide,
 } from "./types.ts";
 
@@ -71,11 +78,34 @@ export interface DiffViewerMergeStats {
   readonly undecidedCount: number;
 }
 
+export interface DiffViewerThreeWayStats {
+  readonly autoMerged: number;
+  readonly unresolvedConflicts: number;
+  readonly resolvedConflicts: number;
+  readonly totalConflicts: number;
+  readonly readonlyViolations: number;
+}
+
 export interface DiffViewerOptions<
   TExtraView extends DiffViewerBaseExtraView = DiffViewerBaseExtraView,
 > extends KdocImageSrcPolicy {
   left: KdocDiffSideInput;
   right: KdocDiffSideInput;
+  /** 可选三方基线文档；传入后自动启用 3-Way Merge 模式。 */
+  base?: KdocDiffSideInput;
+  /** 只读受保护块 ID 列表（incoming 修改/删除/移动将被拦截）。 */
+  readonlyBlockIds?: ReadonlySet<string> | readonly string[];
+  /** 可选 KDoc 块级权限配置（用于三方只读锁保护）。 */
+  blockPermissions?: BlockPermissionConfig;
+  /** 受控三方合并决策表（key 为 `block.anchorId`）。 */
+  threeWayDecisions?: KdocThreeWayMergeDecisions;
+  /** 用户切换某冲突块或批量三方决策时的回调。 */
+  onThreeWayDecisionChange?: (
+    decisions: KdocThreeWayMergeDecisions,
+    change: { anchorId: string; choice: KdocThreeWayMergeChoice },
+  ) => void;
+  /** 三方模式下是否仅显示冲突块，默认 false。 */
+  showConflictsOnly?: boolean;
   /** 交互模式：`"review"`（默认只读对比）或 `"merge"`（逐块保留左侧/采用右侧）。 */
   mode?: KdocDiffInteractionMode;
   /** 受控合并决策表（key 为 `block.anchorId`）。 */
@@ -144,6 +174,13 @@ export interface DiffViewerSnapshot<
   readonly mode: KdocDiffInteractionMode;
   readonly decisions: KdocDiffMergeDecisions;
   readonly mergeStats: DiffViewerMergeStats;
+  readonly isThreeWay: boolean;
+  readonly normalizedBase: NormalizedDiffSide | null;
+  readonly threeWayDiff: KdocThreeWayDiffResult | null;
+  readonly threeWayDecisions: KdocThreeWayMergeDecisions;
+  readonly threeWayStats: DiffViewerThreeWayStats;
+  readonly showConflictsOnly: boolean;
+  readonly activeConflictIndex: number;
   readonly viewModeProp: string | undefined;
   readonly isFullscreenProp: boolean | undefined;
   readonly fullscreenMode: "internal" | "controlled";
@@ -233,6 +270,15 @@ export interface DiffViewerController<
     choice: KdocDiffMergeChoice,
   ): DiffViewerChange;
   setAllMergeDecisions(choice: KdocDiffMergeChoice): DiffViewerChange;
+  setThreeWayDecision(
+    anchorId: string,
+    choice: KdocThreeWayMergeChoice,
+  ): DiffViewerChange;
+  setAllThreeWayConflictDecisions(
+    choice: KdocThreeWayMergeChoice,
+  ): DiffViewerChange;
+  toggleConflictsOnly(): DiffViewerChange;
+  stepConflict(delta: 1 | -1): DiffViewerChange;
   setContainerWidth(width: number): DiffViewerChange;
   destroy(): void;
 }
@@ -259,14 +305,19 @@ function isResolvedAssetsEmpty(assets: KdocDiffResolvedAssets): boolean {
 function collectVisibleBlocks(
   diffResult: KdocDocumentDiffResult,
   expandedContextGroups: ReadonlySet<string>,
+  conflictFilterSet?: ReadonlySet<string> | null,
 ): readonly KdocBlockDiff[] {
   const out: KdocBlockDiff[] = [];
   for (const seg of diffResult.segments) {
     if (seg.kind === "collapsed") {
+      if (conflictFilterSet) continue;
       if (expandedContextGroups.has(seg.id)) {
         out.push(...seg.blocks);
       }
-    } else {
+    } else if (
+      !conflictFilterSet ||
+      conflictFilterSet.has(seg.block.anchorId)
+    ) {
       out.push(seg.block);
     }
   }
@@ -290,6 +341,9 @@ export function createDiffViewerController<
   let internalViewMode: string = opts.defaultViewMode ?? "unified";
   let internalFullscreen = false;
   let internalDecisions: KdocDiffMergeDecisions = {};
+  let internalThreeWayDecisions: KdocThreeWayMergeDecisions = {};
+  let showConflictsOnly = opts.showConflictsOnly ?? false;
+  let activeConflictIndex = -1;
   let expandAllContext = !(opts.collapseUnchanged ?? true);
   let expandedContextGroups = new Set<string>();
   let expandedTableRowGroups = new Set<string>();
@@ -309,6 +363,11 @@ export function createDiffViewerController<
 
   // Normalization / Diff / SourceDiff / Warning / Asset memo keys
   let prevCollapseProp: boolean | undefined = opts.collapseUnchanged;
+  let prevShowConflictsOnlyProp: boolean | undefined = opts.showConflictsOnly;
+  let prevBaseInput: KdocDiffSideInput | undefined = undefined;
+  let prevBaseAdapter: KdocResourceAdapter | null | undefined = undefined;
+  let prevBaseImageMode: KdocImageSourceMode | undefined = undefined;
+  let prevBasePolicyKey: string | undefined = undefined;
   let prevLeftInput: KdocDiffSideInput | undefined = undefined;
   let prevLeftAdapter: KdocResourceAdapter | null | undefined = undefined;
   let prevLeftImageMode: KdocImageSourceMode | undefined = undefined;
@@ -318,6 +377,7 @@ export function createDiffViewerController<
   let prevRightImageMode: KdocImageSourceMode | undefined = undefined;
   let prevRightPolicyKey: string | undefined = undefined;
 
+  let normalizedBase: NormalizedDiffSide | null = null;
   let normalizedLeft: NormalizedDiffSide = {
     label: "",
     blocks: [],
@@ -331,10 +391,15 @@ export function createDiffViewerController<
     format: "blocks",
   };
 
+  let prevBlocksBaseRef: JSONContent[] | null = null;
   let prevBlocksLeftRef: JSONContent[] | undefined = undefined;
   let prevBlocksRightRef: JSONContent[] | undefined = undefined;
   let prevDiffSimilarity: boolean | undefined = undefined;
   let prevDiffCollapseUnchanged: boolean | undefined = undefined;
+  let prevReadonlyBlockIds:
+    ReadonlySet<string> | readonly string[] | undefined = undefined;
+  let prevBlockPermissions: BlockPermissionConfig | undefined = undefined;
+  let threeWayDiff: KdocThreeWayDiffResult | null = null;
   let diffResult: KdocDocumentDiffResult = buildKdocDocumentDiff([], [], {
     collapseUnchanged: true,
   });
@@ -392,6 +457,42 @@ export function createDiffViewerController<
   const computeResolvedDecisions = (): KdocDiffMergeDecisions =>
     opts.decisions ?? internalDecisions;
 
+  const computeResolvedThreeWayDecisions = (): KdocThreeWayMergeDecisions =>
+    opts.threeWayDecisions ?? internalThreeWayDecisions;
+
+  const computeThreeWayStats = (
+    decisions: KdocThreeWayMergeDecisions,
+  ): DiffViewerThreeWayStats => {
+    if (!threeWayDiff) {
+      return {
+        autoMerged: 0,
+        unresolvedConflicts: 0,
+        resolvedConflicts: 0,
+        totalConflicts: 0,
+        readonlyViolations: 0,
+      };
+    }
+    const blockByAnchor = new Map(
+      threeWayDiff.blocks.map((b) => [b.anchorId, b]),
+    );
+    let resolvedConflicts = 0;
+    for (const id of threeWayDiff.conflictAnchorIds) {
+      const choice = decisions[id];
+      if (!choice) continue;
+      const blk = blockByAnchor.get(id);
+      if (blk?.readonlyLocked && choice === "incoming") continue;
+      resolvedConflicts += 1;
+    }
+    const totalConflicts = threeWayDiff.conflictAnchorIds.length;
+    return {
+      autoMerged: threeWayDiff.stats.autoMerged,
+      unresolvedConflicts: Math.max(0, totalConflicts - resolvedConflicts),
+      resolvedConflicts,
+      totalConflicts,
+      readonlyViolations: threeWayDiff.stats.readonlyViolations,
+    };
+  };
+
   const computeMergeStats = (
     decisions: KdocDiffMergeDecisions,
   ): DiffViewerMergeStats => {
@@ -445,6 +546,9 @@ export function createDiffViewerController<
     const mode = computeResolvedMode();
     const decisions = computeResolvedDecisions();
     const mergeStats = computeMergeStats(decisions);
+    const isThreeWay = threeWayDiff !== null;
+    const threeWayDecisions = computeResolvedThreeWayDecisions();
+    const threeWayStats = computeThreeWayStats(threeWayDecisions);
     const effectiveLocale = computeEffectiveLocale();
     const effectiveImageSourceMode = computeEffectiveImageSourceMode();
     const labels = kdocDiffUiLabels(effectiveLocale);
@@ -504,16 +608,31 @@ export function createDiffViewerController<
       sourceDiff = cachedSourceResult;
     }
 
+    const conflictFilterSet =
+      isThreeWay && showConflictsOnly && threeWayDiff
+        ? new Set(threeWayDiff.conflictAnchorIds)
+        : null;
     const visibleBlocks =
       !activeExtraView &&
       (effectiveViewMode === "unified" || effectiveViewMode === "split")
-        ? collectVisibleBlocks(diffResult, expandedContextGroups)
+        ? collectVisibleBlocks(
+            diffResult,
+            expandedContextGroups,
+            conflictFilterSet,
+          )
         : [];
 
     return {
       mode,
       decisions,
       mergeStats,
+      isThreeWay,
+      normalizedBase,
+      threeWayDiff,
+      threeWayDecisions,
+      threeWayStats,
+      showConflictsOnly,
+      activeConflictIndex,
       viewModeProp: opts.viewMode,
       isFullscreenProp: opts.isFullscreen,
       fullscreenMode: opts.fullscreenMode ?? "internal",
@@ -570,6 +689,7 @@ export function createDiffViewerController<
     if (
       prevOpts.mode !== opts.mode ||
       prevOpts.decisions !== opts.decisions ||
+      prevOpts.threeWayDecisions !== opts.threeWayDecisions ||
       prevOpts.viewMode !== opts.viewMode ||
       prevOpts.isFullscreen !== opts.isFullscreen ||
       prevOpts.fullscreenMode !== opts.fullscreenMode ||
@@ -584,6 +704,15 @@ export function createDiffViewerController<
       structuralChange = true;
     }
 
+    if (opts.showConflictsOnly !== prevShowConflictsOnlyProp) {
+      prevShowConflictsOnlyProp = opts.showConflictsOnly;
+      const nextFilter = opts.showConflictsOnly ?? false;
+      if (nextFilter !== showConflictsOnly) {
+        showConflictsOnly = nextFilter;
+        structuralChange = true;
+      }
+    }
+
     if (opts.collapseUnchanged !== prevCollapseProp) {
       prevCollapseProp = opts.collapseUnchanged;
       const nextExpandAll = !(opts.collapseUnchanged ?? true);
@@ -596,6 +725,26 @@ export function createDiffViewerController<
     const imageSourceMode = computeEffectiveImageSourceMode();
     const imageSrcPolicy = computeEffectiveImageSrcPolicy();
     const policyKey = computeImagePolicyKey(imageSrcPolicy);
+    if (
+      prevBaseInput !== opts.base ||
+      prevBaseAdapter !== opts.resourceAdapter ||
+      prevBaseImageMode !== imageSourceMode ||
+      prevBasePolicyKey !== policyKey
+    ) {
+      prevBaseInput = opts.base;
+      prevBaseAdapter = opts.resourceAdapter;
+      prevBaseImageMode = imageSourceMode;
+      prevBasePolicyKey = policyKey;
+      normalizedBase = opts.base
+        ? normalizeDiffInput(opts.base, {
+            side: "base",
+            resourceAdapter: opts.resourceAdapter,
+            imageSourceMode,
+            ...imageSrcPolicy,
+          })
+        : null;
+      structuralChange = true;
+    }
     if (
       prevLeftInput !== opts.left ||
       prevLeftAdapter !== opts.resourceAdapter ||
@@ -634,15 +783,19 @@ export function createDiffViewerController<
       structuralChange = true;
     }
 
+    const nextBaseBlocksRef = normalizedBase?.blocks ?? null;
     const blocksChanged =
+      prevBlocksBaseRef !== nextBaseBlocksRef ||
       prevBlocksLeftRef !== normalizedLeft.blocks ||
       prevBlocksRightRef !== normalizedRight.blocks;
 
     if (blocksChanged) {
+      prevBlocksBaseRef = nextBaseBlocksRef;
       prevBlocksLeftRef = normalizedLeft.blocks;
       prevBlocksRightRef = normalizedRight.blocks;
 
       internalDecisions = {};
+      internalThreeWayDecisions = {};
       expandedContextGroups = new Set();
       expandedTableRowGroups = new Set();
       expandedCodeLineGroups = new Set();
@@ -659,18 +812,44 @@ export function createDiffViewerController<
     if (
       blocksChanged ||
       prevDiffSimilarity !== similarity ||
-      prevDiffCollapseUnchanged !== collapseUnchanged
+      prevDiffCollapseUnchanged !== collapseUnchanged ||
+      prevReadonlyBlockIds !== opts.readonlyBlockIds ||
+      prevBlockPermissions !== opts.blockPermissions
     ) {
       prevDiffSimilarity = similarity;
       prevDiffCollapseUnchanged = collapseUnchanged;
-      diffResult = buildKdocDocumentDiff(
-        normalizedLeft.blocks,
-        normalizedRight.blocks,
-        {
+      prevReadonlyBlockIds = opts.readonlyBlockIds;
+      prevBlockPermissions = opts.blockPermissions;
+      if (opts.base) {
+        threeWayDiff = buildKdocThreeWayDiff(opts.base, opts.left, opts.right, {
           enableSimilarityMatch: similarity,
           collapseUnchanged,
-        },
-      );
+          readonlyBlockIds: opts.readonlyBlockIds,
+          blockPermissions: opts.blockPermissions,
+        });
+        diffResult = threeWayDiff.twoWayDiff;
+      } else {
+        threeWayDiff = null;
+        diffResult = buildKdocDocumentDiff(
+          normalizedLeft.blocks,
+          normalizedRight.blocks,
+          {
+            enableSimilarityMatch: similarity,
+            collapseUnchanged,
+          },
+        );
+      }
+      structuralChange = true;
+    }
+
+    const conflictIds = threeWayDiff?.conflictAnchorIds ?? [];
+    if (conflictIds.length === 0) {
+      if (activeConflictIndex !== -1) {
+        activeConflictIndex = -1;
+        structuralChange = true;
+      }
+    } else if (activeConflictIndex >= conflictIds.length) {
+      activeConflictIndex = conflictIds.length - 1;
       structuralChange = true;
     }
 
@@ -1184,6 +1363,111 @@ export function createDiffViewerController<
       }
       snapshot = buildSnapshot();
       const change: DiffViewerChange = { kind: "merge" };
+      notify(change);
+      return change;
+    },
+
+    setThreeWayDecision(anchorId, choice) {
+      if (destroyed || !threeWayDiff || !anchorId) return { kind: "none" };
+      const blk = threeWayDiff.blocks.find((b) => b.anchorId === anchorId);
+      if (blk?.readonlyLocked && choice === "incoming") {
+        return { kind: "none" };
+      }
+      const current = computeResolvedThreeWayDecisions();
+      const next: KdocThreeWayMergeDecisions = {
+        ...current,
+        [anchorId]: choice,
+      };
+      if (opts.threeWayDecisions === undefined) {
+        internalThreeWayDecisions = next;
+      }
+      opts.onThreeWayDecisionChange?.(next, { anchorId, choice });
+      if (opts.threeWayDecisions !== undefined) {
+        return { kind: "none" };
+      }
+      snapshot = buildSnapshot();
+      const change: DiffViewerChange = { kind: "merge", anchorId };
+      notify(change);
+      return change;
+    },
+
+    setAllThreeWayConflictDecisions(choice) {
+      if (destroyed || !threeWayDiff) return { kind: "none" };
+      const conflictIds = threeWayDiff.conflictAnchorIds;
+      if (conflictIds.length === 0) return { kind: "none" };
+      const blockByAnchor = new Map(
+        threeWayDiff.blocks.map((b) => [b.anchorId, b]),
+      );
+      const current = computeResolvedThreeWayDecisions();
+      const nextMap: Record<string, KdocThreeWayMergeChoice> = { ...current };
+      let applied = 0;
+      for (const id of conflictIds) {
+        const blk = blockByAnchor.get(id);
+        if (blk?.readonlyLocked && choice === "incoming") continue;
+        nextMap[id] = choice;
+        applied += 1;
+      }
+      if (applied === 0) return { kind: "none" };
+      const next: KdocThreeWayMergeDecisions = nextMap;
+      if (opts.threeWayDecisions === undefined) {
+        internalThreeWayDecisions = next;
+      }
+      opts.onThreeWayDecisionChange?.(next, { anchorId: "*", choice });
+      if (opts.threeWayDecisions !== undefined) {
+        return { kind: "none" };
+      }
+      snapshot = buildSnapshot();
+      const change: DiffViewerChange = { kind: "merge" };
+      notify(change);
+      return change;
+    },
+
+    toggleConflictsOnly() {
+      if (destroyed || !threeWayDiff) return { kind: "none" };
+      showConflictsOnly = !showConflictsOnly;
+      snapshot = buildSnapshot();
+      const change: DiffViewerChange = { kind: "full" };
+      notify(change);
+      return change;
+    },
+
+    stepConflict(delta) {
+      if (destroyed || !threeWayDiff) return { kind: "none" };
+      const conflictIds = threeWayDiff.conflictAnchorIds;
+      if (conflictIds.length === 0) return { kind: "none" };
+      const nextIdx =
+        activeConflictIndex === -1
+          ? delta === 1
+            ? 0
+            : conflictIds.length - 1
+          : (activeConflictIndex + delta + conflictIds.length) %
+            conflictIds.length;
+      activeConflictIndex = nextIdx;
+      const targetAnchorId = conflictIds[nextIdx];
+      const block = diffResult.blocks.find(
+        (b) => b.anchorId === targetAnchorId,
+      );
+      const prevFocused = focusedAnchorId;
+      let expandedGroupId: string | undefined;
+      if (
+        block?.collapseGroupId &&
+        !expandedContextGroups.has(block.collapseGroupId)
+      ) {
+        const nextCtx = new Set(expandedContextGroups);
+        nextCtx.add(block.collapseGroupId);
+        expandedContextGroups = nextCtx;
+        expandedGroupId = block.collapseGroupId;
+      }
+      focusedAnchorId = targetAnchorId;
+      snapshot = buildSnapshot();
+      const change: DiffViewerChange = {
+        kind: "focus",
+        prevFocusedAnchorId: prevFocused,
+        nextFocusedAnchorId: targetAnchorId,
+        scrollAnchorId: targetAnchorId,
+        ...(expandedGroupId ? { expandedContextGroupId: expandedGroupId } : {}),
+        hasVisualChange: true,
+      };
       notify(change);
       return change;
     },
