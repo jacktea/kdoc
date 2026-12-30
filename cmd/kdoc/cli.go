@@ -48,8 +48,8 @@ func commands() []commandInfo {
 	return []commandInfo{
 		{
 			name:    "validate",
-			summary: "Validate a KDoc V1 document (formal, integrity, or structure layer)",
-			usage:   "kdoc validate [file|-] [--layer all|formal|integrity|structure] [--json]",
+			summary: "Validate a KDoc V1 document (authoring/formal, integrity, or structure layer)",
+			usage:   "kdoc validate [file|-] [--layer all|authoring|formal|integrity|structure] [--json]",
 			run:     runValidate,
 		},
 		{
@@ -169,13 +169,6 @@ func printGlobalHelp(w io.Writer) {
 	fmt.Fprintln(w, "  3  validation, migration, patch, or package integrity/schema failure")
 }
 
-func notImplemented(name string) func(ioEnv, []string) int {
-	return func(env ioEnv, _ []string) int {
-		fmt.Fprintf(env.stderr, "kdoc %s: not implemented\n", name)
-		return exitRuntime
-	}
-}
-
 type boolFlag interface {
 	IsBoolFlag() bool
 }
@@ -219,15 +212,30 @@ func parseArgsInterspersed(fs *flag.FlagSet, args []string) ([]string, error) {
 	return posArgs, nil
 }
 
+func hasJSONFlag(args []string) bool {
+	for _, arg := range args {
+		if arg == "--" {
+			return false
+		}
+		if arg == "--json" || arg == "-json" || arg == "--json=true" || arg == "-json=true" {
+			return true
+		}
+	}
+	return false
+}
+
 func newFlagSet(name string, stderr io.Writer) *flag.FlagSet {
 	fs := flag.NewFlagSet("kdoc "+name, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	return fs
 }
 
-func handleFlagError(err error) int {
+func handleFlagError(env ioEnv, jsonMode bool, err error) int {
 	if errors.Is(err, flag.ErrHelp) {
 		return exitOK
+	}
+	if jsonMode {
+		return emitError(env, true, "USAGE_ERROR", err.Error(), "", exitUsage)
 	}
 	return exitUsage
 }

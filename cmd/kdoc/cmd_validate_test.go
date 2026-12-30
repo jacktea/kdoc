@@ -124,6 +124,27 @@ func TestValidateCommand(t *testing.T) {
 		if code != exitOK {
 			t.Fatalf("structure expected exit 0 for duplicate IDs, got %d (out=%q stderr=%q)", code, out, errOut)
 		}
+
+		// authoring alias behaves identically to formal/all.
+		code, out, _ = execCLI(t, []string{"validate", "-", "--layer", "authoring", "--json"}, sampleDeepNestedDoc)
+		if code != exitValidation {
+			t.Fatalf("authoring expected exit 3 for deep nesting, got %d (out=%q)", code, out)
+		}
+		code, out, errOut = execCLI(t, []string{"validate", "-", "--layer", "authoring", "--json"}, sampleValidDoc)
+		if code != exitOK {
+			t.Fatalf("authoring expected exit 0 for valid doc, got %d (out=%q stderr=%q)", code, out, errOut)
+		}
+		var authRes struct {
+			OK      bool   `json:"ok"`
+			Layer   string `json:"layer"`
+			Verdict string `json:"verdict"`
+		}
+		if err := json.Unmarshal([]byte(out), &authRes); err != nil {
+			t.Fatalf("bad json: %v (%q)", err, out)
+		}
+		if !authRes.OK || authRes.Layer != "formal" || authRes.Verdict != "valid" {
+			t.Fatalf("unexpected authoring alias result: %+v", authRes)
+		}
 	})
 
 	t.Run("usage and runtime errors", func(t *testing.T) {
@@ -131,6 +152,18 @@ func TestValidateCommand(t *testing.T) {
 		if code != exitUsage {
 			t.Fatalf("expected exit 2 for bad layer, got %d", code)
 		}
+
+		code, out, _ := execCLI(t, []string{"validate", "--layer", "bogus", "--json", "-"}, sampleValidDoc)
+		if code != exitUsage {
+			t.Fatalf("expected exit 2 for bad layer with --json, got %d", code)
+		}
+		assertJSONErrorEnvelope(t, out, "USAGE_ERROR")
+
+		code, out, _ = execCLI(t, []string{"validate", filepath.Join(dir, "missing.json"), "--json"}, "")
+		if code != exitRuntime {
+			t.Fatalf("expected exit 1 for missing file with --json, got %d", code)
+		}
+		assertJSONErrorEnvelope(t, out, "IO_ERROR")
 
 		code, _, _ = execCLI(t, []string{"validate", filepath.Join(dir, "missing.json")}, "")
 		if code != exitRuntime {

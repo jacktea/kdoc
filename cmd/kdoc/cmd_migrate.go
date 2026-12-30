@@ -9,6 +9,7 @@ import (
 )
 
 func runMigrate(env ioEnv, args []string) int {
+	jsonHint := hasJSONFlag(args)
 	fs := newFlagSet("migrate", env.stderr)
 	var output string
 	fs.StringVar(&output, "output", "", "write migrated document to file")
@@ -16,11 +17,10 @@ func runMigrate(env ioEnv, args []string) int {
 	jsonMode := fs.Bool("json", false, "output JSON envelope")
 	pos, err := parseArgsInterspersed(fs, args)
 	if err != nil {
-		return handleFlagError(err)
+		return handleFlagError(env, jsonHint, err)
 	}
 	if len(pos) > 1 {
-		fmt.Fprintf(env.stderr, "kdoc migrate: expected at most 1 input file, got %d\n", len(pos))
-		return exitUsage
+		return emitError(env, *jsonMode, "USAGE_ERROR", fmt.Sprintf("expected at most 1 input file, got %d", len(pos)), "", exitUsage)
 	}
 
 	inputPath := "-"

@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 import {
   createExternalUrlResourceAdapter,
   createHostUploadResourceAdapter,
-  type KdocHtmlImportWarning,
 } from "@jacktea/kdoc-renderer";
-import { normalizeDiffInput } from "../dist/core/index.js";
+import {
+  normalizeDiffInput,
+  type KdocDiffImportWarning,
+} from "../dist/core/index.js";
 
 test("normalizeDiffInput supports legacy { label, blocks } and tiptap formats", () => {
   const legacy = normalizeDiffInput({
@@ -106,7 +108,7 @@ test("normalizeDiffInput supports kdoc format including external-allowed images"
 test("normalizeDiffInput converts html via htmlToKdoc, preserves safe external images, and forwards onImportWarnings", () => {
   const captured: Array<{
     side: "left" | "right";
-    warnings: readonly KdocHtmlImportWarning[];
+    warnings: readonly KdocDiffImportWarning[];
   }> = [];
 
   const res = normalizeDiffInput(
@@ -170,7 +172,7 @@ test("normalizeDiffInput converts markdown via markdownToKdoc, handles image pol
     await import("../dist/core/index.js");
   const captured: Array<{
     side: "left" | "right";
-    warnings: readonly KdocHtmlImportWarning[];
+    warnings: readonly KdocDiffImportWarning[];
   }> = [];
 
   const leftSide = normalizeDiffInput(
@@ -204,7 +206,12 @@ test("normalizeDiffInput converts markdown via markdownToKdoc, handles image pol
   assert.equal(captured.length, 1);
   assert.equal(captured[0]?.side, "left");
   assert.ok(
-    leftSide.warnings.some((w) => w.code === "unsafe_element_stripped"),
+    leftSide.warnings.some((w) => w.code === "html_stripped"),
+    `expected html_stripped, got ${JSON.stringify(leftSide.warnings)}`,
+  );
+  assert.ok(
+    leftSide.warnings.some((w) => w.code === "front_matter_removed"),
+    `expected front_matter_removed, got ${JSON.stringify(leftSide.warnings)}`,
   );
   assert.ok(
     leftSide.blocks.some(
@@ -217,6 +224,37 @@ test("normalizeDiffInput converts markdown via markdownToKdoc, handles image pol
         b.type === "image" &&
         b.attrs?.src === "https://cdn.example.com/hero.png",
     ),
+  );
+
+  // Additional markdown warning codes preserve their true semantics instead of HTML mappings.
+  const warnSide = normalizeDiffInput({
+    label: "MD Warnings",
+    format: "markdown",
+    content: [
+      "---",
+      "title: Warnings",
+      "---",
+      "",
+      "[Broken](./missing-doc.md)",
+      "",
+      "![Bad](kdoc://asset/../bad)",
+      "",
+      "<script>alert(1)</script>",
+    ].join("\n"),
+  });
+  const warnCodes = new Set(warnSide.warnings.map((w) => w.code));
+  assert.ok(
+    warnCodes.has("front_matter_removed"),
+    `got ${[...warnCodes].join(",")}`,
+  );
+  assert.ok(warnCodes.has("html_stripped"), `got ${[...warnCodes].join(",")}`);
+  assert.ok(
+    warnCodes.has("image_unavailable"),
+    `got ${[...warnCodes].join(",")}`,
+  );
+  assert.ok(
+    warnCodes.has("link_target_unresolved"),
+    `got ${[...warnCodes].join(",")}`,
   );
 
   const rightSide = normalizeDiffInput(

@@ -2413,6 +2413,29 @@ export const createEditorExtensions = (
               addNodeView: () => (props) => new MermaidBlockNodeView(props),
             }
           : {}),
+        ...(name === "image"
+          ? {
+              parseHTML: () => [
+                {
+                  tag: "img[data-asset-id]",
+                  getAttrs: (element) => {
+                    const el = element as HTMLElement;
+                    const assetId = (
+                      el.getAttribute("data-asset-id") ?? ""
+                    ).trim();
+                    if (!KDOC_ID.test(assetId)) return false;
+                    const altRaw = el.getAttribute("alt");
+                    const altText =
+                      altRaw !== null ? altRaw.slice(0, 2000) : undefined;
+                    return {
+                      assetId,
+                      ...(altText !== undefined ? { altText } : {}),
+                    };
+                  },
+                },
+              ],
+            }
+          : {}),
         // P2-T017：仅 image 挂显示期 NodeView（真实字节/诚实占位）；文档
         // JSON 仍只含 id/assetId/altText 与 P2-T030 显示 attrs，NodeView 不
         // 改变序列化形状。

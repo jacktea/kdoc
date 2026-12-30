@@ -1,11 +1,14 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/jacktea/kdoc/transfer/docxroundtrip"
 )
 
 func TestDiffCommand(t *testing.T) {
@@ -116,15 +119,66 @@ func TestDiffCommand(t *testing.T) {
 		}
 	})
 
+	t.Run("docx-roundtrip diff via docxroundtrip.Export", func(t *testing.T) {
+		var doc map[string]any
+		if err := json.Unmarshal([]byte(sampleValidDoc), &doc); err != nil {
+			t.Fatal(err)
+		}
+		exported, err := docxroundtrip.Export(context.Background(), docxroundtrip.ExportRequest{
+			Title:    "Round-Trip Spec",
+			Locale:   "en",
+			Document: doc,
+		})
+		if err != nil {
+			t.Fatalf("docxroundtrip.Export: %v", err)
+		}
+		docPath := filepath.Join(dir, "base.json")
+		docxPath := filepath.Join(dir, "roundtrip.docx")
+		snapPath := filepath.Join(dir, "snapshot.json")
+		if err := os.WriteFile(docPath, []byte(sampleValidDoc), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(docxPath, exported.DocxBytes, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		snapBytes, err := json.Marshal(exported.Snapshot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(snapPath, snapBytes, 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		code, out, errOut := execCLI(t, []string{"diff", docPath, docxPath, "--mode", "docx-roundtrip", "--snapshot", snapPath, "--json"}, "")
+		if code != exitOK {
+			t.Fatalf("docx-roundtrip diff failed %d: out=%s err=%s", code, out, errOut)
+		}
+		var res struct {
+			OK     bool           `json:"ok"`
+			Mode   string         `json:"mode"`
+			Report map[string]any `json:"report"`
+		}
+		if err := json.Unmarshal([]byte(out), &res); err != nil {
+			t.Fatalf("bad json: %v (%q)", err, out)
+		}
+		if !res.OK || res.Mode != "docx-roundtrip" || res.Report == nil {
+			t.Fatalf("unexpected docx-roundtrip response: %+v", res)
+		}
+	})
+
 	t.Run("errors", func(t *testing.T) {
 		if code, _, _ := execCLI(t, []string{"diff", "only-one.json"}, ""); code != exitUsage {
 			t.Fatalf("expected exit 2 for 1 arg, got %d", code)
 		}
-		if code, _, _ := execCLI(t, []string{"diff", "a", "b", "--mode", "bogus"}, ""); code != exitUsage {
+		if code, out, _ := execCLI(t, []string{"diff", "a", "b", "--mode", "bogus", "--json"}, ""); code != exitUsage {
 			t.Fatalf("expected exit 2 for bad mode, got %d", code)
+		} else {
+			assertJSONErrorEnvelope(t, out, "USAGE_ERROR")
 		}
-		if code, _, _ := execCLI(t, []string{"diff", "a.json", "b.docx", "--mode", "docx-roundtrip"}, ""); code != exitUsage {
+		if code, out, _ := execCLI(t, []string{"diff", "a.json", "b.docx", "--mode", "docx-roundtrip", "--json"}, ""); code != exitUsage {
 			t.Fatalf("expected exit 2 when docx-roundtrip misses --snapshot, got %d", code)
+		} else {
+			assertJSONErrorEnvelope(t, out, "USAGE_ERROR")
 		}
 	})
 }

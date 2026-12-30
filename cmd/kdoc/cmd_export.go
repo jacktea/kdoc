@@ -35,6 +35,7 @@ type exportInput struct {
 }
 
 func runExport(env ioEnv, args []string) int {
+	jsonHint := hasJSONFlag(args)
 	fs := newFlagSet("export", env.stderr)
 	to := fs.String("to", "", "target format: markdown|docx|typst|pdf|epub|reqif")
 	var output string
@@ -46,21 +47,18 @@ func runExport(env ioEnv, args []string) int {
 	jsonMode := fs.Bool("json", false, "output JSON metadata (requires -o for binary exports)")
 	pos, err := parseArgsInterspersed(fs, args)
 	if err != nil {
-		return handleFlagError(err)
+		return handleFlagError(env, jsonHint, err)
 	}
 	if len(pos) > 1 {
-		fmt.Fprintf(env.stderr, "kdoc export: expected at most 1 input file, got %d\n", len(pos))
-		return exitUsage
+		return emitError(env, *jsonMode, "USAGE_ERROR", fmt.Sprintf("expected at most 1 input file, got %d", len(pos)), "", exitUsage)
 	}
 	switch *to {
 	case "markdown", "docx", "typst", "pdf", "epub", "reqif":
 	default:
 		if *to == "" {
-			fmt.Fprintln(env.stderr, "kdoc export: --to is required (markdown|docx|typst|pdf|epub|reqif)")
-		} else {
-			fmt.Fprintf(env.stderr, "kdoc export: invalid --to %q (expected markdown|docx|typst|pdf|epub|reqif)\n", *to)
+			return emitError(env, *jsonMode, "USAGE_ERROR", "--to is required (markdown|docx|typst|pdf|epub|reqif)", "", exitUsage)
 		}
-		return exitUsage
+		return emitError(env, *jsonMode, "USAGE_ERROR", fmt.Sprintf("invalid --to %q (expected markdown|docx|typst|pdf|epub|reqif)", *to), "", exitUsage)
 	}
 
 	inputPath := "-"
@@ -114,7 +112,11 @@ func runExport(env ioEnv, args []string) int {
 		isBinary = true
 
 	case "typst":
-		pkg, err := typst.Generate(src.bundle, typst.Options{SingleDocument: src.singleDoc})
+		typOpts := typst.Options{SingleDocument: src.singleDoc}
+		if !src.singleDoc && src.resolver != nil && src.bundle.SpaceCoverImageAssetID != "" {
+			typOpts.CoverImageAsset = transfer.ResolveOptionalCoverAsset(ctx, src.resolver, src.bundle.SpaceCoverImageAssetID, "cover image", src.bundle)
+		}
+		pkg, err := typst.Generate(src.bundle, typOpts)
 		if err != nil {
 			return emitError(env, *jsonMode, "EXPORT_ERROR", err.Error(), "", exitRuntime)
 		}
@@ -202,7 +204,7 @@ func runExport(env ioEnv, args []string) int {
 		warnings = append(warnings, res.Warnings...)
 
 	case "epub":
-		res, err := epub.ExportSpace(src.bundle, epub.Options{BookTitle: src.title})
+		res, err := epub.ExportSpaceWithResolver(ctx, src.bundle, epub.Options{BookTitle: src.title}, src.resolver)
 		if err != nil {
 			return emitError(env, *jsonMode, "EXPORT_ERROR", err.Error(), "", exitRuntime)
 		}
@@ -212,7 +214,23 @@ func runExport(env ioEnv, args []string) int {
 
 	case "reqif":
 		mapped := buildReqIFFromDocs(src.title, src.docs)
-		built, media, buildWarnings, err := reqif.BuildDocument(mapped, reqif.OMGStandardProfile(), reqif.KDocToXHTMLOptions{})
+		xhtmlOpts := reqif.KDocToXHTMLOptions{}
+		if src.resolver != nil {
+			xhtmlOpts.ResolveAsset = func(assetID string) (reqif.MediaResource, bool) {
+				asset, resolveErr := src.resolver.ResolveAsset(ctx, assetID)
+				if resolveErr != nil || asset == nil || len(asset.Data) == 0 {
+					return reqif.MediaResource{}, false
+				}
+				return reqif.MediaResource{
+					AssetID:   asset.AssetID,
+					Filename:  asset.Filename,
+					MediaType: asset.MediaType,
+					AltText:   asset.DefaultAltText,
+					Data:      asset.Data,
+				}, true
+			}
+		}
+		built, media, buildWarnings, err := reqif.BuildDocument(mapped, reqif.OMGStandardProfile(), xhtmlOpts)
 		if err != nil {
 			return emitError(env, *jsonMode, "EXPORT_ERROR", err.Error(), "", exitRuntime)
 		}
@@ -247,8 +265,7 @@ func runExport(env ioEnv, args []string) int {
 	if output == "" {
 		if *jsonMode {
 			if isBinary {
-				fmt.Fprintf(env.stderr, "kdoc export: --output (-o) is required when combining --json with binary format %q\n", *to)
-				return exitUsage
+				return emitError(env, true, "USAGE_ERROR", fmt.Sprintf("--output (-o) is required when combining --json with binary format %q", *to), "", exitUsage)
 			}
 			if err := writeJSON(env.stdout, map[string]any{
 				"ok":         true,
@@ -402,7 +419,12 @@ func loadDfpkgExportInput(ctx context.Context, env ioEnv, jsonMode bool, path, t
 		}
 	}
 
-	if arch.Space != nil && len(arch.Documents) > 1 {
+	if len(srcDocs) == 0 {
+		_ = closeFn()
+		return nil, emitError(env, jsonMode, "EXPORT_EMPTY", "archive contains no KDoc documents", "", exitRuntime)
+	}
+
+	if arch.Space != nil {
 		bookTitle := strings.TrimSpace(titleOverride)
 		if bookTitle == "" {
 			bookTitle = arch.Space.Space.Name
@@ -430,10 +452,6 @@ func loadDfpkgExportInput(ctx context.Context, env ioEnv, jsonMode bool, path, t
 		}, exitOK
 	}
 
-	if len(srcDocs) == 0 {
-		_ = closeFn()
-		return nil, emitError(env, jsonMode, "EXPORT_EMPTY", "archive contains no KDoc documents", "", exitRuntime)
-	}
 	first := srcDocs[0]
 	docTitle := strings.TrimSpace(titleOverride)
 	if docTitle == "" {

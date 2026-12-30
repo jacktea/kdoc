@@ -77,15 +77,15 @@ func emitPkgError(env ioEnv, jsonMode bool, err error) int {
 }
 
 func runPkgVerify(env ioEnv, args []string) int {
+	jsonHint := hasJSONFlag(args)
 	fs := newFlagSet("pkg verify", env.stderr)
 	jsonMode := fs.Bool("json", false, "output JSON manifest summary")
 	pos, err := parseArgsInterspersed(fs, args)
 	if err != nil {
-		return handleFlagError(err)
+		return handleFlagError(env, jsonHint, err)
 	}
 	if len(pos) != 1 {
-		fmt.Fprintln(env.stderr, "usage: kdoc pkg verify <file.dfpkg> [--json]")
-		return exitUsage
+		return emitError(env, *jsonMode, "USAGE_ERROR", "usage: kdoc pkg verify <file.dfpkg> [--json]", "", exitUsage)
 	}
 
 	arch, closer, err := nativepkg.OpenArchiveFile(pos[0], nil)
@@ -126,6 +126,7 @@ func runPkgVerify(env ioEnv, args []string) int {
 }
 
 func runPkgUnpack(env ioEnv, args []string) int {
+	jsonHint := hasJSONFlag(args)
 	fs := newFlagSet("pkg unpack", env.stderr)
 	var outDir string
 	fs.StringVar(&outDir, "output", "", "destination directory")
@@ -133,11 +134,10 @@ func runPkgUnpack(env ioEnv, args []string) int {
 	jsonMode := fs.Bool("json", false, "output JSON summary")
 	pos, err := parseArgsInterspersed(fs, args)
 	if err != nil {
-		return handleFlagError(err)
+		return handleFlagError(env, jsonHint, err)
 	}
 	if len(pos) != 1 || outDir == "" {
-		fmt.Fprintln(env.stderr, "usage: kdoc pkg unpack <file.dfpkg> -o <dir> [--json]")
-		return exitUsage
+		return emitError(env, *jsonMode, "USAGE_ERROR", "usage: kdoc pkg unpack <file.dfpkg> -o <dir> [--json]", "", exitUsage)
 	}
 
 	arch, closer, err := nativepkg.OpenArchiveFile(pos[0], nil)
@@ -300,6 +300,7 @@ func copyBlobAtomic(arch *nativepkg.Archive, shaHex, dst string) error {
 }
 
 func runPkgPack(env ioEnv, args []string) int {
+	jsonHint := hasJSONFlag(args)
 	fs := newFlagSet("pkg pack", env.stderr)
 	var outFile string
 	fs.StringVar(&outFile, "output", "", "destination .dfpkg path")
@@ -307,11 +308,10 @@ func runPkgPack(env ioEnv, args []string) int {
 	jsonMode := fs.Bool("json", false, "output JSON summary")
 	pos, err := parseArgsInterspersed(fs, args)
 	if err != nil {
-		return handleFlagError(err)
+		return handleFlagError(env, jsonHint, err)
 	}
 	if len(pos) != 1 || outFile == "" {
-		fmt.Fprintln(env.stderr, "usage: kdoc pkg pack <dir> -o <out.dfpkg> [--json]")
-		return exitUsage
+		return emitError(env, *jsonMode, "USAGE_ERROR", "usage: kdoc pkg pack <dir> -o <out.dfpkg> [--json]", "", exitUsage)
 	}
 
 	srcDir := pos[0]

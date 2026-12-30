@@ -1,6 +1,6 @@
 // Atomic copy-on-write block patch engine aligned 1:1 with kdoc/patch.go.
 
-import { parseMarkdownBlocks } from "@jacktea/kdoc-markdown";
+import { isValidKDocId, parseMarkdownBlocks } from "@jacktea/kdoc-markdown";
 import {
   validateKdocDocument,
   type AdapterIssue,
@@ -90,7 +90,7 @@ export class KdocPatchError extends Error {
   }
 }
 
-const KDOC_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
+const MAX_CLONE_DEPTH = 128;
 
 const PROTECTED_SHELL_TYPES = new Set([
   "tableRow",
@@ -125,19 +125,37 @@ function isPlainObject(value: unknown): value is AnyNode {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function cloneNormalized(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map((item) => cloneNormalized(item));
+function cloneNormalized(
+  value: unknown,
+  onInvalid: (message: string) => KdocPatchError,
+  active = new Set<object>(),
+  depth = 0,
+): unknown {
+  if (value === null || typeof value !== "object") {
+    return value;
   }
-  if (isPlainObject(value)) {
-    const out: AnyNode = {};
-    for (const [key, child] of Object.entries(value)) {
-      if (child === undefined) continue;
-      out[key] = cloneNormalized(child);
+  if (depth > MAX_CLONE_DEPTH || active.has(value)) {
+    throw onInvalid("expected acyclic JSON data (maximum depth 128)");
+  }
+  active.add(value);
+  try {
+    if (Array.isArray(value)) {
+      return value.map((item) =>
+        cloneNormalized(item, onInvalid, active, depth + 1),
+      );
     }
-    return out;
+    if (isPlainObject(value)) {
+      const out: AnyNode = {};
+      for (const [key, child] of Object.entries(value)) {
+        if (child === undefined) continue;
+        out[key] = cloneNormalized(child, onInvalid, active, depth + 1);
+      }
+      return out;
+    }
+    return value;
+  } finally {
+    active.delete(value);
   }
-  return value;
 }
 
 interface LocatedBlock {
@@ -247,7 +265,7 @@ function assignUniqueBlockIds(
       delete node.id;
     } else {
       const curId = typeof node.id === "string" ? node.id : "";
-      if (!curId || !KDOC_ID_RE.test(curId) || used.has(curId)) {
+      if (!curId || !isValidKDocId(curId) || used.has(curId)) {
         const fresh = nextId();
         node.id = fresh;
         record(fresh);
@@ -343,7 +361,19 @@ function resolveOpBlocks(
         message: `blocks[${i}] must be an object`,
       });
     }
-    cloned.push(cloneNormalized(blk) as AnyNode);
+    cloned.push(
+      cloneNormalized(
+        blk,
+        (message) =>
+          new KdocPatchError({
+            opIndex,
+            op: op.op,
+            code: "invalid_payload",
+            targetBlockId: op.targetBlockId,
+            message: `blocks[${i}]: ${message}`,
+          }),
+      ) as AnyNode,
+    );
   }
   return cloned;
 }
@@ -452,7 +482,15 @@ export function applyBlockOps(
       message: "document must be a KDoc document object",
     });
   }
-  const cloned = cloneNormalized(doc) as AnyNode;
+  const cloned = cloneNormalized(
+    doc,
+    (message) =>
+      new KdocPatchError({
+        opIndex: -1,
+        code: "invalid_document",
+        message,
+      }),
+  ) as AnyNode;
   if (cloned.type !== "document") {
     throw new KdocPatchError({
       opIndex: -1,

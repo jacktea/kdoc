@@ -1,6 +1,5 @@
 import {
   resolveImageSrcPolicy,
-  type KdocHtmlImportWarning,
   type KdocImageSourceMode,
   type KdocImageSrcPolicy,
   type KdocResourceAdapter,
@@ -30,6 +29,7 @@ import {
 } from "./resourceResolve.ts";
 import type {
   JSONContent,
+  KdocDiffImportWarning,
   KdocDiffInteractionMode,
   KdocDiffMergeChoice,
   KdocDiffMergeDecisions,
@@ -104,7 +104,7 @@ export interface DiffViewerOptions<
   theme?: KdocDiffTheme;
   onImportWarnings?: (
     side: "left" | "right",
-    warnings: readonly KdocHtmlImportWarning[],
+    warnings: readonly KdocDiffImportWarning[],
   ) => void;
   className?: string;
 }
@@ -347,8 +347,8 @@ export function createDiffViewerController<
 
   let prevHighlightedId: string | null | undefined = undefined;
 
-  let emittedLeftWarnings: readonly KdocHtmlImportWarning[] | null = null;
-  let emittedRightWarnings: readonly KdocHtmlImportWarning[] | null = null;
+  let emittedLeftWarnings: readonly KdocDiffImportWarning[] | null = null;
+  let emittedRightWarnings: readonly KdocDiffImportWarning[] | null = null;
 
   let lastAssetKey: {
     leftBlocks: JSONContent[];

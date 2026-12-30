@@ -46,8 +46,13 @@ export function looksLikeMarkdown(text: string): boolean {
   if (/(?:^|\n)\s*\$\$/.test(text)) return true;
   if (/(?:^|[^\\$])\$[^\s$\n](?:[^$\n]*?[^\s$\\])?\$(?!\d)/.test(text))
     return true;
-  if (/!\[[^\]]*\]\((?:https?:\/\/|data:image\/)[^)\s]+\)/i.test(text))
+  if (
+    /!\[[^\]]*\]\((?:https?:\/\/|data:image\/|kdoc:\/\/asset\/|docfabric:\/\/asset\/)[^)\s]+\)/i.test(
+      text,
+    )
+  )
     return true;
+  if (/(?:^|[^=])==[^=\s](?:[^=\n]*?[^=\s])?==(?!=)/.test(text)) return true;
   if (lines.some((line) => HEADING.test(line))) return true;
   if (lines.some((line) => COLUMNS_OPEN.test(line))) return true;
   if (lines.some((line) => /^\s*>\s?/.test(line))) return true;

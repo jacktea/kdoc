@@ -115,3 +115,28 @@ test("markdownToHtml reuses official parser for alerts, columns, highlights, and
   assert.match(html, /<mark>高亮<\/mark>/);
   assert.doesNotMatch(html, /<script/i);
 });
+
+test("looksLikeMarkdown recognizes kdoc://asset/, docfabric://asset/, and tight ==highlight== without false positives", () => {
+  assert.equal(looksLikeMarkdown("![diagram](kdoc://asset/asset_123)"), true);
+  assert.equal(
+    looksLikeMarkdown("![diagram](docfabric://asset/asset_456)"),
+    true,
+  );
+  assert.equal(looksLikeMarkdown("这里是 ==重要== 内容"), true);
+  assert.equal(looksLikeMarkdown("==x=="), true);
+  assert.equal(looksLikeMarkdown("a == b"), false);
+  assert.equal(looksLikeMarkdown("== spaced =="), false);
+  assert.equal(looksLikeMarkdown("a === b"), false);
+
+  const assetHtml = markdownToHtml("![diagram](kdoc://asset/asset_123)");
+  assert.ok(assetHtml);
+  assert.equal(assetHtml, '<img data-asset-id="asset_123" alt="diagram">');
+
+  const dfAssetHtml = markdownToHtml("![diagram](docfabric://asset/asset_456)");
+  assert.ok(dfAssetHtml);
+  assert.equal(dfAssetHtml, '<img data-asset-id="asset_456" alt="diagram">');
+
+  const hlHtml = markdownToHtml("这里是 ==重要== 内容");
+  assert.ok(hlHtml);
+  assert.match(hlHtml, /<mark>重要<\/mark>/);
+});

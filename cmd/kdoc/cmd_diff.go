@@ -31,23 +31,22 @@ type kdocDiffEntry struct {
 }
 
 func runDiff(env ioEnv, args []string) int {
+	jsonHint := hasJSONFlag(args)
 	fs := newFlagSet("diff", env.stderr)
 	mode := fs.String("mode", "auto", "diff mode: auto|kdoc|reqif|docx-roundtrip")
 	snapshotPath := fs.String("snapshot", "", "path to round-trip snapshot JSON (for reqif or docx-roundtrip)")
 	jsonMode := fs.Bool("json", false, "output JSON report")
 	pos, err := parseArgsInterspersed(fs, args)
 	if err != nil {
-		return handleFlagError(err)
+		return handleFlagError(env, jsonHint, err)
 	}
 	if len(pos) != 2 {
-		fmt.Fprintf(env.stderr, "kdoc diff: expected 2 input paths (<left> <right>), got %d\n", len(pos))
-		return exitUsage
+		return emitError(env, *jsonMode, "USAGE_ERROR", fmt.Sprintf("expected 2 input paths (<left> <right>), got %d", len(pos)), "", exitUsage)
 	}
 	switch *mode {
 	case "auto", "kdoc", "reqif", "docx-roundtrip":
 	default:
-		fmt.Fprintf(env.stderr, "kdoc diff: invalid --mode %q (expected auto|kdoc|reqif|docx-roundtrip)\n", *mode)
-		return exitUsage
+		return emitError(env, *jsonMode, "USAGE_ERROR", fmt.Sprintf("invalid --mode %q (expected auto|kdoc|reqif|docx-roundtrip)", *mode), "", exitUsage)
 	}
 
 	leftPath, rightPath := pos[0], pos[1]
@@ -371,8 +370,7 @@ func runReqIFDiff(env ioEnv, jsonMode bool, leftPath, rightPath, snapshotPath st
 
 func runDocxRoundTripDiff(env ioEnv, jsonMode bool, leftPath, rightPath, snapshotPath string) int {
 	if snapshotPath == "" {
-		fmt.Fprintln(env.stderr, "kdoc diff: --snapshot is required for docx-roundtrip mode")
-		return exitUsage
+		return emitError(env, jsonMode, "USAGE_ERROR", "--snapshot is required for docx-roundtrip mode", "", exitUsage)
 	}
 	snapRaw, err := os.ReadFile(snapshotPath)
 	if err != nil {

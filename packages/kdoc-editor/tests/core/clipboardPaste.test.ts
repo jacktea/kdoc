@@ -14,6 +14,7 @@ import {
   editorStatePlugins,
   isSafeHref,
   normalizeSafeHref,
+  pasteHtmlIntoView,
   sanitizeClipboardHtml,
   toKdocInput,
 } from "../../src/core/index.ts";
@@ -553,6 +554,84 @@ test("copy-paste roundtrip preserves textStyle color and fontSize via DOMSeriali
       ),
       { color: "#059669", fontSize: 20 },
     );
+  } finally {
+    (globalThis as { DOMParser?: unknown }).DOMParser = prevDOMParser;
+    void win.close();
+  }
+});
+
+test("pasteHtmlIntoView preserves valid data-asset-id images while dropping invalid asset IDs and unsafe src", () => {
+  const win = new Window();
+  const prevDOMParser = (globalThis as { DOMParser?: unknown }).DOMParser;
+  (globalThis as { DOMParser: unknown }).DOMParser = win.DOMParser;
+  try {
+    const schema = getSchema(createEditorExtensions());
+    const initial = EditorState.create({
+      schema,
+      doc: schema.nodeFromJSON({
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            attrs: { id: "p_init" },
+            content: [],
+          },
+        ],
+      }),
+      plugins: editorStatePlugins(),
+    });
+
+    let nextState = initial;
+    const fakeView = {
+      get state() {
+        return nextState;
+      },
+      dispatch(tr: Parameters<EditorState["apply"]>[0]) {
+        nextState = nextState.apply(tr);
+      },
+    };
+
+    const ok = pasteHtmlIntoView(
+      fakeView as never,
+      '<img data-asset-id="asset_123" alt="diagram"><img data-asset-id="../bad" alt="drop"><img src="javascript:alert(1)" alt="evil"><p>这里是 <mark>重要</mark></p>',
+    );
+    assert.equal(ok, true);
+
+    const images: Array<Record<string, unknown>> = [];
+    nextState.doc.descendants((node) => {
+      if (node.type.name === "image") images.push({ ...node.attrs });
+    });
+    assert.equal(images.length, 1);
+    assert.equal(images[0]?.assetId, "asset_123");
+    assert.equal(images[0]?.altText, "diagram");
+
+    const kdoc = tiptapToKdoc(toKdocInput(nextState.doc.toJSON()));
+    assert.equal(
+      kdoc.ok,
+      true,
+      !kdoc.ok ? JSON.stringify(kdoc.issues) : undefined,
+    );
+    assert.match(JSON.stringify(nextState.doc.toJSON()), /"highlight"/);
+
+    // Also preserve data-asset-id when onExternalImages enables allowImages mode.
+    nextState = initial;
+    const externalItems: unknown[] = [];
+    const okWithExt = pasteHtmlIntoView(
+      fakeView as never,
+      '<img data-asset-id="asset_456" alt="local" src="javascript:alert(1)"><img data-asset-id="bad id!" alt="strip">',
+      {
+        onExternalImages: (items) => externalItems.push(...items),
+      },
+    );
+    assert.equal(okWithExt, true);
+    assert.equal(externalItems.length, 0);
+    const extImages: Array<Record<string, unknown>> = [];
+    nextState.doc.descendants((node) => {
+      if (node.type.name === "image") extImages.push({ ...node.attrs });
+    });
+    assert.equal(extImages.length, 1);
+    assert.equal(extImages[0]?.assetId, "asset_456");
+    assert.equal(extImages[0]?.altText, "local");
   } finally {
     (globalThis as { DOMParser?: unknown }).DOMParser = prevDOMParser;
     void win.close();

@@ -14,7 +14,6 @@ import {
 } from "react";
 import {
   attachKdocMermaid,
-  type KdocHtmlImportWarning,
   type KdocImageSourceMode,
   type KdocResourceAdapter,
 } from "@jacktea/kdoc-renderer";
@@ -38,6 +37,7 @@ import {
 } from "../core/keyboardGuards.ts";
 import type { DiffPreviewHostInput } from "../core/resourceResolve.ts";
 import type {
+  KdocDiffImportWarning,
   KdocDiffInteractionMode,
   KdocDiffMergeChoice,
   KdocDiffMergeDecisions,
@@ -109,10 +109,10 @@ export interface KdocDiffViewProps {
   locale?: string;
   /** 主题模式（"light" | "dark" | "auto"）。 */
   theme?: KdocDiffTheme;
-  /** HTML 输入降级回填告警回调。 */
+  /** HTML / Markdown 输入降级回填告警回调。 */
   onImportWarnings?: (
     side: "left" | "right",
-    warnings: readonly KdocHtmlImportWarning[],
+    warnings: readonly KdocDiffImportWarning[],
   ) => void;
   className?: string;
 }
