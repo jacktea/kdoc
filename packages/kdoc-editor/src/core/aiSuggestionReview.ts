@@ -979,6 +979,9 @@ function createSuggestionWidgetElement(
   if (item.permissionBlocked) {
     root.setAttribute("data-suggestion-blocked", "true");
   }
+  if (item.hasConflict) {
+    root.setAttribute("data-suggestion-conflict", "true");
+  }
 
   const head = docRef.createElement("div");
   head.className = "kdoc-ai-suggestion-head";
@@ -1052,6 +1055,24 @@ function createSuggestionWidgetElement(
   head.appendChild(actions);
   root.appendChild(head);
 
+  if (item.hasConflict && item.baseBlock) {
+    const baseText = kdocBlockText(item.baseBlock).trim();
+    if (baseText) {
+      const baseBox = docRef.createElement("div");
+      baseBox.className = "kdoc-ai-suggestion-base";
+      baseBox.setAttribute("data-testid", "kdoc-ai-suggestion-base");
+      const baseLabel = docRef.createElement("span");
+      baseLabel.className = "kdoc-ai-suggestion-base-label";
+      baseLabel.textContent = "共同基线（Base）";
+      const baseBody = docRef.createElement("div");
+      baseBody.className = "kdoc-ai-suggestion-base-text";
+      baseBody.textContent = baseText;
+      baseBox.appendChild(baseLabel);
+      baseBox.appendChild(baseBody);
+      root.appendChild(baseBox);
+    }
+  }
+
   if (
     item.kind === "modified" &&
     item.inlineDiff &&
@@ -1123,7 +1144,7 @@ export function aiSuggestionReviewDecorations(
             createSuggestionWidgetElement(item, isActive, view, options),
           {
             side: pos === 0 ? -1 : 1,
-            key: `ai-sug-${item.id}-${isActive ? 1 : 0}-${item.permissionBlocked ? 1 : 0}`,
+            key: `ai-sug-${session.id}-${item.id}-${isActive ? 1 : 0}-${item.permissionBlocked ? 1 : 0}-${item.hasConflict ? 1 : 0}`,
           },
         ),
       );
@@ -1149,6 +1170,7 @@ export function aiSuggestionReviewDecorations(
         ...(item.permissionBlocked
           ? { "data-suggestion-blocked": "true" }
           : {}),
+        ...(item.hasConflict ? { "data-suggestion-conflict": "true" } : {}),
       }),
     );
 
@@ -1158,7 +1180,7 @@ export function aiSuggestionReviewDecorations(
         (view) => createSuggestionWidgetElement(item, isActive, view, options),
         {
           side: -1,
-          key: `ai-sug-w-${item.id}-${isActive ? 1 : 0}-${item.permissionBlocked ? 1 : 0}`,
+          key: `ai-sug-w-${session.id}-${item.id}-${isActive ? 1 : 0}-${item.permissionBlocked ? 1 : 0}-${item.hasConflict ? 1 : 0}`,
         },
       ),
     );

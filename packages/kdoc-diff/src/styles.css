@@ -1468,20 +1468,12 @@
 
 .kdoc-diff-slot.is-three-way-conflict,
 .kdoc-diff-split-row.is-three-way-conflict {
-  box-shadow: inset 3px 0 0 var(--diff-mod-fg);
   background: color-mix(in srgb, var(--diff-mod-bg) 35%, transparent);
   border-radius: 6px;
 }
 
 .kdoc-diff-slot.is-three-way-readonly,
 .kdoc-diff-split-row.is-three-way-readonly {
-  box-shadow: inset 3px 0 0 var(--diff-del-fg);
   background: color-mix(in srgb, var(--diff-del-bg) 30%, transparent);
-  border-radius: 6px;
-}
-
-.kdoc-diff-slot.is-three-way-converged,
-.kdoc-diff-split-row.is-three-way-converged {
-  box-shadow: inset 3px 0 0 var(--diff-add-fg);
   border-radius: 6px;
 }

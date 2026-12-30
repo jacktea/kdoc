@@ -2235,10 +2235,42 @@
   font-weight: 600;
 }
 
+.kdoc-ai-suggestion-widget.kdoc-ai-suggestion-conflict {
+  border-color: var(--kdoc-editor-danger-border);
+  background: color-mix(
+    in srgb,
+    var(--kdoc-editor-danger-bg) 45%,
+    var(--kdoc-editor-surface)
+  );
+}
+
 .kdoc-ai-suggestion-widget.kdoc-ai-suggestion-conflict
   .kdoc-ai-suggestion-badge {
   background: var(--kdoc-editor-danger-bg);
   color: var(--kdoc-editor-danger-fg);
+}
+
+.kdoc-ai-suggestion-base {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--kdoc-editor-border);
+  background: var(--kdoc-editor-subtle);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.kdoc-ai-suggestion-base-label {
+  font-weight: 600;
+  color: var(--kdoc-editor-muted);
+}
+
+.kdoc-ai-suggestion-base-text {
+  color: var(--kdoc-editor-text);
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .kdoc-ai-suggestion-move-meta {

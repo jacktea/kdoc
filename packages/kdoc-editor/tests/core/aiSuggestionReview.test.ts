@@ -1147,3 +1147,93 @@ test("Slice 5c: acceptAllAiSuggestions reports runtime-skipped IDs and handles m
     restore();
   }
 });
+
+test("Slice 5d: switching from two-way to three-way session refreshes conflict widget DOM and renders base text", () => {
+  const restore = installDom();
+  const baseDoc = {
+    schema: "kdoc",
+    version: 1,
+    type: "document",
+    content: [
+      {
+        type: "paragraph",
+        id: "p1",
+        content: [{ type: "text", text: "Shared base paragraph text." }],
+      },
+      {
+        type: "paragraph",
+        id: "p2",
+        content: [{ type: "text", text: "Unchanged sibling." }],
+      },
+    ],
+  };
+  const currentTiptap: JSONContent = {
+    type: "doc",
+    content: [
+      {
+        type: "paragraph",
+        attrs: { id: "p1" },
+        content: [{ type: "text", text: "Current user edit on p1." }],
+      },
+      {
+        type: "paragraph",
+        attrs: { id: "p2" },
+        content: [{ type: "text", text: "Unchanged sibling." }],
+      },
+    ],
+  };
+  const candidateDoc = {
+    schema: "kdoc",
+    version: 1,
+    type: "document",
+    content: [
+      {
+        type: "paragraph",
+        id: "p1",
+        content: [{ type: "text", text: "AI candidate edit on p1." }],
+      },
+      {
+        type: "paragraph",
+        id: "p2",
+        content: [{ type: "text", text: "Unchanged sibling." }],
+      },
+    ],
+  };
+
+  const { editor, cleanup } = createHeadlessEditor(currentTiptap);
+  try {
+    const twoWay = setAiSuggestionReview(editor, candidateDoc);
+    assert.ok(twoWay);
+    assert.equal(twoWay.mode, "two-way");
+    const twoWayWidget = editor.view.dom.querySelector(
+      ".kdoc-ai-suggestion-widget",
+    );
+    assert.ok(twoWayWidget);
+    assert.equal(twoWayWidget.getAttribute("data-suggestion-conflict"), null);
+    assert.equal(
+      editor.view.dom.querySelector('[data-testid="kdoc-ai-suggestion-base"]'),
+      null,
+    );
+
+    const threeWay = setAiSuggestionReview(editor, candidateDoc, { baseDoc });
+    assert.ok(threeWay);
+    assert.equal(threeWay.mode, "three-way");
+    assert.equal(threeWay.hasConflicts, true);
+
+    const conflictWidget = editor.view.dom.querySelector(
+      '.kdoc-ai-suggestion-widget[data-suggestion-conflict="true"]',
+    );
+    assert.ok(conflictWidget, "widget DOM must refresh to conflict state");
+    const badge = conflictWidget.querySelector(".kdoc-ai-suggestion-badge");
+    assert.equal(badge?.textContent, "三方冲突");
+
+    const baseBox = conflictWidget.querySelector(
+      '[data-testid="kdoc-ai-suggestion-base"]',
+    );
+    assert.ok(baseBox, "conflict widget must render common base box");
+    assert.match(baseBox.textContent ?? "", /Shared base paragraph text\./);
+  } finally {
+    cleanup();
+    restore();
+  }
+});

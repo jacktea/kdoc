@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   KdocEditor,
   type AiSuggestionReviewSession,
@@ -17,7 +17,12 @@ import {
   mergeKdocThreeWay,
   type KdocThreeWayMergeDecisions,
 } from "@jacktea/kdoc-diff";
-import { renderKdocHtml } from "@jacktea/kdoc-renderer";
+import {
+  attachExcerptPopovers,
+  attachKdocMermaid,
+  attachKdocTabs,
+  renderKdocHtml,
+} from "@jacktea/kdoc-renderer";
 import {
   validateKdocDocument,
   type KDocDocument,
@@ -35,6 +40,9 @@ const INTRO_ANCHOR_TEXT = "AI 多块审阅";
 const INTRO_ANCHOR_START = INTRO_TEXT.indexOf(INTRO_ANCHOR_TEXT);
 const INTRO_ANCHOR_END = INTRO_ANCHOR_START + INTRO_ANCHOR_TEXT.length;
 const READONLY_BLOCK_ID = "callout-readonly";
+const AI_BASE_INTRO_TEXT = "（基线旧文案）独立仓库验证壳：早期说明段落。";
+const AI_BASE_REVIEW_TARGET_TEXT =
+  "基线原文：AI 生成前与用户并发编辑前的共享起点段落。";
 
 const INITIAL_DOC: KDocDocument = {
   schema: "kdoc",
@@ -455,6 +463,14 @@ function buildAiCandidateDoc(current: KDocDocument): KDocDocument {
       removedTail = true;
       continue;
     }
+    if (node.id === "p-intro") {
+      updatedContent.push({
+        type: "paragraph",
+        id: "p-intro",
+        content: [{ type: "text", text: AI_BASE_INTRO_TEXT }],
+      });
+      continue;
+    }
     if (node.id === "p-review-target") {
       replacedTarget = true;
       updatedContent.push({
@@ -525,16 +541,18 @@ function buildAiCandidateDoc(current: KDocDocument): KDocDocument {
 function buildAiBaseDoc(current: KDocDocument): KDocDocument {
   const base = cloneKdoc(current);
   base.content = base.content.map((node) => {
+    if (node.id === "p-intro") {
+      return {
+        type: "paragraph",
+        id: "p-intro",
+        content: [{ type: "text", text: AI_BASE_INTRO_TEXT }],
+      };
+    }
     if (node.id === "p-review-target") {
       return {
         type: "paragraph",
         id: "p-review-target",
-        content: [
-          {
-            type: "text",
-            text: "基线版本（与当前草稿及 AI 建议均不同）：用于演示三方审阅冲突标记。",
-          },
-        ],
+        content: [{ type: "text", text: AI_BASE_REVIEW_TARGET_TEXT }],
       };
     }
     return node;
@@ -544,6 +562,7 @@ function buildAiBaseDoc(current: KDocDocument): KDocDocument {
 
 export function App() {
   const editorRef = useRef<KdocEditorHandle>(null);
+  const htmlPreviewRef = useRef<HTMLElement>(null);
   const [tab, setTab] = useState<PlaygroundTab>("editor");
   const [variant, setVariant] = useState<KdocEditorVariant>("block");
   const [theme, setTheme] = useState<"light" | "dark">("light");
@@ -599,6 +618,47 @@ export function App() {
 
   const renderedHtml = useMemo(() => renderKdocHtml(doc.content), [doc]);
 
+  useEffect(() => {
+    if (tab !== "html") return;
+    const container = htmlPreviewRef.current;
+    if (!container) return;
+    const detachTabs = attachKdocTabs(container);
+    const detachExcerpts = attachExcerptPopovers(container);
+    const detachMermaid = attachKdocMermaid(container);
+    return () => {
+      detachTabs();
+      detachExcerpts();
+      detachMermaid();
+    };
+  }, [tab, renderedHtml]);
+
+  const startAiReviewSession = (mode: AiReviewDemoMode) => {
+    const handle = editorRef.current;
+    if (!handle) {
+      setEditorStatus("编辑器尚未就绪，请稍后再试。");
+      return;
+    }
+    const current = handle.getKdoc();
+    const candidate = buildAiCandidateDoc(current);
+    const session = handle.setAiSuggestions(candidate, {
+      sourceLabel:
+        mode === "three-way"
+          ? "Playground AI 三方审阅"
+          : "Playground AI 多块审阅",
+      blockPermissions: editorBlockPermissions,
+      ...(mode === "three-way" ? { baseDoc: buildAiBaseDoc(current) } : {}),
+    });
+    if (session) {
+      setEditorStatus(
+        mode === "three-way"
+          ? `三方冲突模式：已按共同基线过滤仅本地修改，生成 ${session.stats.total} 处建议（冲突 ${session.stats.conflicts}，锁定 ${session.stats.blocked}）。`
+          : `双版本模式：无共同基线，将本地新改导语一并视为 AI 差异，共 ${session.stats.total} 处建议（冲突 ${session.stats.conflicts}，锁定 ${session.stats.blocked}）。`,
+      );
+    } else {
+      setEditorStatus("当前文档与候选建议无差异，未开启审阅会话。");
+    }
+  };
+
   const handleToggleAiReview = () => {
     const handle = editorRef.current;
     if (!handle) {
@@ -610,24 +670,15 @@ export function App() {
       setEditorStatus("已退出 AI 多块审阅（未采纳内容不污染文档与撤销栈）。");
       return;
     }
-    const current = handle.getKdoc();
-    const candidate = buildAiCandidateDoc(current);
-    const session = handle.setAiSuggestions(candidate, {
-      sourceLabel:
-        aiReviewMode === "three-way"
-          ? "Playground AI 三方审阅"
-          : "Playground AI 多块审阅",
-      blockPermissions: editorBlockPermissions,
-      ...(aiReviewMode === "three-way"
-        ? { baseDoc: buildAiBaseDoc(current) }
-        : {}),
-    });
-    if (session) {
-      setEditorStatus(
-        `已生成 ${session.stats.total} 处建议（冲突 ${session.stats.conflicts}，锁定 ${session.stats.blocked}）。未采纳前 getKdoc() 与原文档一致。`,
-      );
-    } else {
-      setEditorStatus("当前文档与候选建议无差异，未开启审阅会话。");
+    startAiReviewSession(aiReviewMode);
+  };
+
+  const handleSwitchAiReviewMode = () => {
+    const nextMode: AiReviewDemoMode =
+      aiReviewMode === "two-way" ? "three-way" : "two-way";
+    setAiReviewMode(nextMode);
+    if (aiReviewSession) {
+      startAiReviewSession(nextMode);
     }
   };
 
@@ -743,14 +794,7 @@ export function App() {
               >
                 {aiReviewSession ? "退出 AI 多块审阅" : "AI 多块审阅"}
               </button>
-              <button
-                type="button"
-                onClick={() =>
-                  setAiReviewMode((prev) =>
-                    prev === "two-way" ? "three-way" : "two-way",
-                  )
-                }
-              >
+              <button type="button" onClick={handleSwitchAiReviewMode}>
                 审阅模式：{aiReviewMode === "two-way" ? "双版本" : "三方冲突"}
               </button>
               <span className="pg-sep" />
@@ -779,7 +823,9 @@ export function App() {
             {(editorStatus || aiReviewSession) && (
               <div className="pg-demo-status" role="status">
                 {aiReviewSession
-                  ? `AI 审阅进行中（${aiReviewSession.mode === "three-way" ? "三方" : "双版本"}）：待审 ${aiReviewSession.stats.pending} / 冲突 ${aiReviewSession.stats.conflicts} / 锁定 ${aiReviewSession.stats.blocked}`
+                  ? aiReviewSession.mode === "three-way"
+                    ? `三方冲突模式：待审 ${aiReviewSession.stats.pending} / 冲突 ${aiReviewSession.stats.conflicts} / 锁定 ${aiReviewSession.stats.blocked}（已按基线过滤本地新改导语，真冲突卡片标红并展示共同基线）`
+                    : `双版本模式：待审 ${aiReviewSession.stats.pending} / 冲突 ${aiReviewSession.stats.conflicts} / 锁定 ${aiReviewSession.stats.blocked}（无基线，将本地新改导语也误报为 AI 改写）`
                   : editorStatus}
               </div>
             )}
@@ -996,6 +1042,7 @@ export function App() {
         {tab === "html" && (
           <div className="pg-html-split">
             <section
+              ref={htmlPreviewRef}
               className="kdoc-body pg-html-preview"
               dangerouslySetInnerHTML={{ __html: renderedHtml }}
             />
