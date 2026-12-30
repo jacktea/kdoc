@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -754,6 +755,9 @@ func TestCompilerMissingBinaryReturnsErrRendererUnavailable(t *testing.T) {
 
 func TestCompilerSandboxFlagsEnvAndTimeout(t *testing.T) {
 	// Not parallel: writes and executes temporary shell scripts (avoids Linux ETXTBSY, golang/go#22315).
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script fake binary test runs on Unix hosts")
+	}
 
 	tmpBinDir := t.TempDir()
 	argsFile := filepath.Join(tmpBinDir, "captured-args.txt")
@@ -823,11 +827,16 @@ func TestCompilerSandboxFlagsEnvAndTimeout(t *testing.T) {
 }
 
 func TestCompilerRejectsPathTraversalInSourceFiles(t *testing.T) {
-	// Not parallel: writes and executes a temporary shell script (avoids Linux ETXTBSY, golang/go#22315).
+	// Not parallel: writes and executes a temporary script (avoids Linux ETXTBSY, golang/go#22315).
 
 	tmpBinDir := t.TempDir()
 	fakeBin := filepath.Join(tmpBinDir, "fake-typst")
-	if err := os.WriteFile(fakeBin, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+	script := "#!/bin/sh\nexit 0\n"
+	if runtime.GOOS == "windows" {
+		fakeBin += ".bat"
+		script = "@exit /b 0\r\n"
+	}
+	if err := os.WriteFile(fakeBin, []byte(script), 0o755); err != nil {
 		t.Fatalf("write fake typst: %v", err)
 	}
 	compiler := typst.NewCompiler(typst.CompilerConfig{BinPath: fakeBin})
@@ -3583,6 +3592,9 @@ func TestTypstPreGenerationMediaPrecheckAndDegradation(t *testing.T) {
 
 func TestCompilerExitErrorReturnsErrRenderFailed(t *testing.T) {
 	// Not parallel: writes and executes temporary shell scripts (avoids Linux ETXTBSY, golang/go#22315).
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script fake binary test runs on Unix hosts")
+	}
 	tmpBinDir := t.TempDir()
 
 	// 1. Non-zero exit code -> ErrRenderFailed (deterministic)

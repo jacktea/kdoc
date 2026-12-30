@@ -3,6 +3,7 @@ package docxroundtrip_test
 import (
 	"bytes"
 	"context"
+	_ "embed"
 	"image"
 	"image/color"
 	"image/png"
@@ -10,6 +11,9 @@ import (
 	"github.com/jacktea/kdoc/transfer"
 	"github.com/jacktea/kdoc/transfer/docxroundtrip"
 )
+
+//go:embed testdata/sample-asset.png
+var sampleAssetPNG []byte
 
 func boolPtr(v bool) *bool { return &v }
 
@@ -22,7 +26,7 @@ func buildStandardSampleRequest(mode docxroundtrip.ExportMode) docxroundtrip.Exp
 	if mode == "" {
 		mode = docxroundtrip.ExportModeCollaboration
 	}
-	pngBytes := makeSamplePNG(240, 120)
+	pngBytes := append([]byte(nil), sampleAssetPNG...)
 	svgBytes := []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 60"><rect width="120" height="60" rx="8" fill="#1D4ED8"/><circle cx="30" cy="30" r="14" fill="#F8FAFC"/><rect x="56" y="20" width="48" height="20" rx="4" fill="#93C5FD"/></svg>`)
 
 	exportID := "sample-collab-001"

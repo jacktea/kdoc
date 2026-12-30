@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -314,17 +315,19 @@ func TestTypstFallbackFastPathGuardsStrictTimeoutUnavailable(t *testing.T) {
 	}
 
 	// 2. Slow fake typst -> ErrCompileTimeout (must NOT enter fallback)
-	tmpBinDir := t.TempDir()
-	slowBin := filepath.Join(tmpBinDir, "slow-typst")
-	if err := os.WriteFile(slowBin, []byte("#!/bin/sh\nsleep 2\n"), 0o755); err != nil {
-		t.Fatalf("write slow-typst: %v", err)
-	}
-	_, timeoutErr := typst.ExportPDF(ctx, bundle, typst.Options{SingleDocument: true}, nil, typst.NewCompiler(typst.CompilerConfig{
-		BinPath: slowBin,
-		Timeout: 80 * time.Millisecond,
-	}))
-	if !errors.Is(timeoutErr, typst.ErrCompileTimeout) {
-		t.Fatalf("expected ErrCompileTimeout without fallback, got %v", timeoutErr)
+	if runtime.GOOS != "windows" {
+		tmpBinDir := t.TempDir()
+		slowBin := filepath.Join(tmpBinDir, "slow-typst")
+		if err := os.WriteFile(slowBin, []byte("#!/bin/sh\nsleep 2\n"), 0o755); err != nil {
+			t.Fatalf("write slow-typst: %v", err)
+		}
+		_, timeoutErr := typst.ExportPDF(ctx, bundle, typst.Options{SingleDocument: true}, nil, typst.NewCompiler(typst.CompilerConfig{
+			BinPath: slowBin,
+			Timeout: 80 * time.Millisecond,
+		}))
+		if !errors.Is(timeoutErr, typst.ErrCompileTimeout) {
+			t.Fatalf("expected ErrCompileTimeout without fallback, got %v", timeoutErr)
+		}
 	}
 
 	// 3. StrictMode == true with real typst -> immediate ErrRenderFailed (no fallback degradation)

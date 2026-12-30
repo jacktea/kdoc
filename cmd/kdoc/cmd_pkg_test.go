@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -174,6 +175,20 @@ func TestPkgCommand(t *testing.T) {
 			t.Fatalf("must not leave output file on failed pack")
 		}
 
+		// Invalid doc ID & locale in pack dir must be rejected with exit 3.
+		badDocDir := filepath.Join(dir, "bad-doc-pack")
+		if err := os.MkdirAll(filepath.Join(badDocDir, "documents", "bad id!"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(badDocDir, "manifest.json"), []byte(`{"format":"docfabric.package","formatVersion":1,"kind":"document","scope":"document","contentMode":"working_copy","locales":["en"]}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if code, _, _ := execCLI(t, []string{"pkg", "pack", badDocDir, "-o", outBad}, ""); code != exitValidation {
+			t.Fatalf("expected exit 3 for invalid doc ID, got %d", code)
+		}
+	})
+
+	t.Run("rejects symlink traversal in pack dir", func(t *testing.T) {
 		// Symlink inside pack dir must be rejected with exit 3.
 		symDir := filepath.Join(dir, "sym-pack")
 		if err := os.MkdirAll(filepath.Join(symDir, "blobs"), 0o755); err != nil {
@@ -188,22 +203,14 @@ func TestPkgCommand(t *testing.T) {
 		}
 		fakeSHA := strings.Repeat("a", 64)
 		if err := os.Symlink(outside, filepath.Join(symDir, "blobs", fakeSHA)); err != nil {
+			if runtime.GOOS == "windows" {
+				t.Skipf("symlink creation unavailable on Windows: %v", err)
+			}
 			t.Fatal(err)
 		}
+		outBad := filepath.Join(dir, "should-fail-symlink.dfpkg")
 		if code, _, _ := execCLI(t, []string{"pkg", "pack", symDir, "-o", outBad}, ""); code != exitValidation {
 			t.Fatalf("expected exit 3 for symlink traversal in pack dir, got %d", code)
-		}
-
-		// Invalid doc ID & locale in pack dir must be rejected with exit 3.
-		badDocDir := filepath.Join(dir, "bad-doc-pack")
-		if err := os.MkdirAll(filepath.Join(badDocDir, "documents", "bad id!"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(badDocDir, "manifest.json"), []byte(`{"format":"docfabric.package","formatVersion":1,"kind":"document","scope":"document","contentMode":"working_copy","locales":["en"]}`), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if code, _, _ := execCLI(t, []string{"pkg", "pack", badDocDir, "-o", outBad}, ""); code != exitValidation {
-			t.Fatalf("expected exit 3 for invalid doc ID, got %d", code)
 		}
 	})
 
