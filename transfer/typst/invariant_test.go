@@ -36,6 +36,7 @@ type typstScanSummary struct {
 
 var allowedTypstImports = map[string]bool{
 	`#import "@preview/mitex:0.2.7": mitex, mi`: true,
+	`#import "/template-base.typ": *`:           true,
 	`#import "/template.typ": *`:                true,
 }
 

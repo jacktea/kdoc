@@ -68,8 +68,10 @@ type Theme struct {
 }
 
 // CustomTemplate supplies a pluggable Typst wrapper template staged at /template.typ.
-// The built-in template remains available at /template-base.typ so brand templates
-// can `#import "/template-base.typ": *` and wrap or override docfabric-handbook.
+// The built-in template remains available at /template-base.typ and is automatically
+// imported before /template.typ in main.typ and docs/*.typ, so brand templates can
+// `#import "/template-base.typ" as base` to wrap `base.docfabric-handbook(..args)` or
+// selectively override `df-*` helpers without re-exporting every component.
 type CustomTemplate struct {
 	Name          string
 	Source        string

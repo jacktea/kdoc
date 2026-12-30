@@ -391,7 +391,7 @@ func newCompileSession(parentCtx context.Context, topDeadline time.Time, compile
 		copy(copiedRanges, df.BlockRanges)
 		curRanges[i] = copiedRanges
 		if len(df.BlockSources) > 0 {
-			rebuilt, _ := assembleDocFileSource(df.BlockSources, df.BlockRanges, df.UsesMitex)
+			rebuilt, _ := assembleDocFileSource(df.BlockSources, df.BlockRanges, df.UsesMitex, pkg.ro.hasBaseTemplate)
 			if rebuilt != df.Source {
 				extMod[i] = true
 			}
@@ -829,7 +829,7 @@ func (s *compileSession) degradeDocument(topCtx context.Context, docIdx int, ini
 			if !added || len(trialDegraded) >= len(df.BlockSources) {
 				break
 			}
-			rebuiltSrc, newRanges := renderDocFileWithDegradedBlocks(df, trialDegraded, s.ro.locale)
+			rebuiltSrc, newRanges := renderDocFileWithDegradedBlocks(df, trialDegraded, s.ro.locale, s.ro.hasBaseTemplate)
 			if err := s.writeSandboxFile(df.RelPath, []byte(rebuiltSrc)); err != nil {
 				return err
 			}
@@ -879,7 +879,7 @@ func (s *compileSession) degradeDocument(topCtx context.Context, docIdx int, ini
 			if !matchedNew {
 				continue
 			}
-			rebuiltSrc, newRanges := renderDocFileWithDegradedBlocks(df, candidate, s.ro.locale)
+			rebuiltSrc, newRanges := renderDocFileWithDegradedBlocks(df, candidate, s.ro.locale, s.ro.hasBaseTemplate)
 			if err := s.writeSandboxFile(df.RelPath, []byte(rebuiltSrc)); err != nil {
 				return err
 			}
@@ -901,7 +901,7 @@ func (s *compileSession) degradeDocument(topCtx context.Context, docIdx int, ini
 	}
 
 	// Step 2c: Document-level safe plain-text fallback strictly from ResolvedBlocks.
-	plainSrc := renderDegradedDocumentPlainText(df, s.pkg.referencedLabels, s.ro.locale)
+	plainSrc := renderDegradedDocumentPlainText(df, s.pkg.referencedLabels, s.ro.locale, s.ro.hasBaseTemplate)
 	if err := s.writeSandboxFile(df.RelPath, []byte(plainSrc)); err != nil {
 		return err
 	}

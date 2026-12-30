@@ -256,3 +256,86 @@ func TestCustomTemplateCaseInsensitiveReservedAndNoWrapOnLineNumbers(t *testing.
 		t.Fatalf("expected long code line to remain unwrapped when showLineNumbers/highlightLines are set")
 	}
 }
+
+func TestCustomTemplateAliasedBaseImportExportsPDFWithoutFallback(t *testing.T) {
+	t.Parallel()
+
+	typstPath, err := exec.LookPath("typst")
+	if err != nil {
+		t.Skip("typst CLI not available in PATH")
+	}
+
+	doc := kdoc.Document{
+		"schema": "kdoc", "version": float64(1), "type": "document",
+		"content": []any{
+			map[string]any{
+				"type": "heading", "id": "h1", "attrs": map[string]any{"level": float64(1)},
+				"content": []any{map[string]any{"type": "text", "text": "Aliased Base Template"}},
+			},
+			map[string]any{
+				"type": "paragraph", "id": "p1",
+				"content": []any{
+					map[string]any{"type": "text", "text": "H"},
+					map[string]any{"type": "text", "text": "2", "marks": []any{map[string]any{"type": "sub"}}},
+					map[string]any{"type": "text", "text": "O and mc"},
+					map[string]any{"type": "text", "text": "2", "marks": []any{map[string]any{"type": "sup"}}},
+				},
+			},
+			map[string]any{
+				"type": "codeBlock", "id": "cb1",
+				"attrs": map[string]any{
+					"language":        "go",
+					"showLineNumbers": true,
+					"highlightLines":  []any{float64(2)},
+				},
+				"content": []any{map[string]any{"type": "text", "text": "func main() {\n\tprintln(\"ok\")\n}"}},
+			},
+			map[string]any{
+				"type": "table", "id": "t1",
+				"content": []any{map[string]any{
+					"type": "tableRow", "id": "r1",
+					"content": []any{map[string]any{
+						"type": "tableHeader", "id": "th1", "attrs": map[string]any{"align": "center"},
+						"content": []any{map[string]any{
+							"type": "paragraph", "id": "hp1",
+							"content": []any{map[string]any{"type": "text", "text": "Header"}},
+						}},
+					}},
+				}},
+			},
+		},
+	}
+
+	bundle, err := transfer.BuildSingleDocumentBundle(context.Background(), &transfer.DocumentContent{
+		DocumentID: "doc-alias-base",
+		Locale:     "zh-CN",
+		Title:      "ACME",
+		Body:       doc,
+	}, nil)
+	if err != nil {
+		t.Fatalf("BuildSingleDocumentBundle failed: %v", err)
+	}
+
+	custom := &typst.CustomTemplate{
+		Name: "brand.typ",
+		Source: `#import "/template-base.typ" as base
+
+#let docfabric-handbook(..args) = {
+  base.docfabric-handbook(..args)
+}`,
+	}
+	res, err := typst.ExportPDF(context.Background(), bundle, typst.Options{
+		SingleDocument: true,
+		CustomTemplate: custom,
+		Theme:          &typst.Theme{AccentColor: "#7C3AED", CoverStyle: "banner", CoverTextColor: "#FEF08A"},
+	}, nil, typst.NewCompiler(typst.CompilerConfig{BinPath: typstPath}))
+	if err != nil {
+		t.Fatalf("ExportPDF with aliased base import failed: %v", err)
+	}
+	if !bytes.HasPrefix(res.PDF, []byte("%PDF-")) {
+		t.Fatalf("expected valid PDF bytes, got %d bytes", len(res.PDF))
+	}
+	if len(res.Warnings) != 0 {
+		t.Fatalf("expected zero fallback warnings, got %+v", res.Warnings)
+	}
+}
