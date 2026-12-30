@@ -9,8 +9,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "lint": "prettier --no-error-on-unmatched-pattern --check package.json tsconfig.json vite.config.ts index.html \"src/**/*.{ts,tsx,css}\" && tsc --noEmit",
-    "format": "prettier --no-error-on-unmatched-pattern --write package.json tsconfig.json vite.config.ts index.html \"src/**/*.{ts,tsx,css}\""
+    "lint": "prettier --no-error-on-unmatched-pattern --check package.json tsconfig.json vite.config.ts index.html \"src/**/*.{ts,tsx,css}\" \"tests/*.ts\" && tsc --noEmit",
+    "format": "prettier --no-error-on-unmatched-pattern --write package.json tsconfig.json vite.config.ts index.html \"src/**/*.{ts,tsx,css}\" \"tests/*.ts\""
   },
   "dependencies": {
     "@jacktea/kdoc-diff": "workspace:*",

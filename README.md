@@ -145,6 +145,7 @@ Common Go core entry points:
 
 ## Documentation
 
+- [Interactive Docs & Online Playground](./docs/playground.md) — full-featured static sandbox (JSON diagnostics, 3-Way merge, block permissions, custom blocks, format conversion & RAG chunker, searchable docs hub) and GitHub Pages deployment.
 - [Product roadmap](./ROADMAP.md) — milestone plan, dependency graph, and tracked GitHub issues.
 - [ADR-0001: Licensing and release governance](./docs/adr/0001-licensing-and-release-governance.md) — `AGPL-3.0-only` decision, lockstep SemVer, LTS compatibility window, and dependency license audit.
 - [`kdoc` CLI guide](./docs/cli.md) — unified command-line tool, exit codes, piping, and CI examples.
