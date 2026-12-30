@@ -17,6 +17,7 @@ import {
   type KdocImageSourceMode,
   type KdocResourceAdapter,
 } from "@jacktea/kdoc-renderer";
+import type { BlockPermissionConfig } from "@jacktea/kdoc-tiptap/permissions";
 import { KdocDiffBlockRenderCache } from "../core/blockRenderCache.ts";
 import {
   createDiffViewerController,
@@ -24,6 +25,7 @@ import {
   type DiffViewerController,
 } from "../core/controller.ts";
 import type { KdocBlockDiff } from "../core/diff.ts";
+import type { KdocThreeWayBlockDiff } from "../core/threeWay.ts";
 import {
   renderSourceDiffHtml,
   type KdocDiffAssetRefs,
@@ -44,6 +46,8 @@ import type {
   KdocDiffSideInput,
   KdocDiffTheme,
   KdocDiffViewMode,
+  KdocThreeWayMergeChoice,
+  KdocThreeWayMergeDecisions,
 } from "../core/types.ts";
 import type { KdocDiffUiLabels } from "../core/labels.ts";
 
@@ -54,6 +58,8 @@ export type {
   KdocDiffSideInput,
   KdocDiffTheme,
   KdocDiffViewMode,
+  KdocThreeWayMergeChoice,
+  KdocThreeWayMergeDecisions,
 };
 
 export interface KdocDiffHeaderExtraView {
@@ -65,6 +71,21 @@ export interface KdocDiffHeaderExtraView {
 export interface KdocDiffViewProps {
   left: KdocDiffSideInput;
   right: KdocDiffSideInput;
+  /** 可选三方基线文档；传入后自动启用 3-Way Merge 模式。 */
+  base?: KdocDiffSideInput;
+  /** 只读受保护块 ID 列表（incoming 修改/删除/移动将被拦截）。 */
+  readonlyBlockIds?: ReadonlySet<string> | readonly string[];
+  /** 可选 KDoc 块级权限配置（用于三方只读锁保护）。 */
+  blockPermissions?: BlockPermissionConfig;
+  /** 受控三方合并决策表（key 为 `block.anchorId`）。 */
+  threeWayDecisions?: KdocThreeWayMergeDecisions;
+  /** 用户切换某冲突块或批量三方决策时的回调。 */
+  onThreeWayDecisionChange?: (
+    decisions: KdocThreeWayMergeDecisions,
+    change: { anchorId: string; choice: KdocThreeWayMergeChoice },
+  ) => void;
+  /** 三方模式下是否仅显示冲突块，默认 false。 */
+  showConflictsOnly?: boolean;
   /** 交互模式：`"review"`（默认只读对比）或 `"merge"`（逐块保留左侧/采用右侧）。 */
   mode?: KdocDiffInteractionMode;
   /** 受控合并决策表（key 为 `block.anchorId`）。 */
@@ -383,6 +404,12 @@ export function KdocDiffView(props: KdocDiffViewProps) {
     mode,
     decisions,
     mergeStats,
+    isThreeWay,
+    threeWayDiff,
+    threeWayDecisions,
+    threeWayStats,
+    showConflictsOnly,
+    activeConflictIndex,
     labels,
     normalizedLeft,
     normalizedRight,
@@ -405,6 +432,26 @@ export function KdocDiffView(props: KdocDiffViewProps) {
     focusedAnchorId,
     renderOptions,
   } = snap;
+
+  const threeWayByAnchor = useMemo(() => {
+    if (!threeWayDiff) return null;
+    return new Map(threeWayDiff.blocks.map((b) => [b.anchorId, b] as const));
+  }, [threeWayDiff]);
+
+  const conflictDisplayIndex =
+    threeWayStats.totalConflicts === 0
+      ? 0
+      : Math.max(0, activeConflictIndex + 1);
+  const allConflictsReadonly =
+    threeWayDiff !== null &&
+    threeWayDiff.conflictAnchorIds.length > 0 &&
+    threeWayDiff.conflictAnchorIds.every(
+      (id) => threeWayByAnchor?.get(id)?.readonlyLocked === true,
+    );
+  const conflictFilterSet =
+    isThreeWay && showConflictsOnly && threeWayDiff
+      ? new Set(threeWayDiff.conflictAnchorIds)
+      : null;
 
   const renderOutlinePanel = () => (
     <nav
@@ -821,6 +868,148 @@ export function KdocDiffView(props: KdocDiffViewProps) {
       </div>
 
       {/* 响应式提示条 */}
+      {isThreeWay && threeWayDiff && !activeExtraView && (
+        <div
+          className="kdoc-diff-three-way-bar"
+          role="region"
+          aria-label={labels.threeWayToolbarLabel}
+          data-diff-three-way-bar=""
+        >
+          <div className="kdoc-diff-three-way-summary-group">
+            <span
+              className="kdoc-diff-three-way-summary"
+              aria-live="polite"
+              data-diff-three-way-summary=""
+            >
+              {labels.threeWaySummary(
+                threeWayStats.autoMerged,
+                threeWayStats.unresolvedConflicts,
+              )}
+            </span>
+            {threeWayDiff.stats.converged > 0 && (
+              <span
+                className="kdoc-diff-stat-badge"
+                data-variant="success"
+                data-diff-three-way-converged=""
+              >
+                {labels.threeWayConvergedCount(threeWayDiff.stats.converged)}
+              </span>
+            )}
+            {threeWayStats.readonlyViolations > 0 && (
+              <span
+                className="kdoc-diff-stat-badge"
+                data-variant="destructive"
+                data-diff-three-way-readonly-count=""
+              >
+                {labels.threeWayReadonlyViolations(
+                  threeWayStats.readonlyViolations,
+                )}
+              </span>
+            )}
+          </div>
+          <div className="kdoc-diff-three-way-actions">
+            <button
+              type="button"
+              className="kdoc-diff-btn"
+              data-variant={showConflictsOnly ? "secondary" : "outline"}
+              data-size="xs"
+              data-diff-conflicts-only=""
+              aria-pressed={showConflictsOnly}
+              onClick={() => controller.toggleConflictsOnly()}
+            >
+              {showConflictsOnly
+                ? labels.threeWayShowAll
+                : labels.threeWayConflictsOnly}
+            </button>
+            <div
+              className="kdoc-diff-stepper"
+              role="group"
+              aria-label={labels.threeWayConflictStepperLabel}
+            >
+              <button
+                type="button"
+                className="kdoc-diff-btn"
+                data-variant="outline"
+                data-size="xs"
+                data-diff-conflict-step="prev"
+                disabled={threeWayStats.totalConflicts === 0}
+                onClick={() => {
+                  const change = controller.stepConflict(-1);
+                  if (change.kind === "focus") {
+                    scheduleScrollIfNeeded(change.scrollAnchorId);
+                  }
+                }}
+              >
+                {labels.threeWayPrevConflict}
+              </button>
+              <span
+                className="kdoc-diff-stepper-count"
+                aria-live="polite"
+                data-diff-conflict-counter=""
+              >
+                {conflictDisplayIndex} / {threeWayStats.totalConflicts}
+              </span>
+              <button
+                type="button"
+                className="kdoc-diff-btn"
+                data-variant="outline"
+                data-size="xs"
+                data-diff-conflict-step="next"
+                disabled={threeWayStats.totalConflicts === 0}
+                onClick={() => {
+                  const change = controller.stepConflict(1);
+                  if (change.kind === "focus") {
+                    scheduleScrollIfNeeded(change.scrollAnchorId);
+                  }
+                }}
+              >
+                {labels.threeWayNextConflict}
+              </button>
+            </div>
+            {threeWayStats.totalConflicts > 0 && (
+              <div className="kdoc-diff-merge-bulk">
+                <button
+                  type="button"
+                  className="kdoc-diff-btn"
+                  data-variant="outline"
+                  data-size="xs"
+                  data-diff-three-way-all="current"
+                  onClick={() =>
+                    controller.setAllThreeWayConflictDecisions("current")
+                  }
+                >
+                  {labels.threeWayAllCurrent}
+                </button>
+                <button
+                  type="button"
+                  className="kdoc-diff-btn"
+                  data-variant="outline"
+                  data-size="xs"
+                  data-diff-three-way-all="incoming"
+                  disabled={allConflictsReadonly}
+                  onClick={() =>
+                    controller.setAllThreeWayConflictDecisions("incoming")
+                  }
+                >
+                  {labels.threeWayAllIncoming}
+                </button>
+                <button
+                  type="button"
+                  className="kdoc-diff-btn"
+                  data-variant="outline"
+                  data-size="xs"
+                  data-diff-three-way-all="base"
+                  onClick={() =>
+                    controller.setAllThreeWayConflictDecisions("base")
+                  }
+                >
+                  {labels.threeWayAllBase}
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
       {showNarrowSplitFallback && (
         <div
           className="kdoc-diff-notice"
@@ -894,11 +1083,17 @@ export function KdocDiffView(props: KdocDiffViewProps) {
                   className="kdoc-diff-unified-view"
                   data-diff-unified-view=""
                 >
+                  {conflictFilterSet && threeWayStats.totalConflicts === 0 && (
+                    <div className="kdoc-diff-empty-banner" role="status">
+                      {labels.threeWayNoConflicts}
+                    </div>
+                  )}
                   {diffResult.segments.map((seg) => {
                     if (
                       seg.kind === "collapsed" &&
                       !expandedContextGroups.has(seg.id)
                     ) {
+                      if (conflictFilterSet) return null;
                       return (
                         <div
                           key={seg.id}
@@ -920,8 +1115,13 @@ export function KdocDiffView(props: KdocDiffViewProps) {
                         </div>
                       );
                     }
-                    const blocksToRender =
-                      seg.kind === "collapsed" ? seg.blocks : [seg.block];
+                    const blocksToRender = (
+                      seg.kind === "collapsed" ? seg.blocks : [seg.block]
+                    ).filter(
+                      (block) =>
+                        !conflictFilterSet ||
+                        conflictFilterSet.has(block.anchorId),
+                    );
                     return blocksToRender.map((block) => (
                       <MemoUnifiedBlockSlot
                         key={block.anchorId}
@@ -931,9 +1131,14 @@ export function KdocDiffView(props: KdocDiffViewProps) {
                         blockCache={controller.blockCache}
                         mergeMode={mode === "merge"}
                         mergeChoice={decisions[block.anchorId]}
+                        threeWayBlock={threeWayByAnchor?.get(block.anchorId)}
+                        threeWayChoice={threeWayDecisions[block.anchorId]}
                         labels={labels}
                         onPickMerge={(anchorId, choice) =>
                           controller.setMergeDecision(anchorId, choice)
+                        }
+                        onPickThreeWay={(anchorId, choice) =>
+                          controller.setThreeWayDecision(anchorId, choice)
                         }
                       />
                     ));
@@ -951,12 +1156,18 @@ export function KdocDiffView(props: KdocDiffViewProps) {
                       {normalizedRight.label}
                     </div>
                   </div>
+                  {conflictFilterSet && threeWayStats.totalConflicts === 0 && (
+                    <div className="kdoc-diff-empty-banner" role="status">
+                      {labels.threeWayNoConflicts}
+                    </div>
+                  )}
                   <div className="kdoc-diff-split-grid">
                     {diffResult.segments.map((seg) => {
                       if (
                         seg.kind === "collapsed" &&
                         !expandedContextGroups.has(seg.id)
                       ) {
+                        if (conflictFilterSet) return null;
                         return (
                           <div
                             key={seg.id}
@@ -978,8 +1189,13 @@ export function KdocDiffView(props: KdocDiffViewProps) {
                           </div>
                         );
                       }
-                      const blocksToRender =
-                        seg.kind === "collapsed" ? seg.blocks : [seg.block];
+                      const blocksToRender = (
+                        seg.kind === "collapsed" ? seg.blocks : [seg.block]
+                      ).filter(
+                        (block) =>
+                          !conflictFilterSet ||
+                          conflictFilterSet.has(block.anchorId),
+                      );
                       return blocksToRender.map((block) => (
                         <MemoSplitBlockRow
                           key={block.anchorId}
@@ -990,9 +1206,14 @@ export function KdocDiffView(props: KdocDiffViewProps) {
                           blockCache={controller.blockCache}
                           mergeMode={mode === "merge"}
                           mergeChoice={decisions[block.anchorId]}
+                          threeWayBlock={threeWayByAnchor?.get(block.anchorId)}
+                          threeWayChoice={threeWayDecisions[block.anchorId]}
                           labels={labels}
                           onPickMerge={(anchorId, choice) =>
                             controller.setMergeDecision(anchorId, choice)
+                          }
+                          onPickThreeWay={(anchorId, choice) =>
+                            controller.setThreeWayDecision(anchorId, choice)
                           }
                         />
                       ));
@@ -1074,6 +1295,120 @@ function BlockMergeBar({
   );
 }
 
+function ThreeWayBlockBar({
+  anchorId,
+  threeWayBlock,
+  choice,
+  labels,
+  onPick,
+}: {
+  anchorId: string;
+  threeWayBlock: KdocThreeWayBlockDiff;
+  choice: KdocThreeWayMergeChoice | undefined;
+  labels: KdocDiffUiLabels;
+  onPick: (anchorId: string, choice: KdocThreeWayMergeChoice) => void;
+}) {
+  if (threeWayBlock.status === "converged" && !threeWayBlock.readonlyLocked) {
+    return (
+      <div
+        className="kdoc-diff-three-way-choice-bar"
+        data-diff-three-way-choice-bar={anchorId}
+      >
+        <span
+          className="kdoc-diff-stat-badge"
+          data-variant="success"
+          data-diff-three-way-badge="converged"
+        >
+          {labels.threeWayStatusConverged}
+        </span>
+      </div>
+    );
+  }
+
+  const readonlyLocked = threeWayBlock.readonlyLocked;
+  const statusText = readonlyLocked
+    ? labels.threeWayReadonlyBadge
+    : choice === "current"
+      ? labels.threeWayStatusCurrent
+      : choice === "incoming"
+        ? labels.threeWayStatusIncoming
+        : choice === "base"
+          ? labels.threeWayStatusBase
+          : labels.threeWayStatusConflict;
+  const statusVariant = readonlyLocked
+    ? "destructive"
+    : choice === "current"
+      ? "info"
+      : choice === "incoming"
+        ? "success"
+        : choice === "base"
+          ? "outline"
+          : "warning";
+
+  return (
+    <div
+      className="kdoc-diff-merge-bar kdoc-diff-three-way-choice-bar"
+      role="group"
+      aria-label={labels.threeWayBlockGroupAria}
+      data-diff-three-way-choice-bar={anchorId}
+      data-diff-three-way-state={choice ?? ""}
+    >
+      <div className="kdoc-diff-three-way-meta">
+        <span className="kdoc-diff-stat-badge" data-variant={statusVariant}>
+          {statusText}
+        </span>
+        {readonlyLocked && (
+          <span
+            className="kdoc-diff-three-way-readonly-note"
+            data-diff-three-way-readonly-hint=""
+          >
+            {labels.threeWayReadonlyHint}
+          </span>
+        )}
+      </div>
+      <div className="kdoc-diff-merge-btns">
+        <button
+          type="button"
+          className="kdoc-diff-btn"
+          data-variant={choice === "current" ? "secondary" : "outline"}
+          data-size="xs"
+          aria-pressed={choice === "current"}
+          data-diff-three-way-anchor={anchorId}
+          data-diff-three-way-pick="current"
+          onClick={() => onPick(anchorId, "current")}
+        >
+          {labels.threeWayPickCurrent}
+        </button>
+        <button
+          type="button"
+          className="kdoc-diff-btn"
+          data-variant={choice === "incoming" ? "default" : "outline"}
+          data-size="xs"
+          aria-pressed={choice === "incoming"}
+          disabled={readonlyLocked}
+          data-diff-three-way-anchor={anchorId}
+          data-diff-three-way-pick="incoming"
+          onClick={() => onPick(anchorId, "incoming")}
+        >
+          {labels.threeWayPickIncoming}
+        </button>
+        <button
+          type="button"
+          className="kdoc-diff-btn"
+          data-variant={choice === "base" ? "secondary" : "outline"}
+          data-size="xs"
+          aria-pressed={choice === "base"}
+          data-diff-three-way-anchor={anchorId}
+          data-diff-three-way-pick="base"
+          onClick={() => onPick(anchorId, "base")}
+        >
+          {labels.threeWayPickBase}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function UnifiedBlockSlot({
   block,
   isFocused,
@@ -1081,8 +1416,11 @@ function UnifiedBlockSlot({
   blockCache,
   mergeMode,
   mergeChoice,
+  threeWayBlock,
+  threeWayChoice,
   labels,
   onPickMerge,
+  onPickThreeWay,
 }: {
   block: KdocBlockDiff;
   isFocused: boolean;
@@ -1090,19 +1428,31 @@ function UnifiedBlockSlot({
   blockCache: KdocDiffBlockRenderCache;
   mergeMode: boolean;
   mergeChoice: KdocDiffMergeChoice | undefined;
+  threeWayBlock: KdocThreeWayBlockDiff | undefined;
+  threeWayChoice: KdocThreeWayMergeChoice | undefined;
   labels: KdocDiffUiLabels;
   onPickMerge: (anchorId: string, choice: KdocDiffMergeChoice) => void;
+  onPickThreeWay: (anchorId: string, choice: KdocThreeWayMergeChoice) => void;
 }) {
   const htmlObj = useMemo(
     () => ({ __html: blockCache.renderUnified(block, options) }),
     [block, blockCache, options],
   );
-  const showMergeBar = mergeMode && block.status !== "unchanged";
+  const showThreeWayBar =
+    threeWayBlock !== undefined &&
+    (threeWayBlock.status === "conflict" ||
+      threeWayBlock.readonlyLocked ||
+      threeWayBlock.status === "converged");
+  const showMergeBar =
+    !showThreeWayBar && mergeMode && block.status !== "unchanged";
   const slotCls = [
     "kdoc-diff-slot",
     isFocused ? "is-diff-focused" : "",
     showMergeBar && mergeChoice === "left" ? "is-merge-left" : "",
     showMergeBar && mergeChoice === "right" ? "is-merge-right" : "",
+    threeWayBlock?.status === "conflict" ? "is-three-way-conflict" : "",
+    threeWayBlock?.readonlyLocked ? "is-three-way-readonly" : "",
+    threeWayBlock?.status === "converged" ? "is-three-way-converged" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -1112,6 +1462,15 @@ function UnifiedBlockSlot({
       className={slotCls}
       {...(showMergeBar ? { "data-diff-merge-state": mergeChoice ?? "" } : {})}
     >
+      {showThreeWayBar && threeWayBlock && (
+        <ThreeWayBlockBar
+          anchorId={block.anchorId}
+          threeWayBlock={threeWayBlock}
+          choice={threeWayChoice}
+          labels={labels}
+          onPick={onPickThreeWay}
+        />
+      )}
       {showMergeBar && (
         <BlockMergeBar
           anchorId={block.anchorId}
@@ -1133,8 +1492,11 @@ function SplitBlockRow({
   blockCache,
   mergeMode,
   mergeChoice,
+  threeWayBlock,
+  threeWayChoice,
   labels,
   onPickMerge,
+  onPickThreeWay,
 }: {
   block: KdocBlockDiff;
   isFocused: boolean;
@@ -1143,8 +1505,11 @@ function SplitBlockRow({
   blockCache: KdocDiffBlockRenderCache;
   mergeMode: boolean;
   mergeChoice: KdocDiffMergeChoice | undefined;
+  threeWayBlock: KdocThreeWayBlockDiff | undefined;
+  threeWayChoice: KdocThreeWayMergeChoice | undefined;
   labels: KdocDiffUiLabels;
   onPickMerge: (anchorId: string, choice: KdocDiffMergeChoice) => void;
+  onPickThreeWay: (anchorId: string, choice: KdocThreeWayMergeChoice) => void;
 }) {
   const { leftHtml, rightHtml } = useMemo(() => {
     const rendered = blockCache.renderSplit(block, options);
@@ -1154,13 +1519,22 @@ function SplitBlockRow({
     };
   }, [block, blockCache, options]);
 
-  const showMergeBar = mergeMode && block.status !== "unchanged";
+  const showThreeWayBar =
+    threeWayBlock !== undefined &&
+    (threeWayBlock.status === "conflict" ||
+      threeWayBlock.readonlyLocked ||
+      threeWayBlock.status === "converged");
+  const showMergeBar =
+    !showThreeWayBar && mergeMode && block.status !== "unchanged";
   const rowCls = [
     "kdoc-diff-split-row",
     isFocused ? "is-diff-focused" : "",
-    showMergeBar ? "has-merge-bar" : "",
+    showMergeBar || showThreeWayBar ? "has-merge-bar" : "",
     showMergeBar && mergeChoice === "left" ? "is-merge-left" : "",
     showMergeBar && mergeChoice === "right" ? "is-merge-right" : "",
+    threeWayBlock?.status === "conflict" ? "is-three-way-conflict" : "",
+    threeWayBlock?.readonlyLocked ? "is-three-way-readonly" : "",
+    threeWayBlock?.status === "converged" ? "is-three-way-converged" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -1171,6 +1545,17 @@ function SplitBlockRow({
       className={rowCls}
       {...(showMergeBar ? { "data-diff-merge-state": mergeChoice ?? "" } : {})}
     >
+      {showThreeWayBar && threeWayBlock && (
+        <div className="kdoc-diff-split-merge-span">
+          <ThreeWayBlockBar
+            anchorId={block.anchorId}
+            threeWayBlock={threeWayBlock}
+            choice={threeWayChoice}
+            labels={labels}
+            onPick={onPickThreeWay}
+          />
+        </div>
+      )}
       {showMergeBar && (
         <div className="kdoc-diff-split-merge-span">
           <BlockMergeBar
@@ -1218,6 +1603,8 @@ const MemoUnifiedBlockSlot = memo(UnifiedBlockSlot, (prev, next) => {
     prev.isFocused === next.isFocused &&
     prev.mergeMode === next.mergeMode &&
     prev.mergeChoice === next.mergeChoice &&
+    prev.threeWayBlock === next.threeWayBlock &&
+    prev.threeWayChoice === next.threeWayChoice &&
     prev.labels === next.labels &&
     prev.blockCache.isBlockOptionsPairEqual(
       prev.block,
@@ -1235,6 +1622,8 @@ const MemoSplitBlockRow = memo(SplitBlockRow, (prev, next) => {
     prev.isFocused === next.isFocused &&
     prev.mergeMode === next.mergeMode &&
     prev.mergeChoice === next.mergeChoice &&
+    prev.threeWayBlock === next.threeWayBlock &&
+    prev.threeWayChoice === next.threeWayChoice &&
     prev.labels === next.labels &&
     prev.missingInSideLabel === next.missingInSideLabel &&
     prev.blockCache.isBlockOptionsPairEqual(

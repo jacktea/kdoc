@@ -7,6 +7,7 @@ import {
   type KdocImageSourceMode,
   type KdocResourceAdapter,
 } from "@jacktea/kdoc-renderer";
+import type { BlockPermissionConfig } from "@jacktea/kdoc-tiptap/permissions";
 import {
   createDiffViewerController,
   outlineToneIndicator,
@@ -14,6 +15,7 @@ import {
   type DiffViewerSnapshot,
 } from "../core/controller.ts";
 import type { KdocBlockDiff, KdocDocumentDiffResult } from "../core/diff.ts";
+import type { KdocThreeWayBlockDiff } from "../core/threeWay.ts";
 import {
   renderSourceDiffHtml,
   type KdocDiffAssetRefs,
@@ -33,6 +35,8 @@ import type {
   KdocDiffSideInput,
   KdocDiffTheme,
   KdocDiffViewMode,
+  KdocThreeWayMergeChoice,
+  KdocThreeWayMergeDecisions,
 } from "../core/types.ts";
 
 export interface KdocDiffVanillaExtraView {
@@ -44,6 +48,15 @@ export interface KdocDiffVanillaExtraView {
 export interface MountKdocDiffOptions {
   left: KdocDiffSideInput;
   right: KdocDiffSideInput;
+  base?: KdocDiffSideInput;
+  readonlyBlockIds?: ReadonlySet<string> | readonly string[];
+  blockPermissions?: BlockPermissionConfig;
+  threeWayDecisions?: KdocThreeWayMergeDecisions;
+  onThreeWayDecisionChange?: (
+    decisions: KdocThreeWayMergeDecisions,
+    change: { anchorId: string; choice: KdocThreeWayMergeChoice },
+  ) => void;
+  showConflictsOnly?: boolean;
   mode?: KdocDiffInteractionMode;
   decisions?: KdocDiffMergeDecisions;
   onDecisionChange?: (
@@ -83,6 +96,11 @@ export interface KdocDiffHandle {
   setDecision(anchorId: string, choice: KdocDiffMergeChoice): void;
   setAllDecisions(choice: KdocDiffMergeChoice): void;
   getMergeDecisions(): KdocDiffMergeDecisions;
+  setThreeWayDecision(anchorId: string, choice: KdocThreeWayMergeChoice): void;
+  setAllThreeWayConflictDecisions(choice: KdocThreeWayMergeChoice): void;
+  getThreeWayDecisions(): KdocThreeWayMergeDecisions;
+  toggleConflictsOnly(): void;
+  stepConflict(delta: 1 | -1): void;
   getStats(): KdocDocumentDiffResult["stats"];
   destroy(): void;
 }
@@ -277,23 +295,75 @@ export function mountKdocDiff(
     return `<div class="kdoc-diff-merge-bar" role="group" aria-label="${escapeHtml(labels.mergeBlockGroupAria)}" data-diff-merge-bar="${escapeHtml(anchorId)}" data-diff-merge-choice="${choice ?? ""}"><span class="kdoc-diff-stat-badge kdoc-diff-merge-status" data-variant="${statusVariant}">${escapeHtml(statusText)}</span><div class="kdoc-diff-merge-btns"><button type="button" class="kdoc-diff-btn" data-variant="${choice === "left" ? "secondary" : "outline"}" data-size="xs" aria-pressed="${choice === "left" ? "true" : "false"}" aria-label="${escapeHtml(labels.mergeKeepLeftAria)}" data-diff-merge-anchor="${escapeHtml(anchorId)}" data-diff-merge-pick="left">${escapeHtml(labels.mergeKeepLeft)}</button><button type="button" class="kdoc-diff-btn" data-variant="${choice === "right" ? "default" : "outline"}" data-size="xs" aria-pressed="${choice === "right" ? "true" : "false"}" aria-label="${escapeHtml(labels.mergeAcceptRightAria)}" data-diff-merge-anchor="${escapeHtml(anchorId)}" data-diff-merge-pick="right">${escapeHtml(labels.mergeAcceptRight)}</button></div></div>`;
   };
 
+  const buildThreeWayBarHtml = (
+    anchorId: string,
+    twBlock: KdocThreeWayBlockDiff,
+    choice: KdocThreeWayMergeChoice | undefined,
+    snap: DiffViewerSnapshot<KdocDiffVanillaExtraView>,
+  ): string => {
+    const { labels } = snap;
+    if (twBlock.status === "converged" && !twBlock.readonlyLocked) {
+      return `<div class="kdoc-diff-three-way-choice-bar" data-diff-three-way-choice-bar="${escapeHtml(anchorId)}"><span class="kdoc-diff-stat-badge" data-variant="success" data-diff-three-way-badge="converged">${escapeHtml(labels.threeWayStatusConverged)}</span></div>`;
+    }
+    const ro = twBlock.readonlyLocked;
+    const statusText = ro
+      ? labels.threeWayReadonlyBadge
+      : choice === "current"
+        ? labels.threeWayStatusCurrent
+        : choice === "incoming"
+          ? labels.threeWayStatusIncoming
+          : choice === "base"
+            ? labels.threeWayStatusBase
+            : labels.threeWayStatusConflict;
+    const statusVariant = ro
+      ? "destructive"
+      : choice === "current"
+        ? "info"
+        : choice === "incoming"
+          ? "success"
+          : choice === "base"
+            ? "outline"
+            : "warning";
+    const hint = ro
+      ? `<span class="kdoc-diff-three-way-readonly-note" data-diff-three-way-readonly-hint="">${escapeHtml(labels.threeWayReadonlyHint)}</span>`
+      : "";
+    return `<div class="kdoc-diff-merge-bar kdoc-diff-three-way-choice-bar" role="group" aria-label="${escapeHtml(labels.threeWayBlockGroupAria)}" data-diff-three-way-choice-bar="${escapeHtml(anchorId)}" data-diff-three-way-state="${choice ?? ""}"><div class="kdoc-diff-three-way-meta"><span class="kdoc-diff-stat-badge" data-variant="${statusVariant}">${escapeHtml(statusText)}</span>${hint}</div><div class="kdoc-diff-merge-btns"><button type="button" class="kdoc-diff-btn" data-variant="${choice === "current" ? "secondary" : "outline"}" data-size="xs" aria-pressed="${choice === "current" ? "true" : "false"}" data-diff-three-way-anchor="${escapeHtml(anchorId)}" data-diff-three-way-pick="current">${escapeHtml(labels.threeWayPickCurrent)}</button><button type="button" class="kdoc-diff-btn" data-variant="${choice === "incoming" ? "default" : "outline"}" data-size="xs" aria-pressed="${choice === "incoming" ? "true" : "false"}"${ro ? " disabled" : ""} data-diff-three-way-anchor="${escapeHtml(anchorId)}" data-diff-three-way-pick="incoming">${escapeHtml(labels.threeWayPickIncoming)}</button><button type="button" class="kdoc-diff-btn" data-variant="${choice === "base" ? "secondary" : "outline"}" data-size="xs" aria-pressed="${choice === "base" ? "true" : "false"}" data-diff-three-way-anchor="${escapeHtml(anchorId)}" data-diff-three-way-pick="base">${escapeHtml(labels.threeWayPickBase)}</button></div></div>`;
+  };
+
   const renderUnifiedBlockSlotHtml = (
     block: KdocBlockDiff,
     snap: DiffViewerSnapshot<KdocDiffVanillaExtraView>,
+    threeWayByAnchor: ReadonlyMap<string, KdocThreeWayBlockDiff> | null,
   ): string => {
-    const showMerge = snap.mode === "merge" && block.status !== "unchanged";
+    const twBlock = threeWayByAnchor?.get(block.anchorId);
+    const showThreeWay =
+      twBlock !== undefined &&
+      (twBlock.status === "conflict" ||
+        twBlock.readonlyLocked ||
+        twBlock.status === "converged");
+    const showMerge =
+      !showThreeWay && snap.mode === "merge" && block.status !== "unchanged";
     const choice = showMerge ? snap.decisions[block.anchorId] : undefined;
+    const twChoice = showThreeWay
+      ? snap.threeWayDecisions[block.anchorId]
+      : undefined;
     const slotCls = [
       "kdoc-diff-slot",
       snap.focusedAnchorId === block.anchorId ? "is-diff-focused" : "",
       showMerge && choice === "left" ? "is-merge-left" : "",
       showMerge && choice === "right" ? "is-merge-right" : "",
+      twBlock?.status === "conflict" ? "is-three-way-conflict" : "",
+      twBlock?.readonlyLocked ? "is-three-way-readonly" : "",
+      twBlock?.status === "converged" ? "is-three-way-converged" : "",
     ]
       .filter(Boolean)
       .join(" ");
-    const mergeBar = showMerge
-      ? buildMergeBarHtml(block.anchorId, choice, snap)
-      : "";
+    const mergeBar =
+      showThreeWay && twBlock
+        ? buildThreeWayBarHtml(block.anchorId, twBlock, twChoice, snap)
+        : showMerge
+          ? buildMergeBarHtml(block.anchorId, choice, snap)
+          : "";
     const inner = controller.blockCache.renderUnified(
       block,
       snap.renderOptions,
@@ -306,25 +376,42 @@ export function mountKdocDiff(
   const renderSplitBlockRowHtml = (
     block: KdocBlockDiff,
     snap: DiffViewerSnapshot<KdocDiffVanillaExtraView>,
+    threeWayByAnchor: ReadonlyMap<string, KdocThreeWayBlockDiff> | null,
   ): string => {
     const rendered = controller.blockCache.renderSplit(
       block,
       snap.renderOptions,
     );
-    const showMerge = snap.mode === "merge" && block.status !== "unchanged";
+    const twBlock = threeWayByAnchor?.get(block.anchorId);
+    const showThreeWay =
+      twBlock !== undefined &&
+      (twBlock.status === "conflict" ||
+        twBlock.readonlyLocked ||
+        twBlock.status === "converged");
+    const showMerge =
+      !showThreeWay && snap.mode === "merge" && block.status !== "unchanged";
     const choice = showMerge ? snap.decisions[block.anchorId] : undefined;
+    const twChoice = showThreeWay
+      ? snap.threeWayDecisions[block.anchorId]
+      : undefined;
     const rowCls = [
       "kdoc-diff-split-row",
       snap.focusedAnchorId === block.anchorId ? "is-diff-focused" : "",
-      showMerge ? "has-merge-bar" : "",
+      showMerge || showThreeWay ? "has-merge-bar" : "",
       showMerge && choice === "left" ? "is-merge-left" : "",
       showMerge && choice === "right" ? "is-merge-right" : "",
+      twBlock?.status === "conflict" ? "is-three-way-conflict" : "",
+      twBlock?.readonlyLocked ? "is-three-way-readonly" : "",
+      twBlock?.status === "converged" ? "is-three-way-converged" : "",
     ]
       .filter(Boolean)
       .join(" ");
-    const mergeBar = showMerge
-      ? `<div class="kdoc-diff-split-merge-span">${buildMergeBarHtml(block.anchorId, choice, snap)}</div>`
-      : "";
+    const mergeBar =
+      showThreeWay && twBlock
+        ? `<div class="kdoc-diff-split-merge-span">${buildThreeWayBarHtml(block.anchorId, twBlock, twChoice, snap)}</div>`
+        : showMerge
+          ? `<div class="kdoc-diff-split-merge-span">${buildMergeBarHtml(block.anchorId, choice, snap)}</div>`
+          : "";
     const leftCell = renderSplitSideCellHtml(
       rendered.left,
       "left",
@@ -344,13 +431,16 @@ export function mountKdocDiff(
     blocks: readonly KdocBlockDiff[],
     snap: DiffViewerSnapshot<KdocDiffVanillaExtraView>,
   ): string => {
+    const threeWayByAnchor = snap.threeWayDiff
+      ? new Map(snap.threeWayDiff.blocks.map((b) => [b.anchorId, b] as const))
+      : null;
     if (snap.effectiveViewMode === "split") {
       return blocks
-        .map((block) => renderSplitBlockRowHtml(block, snap))
+        .map((block) => renderSplitBlockRowHtml(block, snap, threeWayByAnchor))
         .join("");
     }
     return blocks
-      .map((block) => renderUnifiedBlockSlotHtml(block, snap))
+      .map((block) => renderUnifiedBlockSlotHtml(block, snap, threeWayByAnchor))
       .join("");
   };
 
@@ -388,8 +478,17 @@ export function mountKdocDiff(
       return;
     }
 
+    const conflictFilterSet =
+      snap.isThreeWay && snap.showConflictsOnly && snap.threeWayDiff
+        ? new Set(snap.threeWayDiff.conflictAnchorIds)
+        : null;
+
     const parts: string[] = [];
-    if (diffResult.changedBlockIds.length === 0) {
+    if (conflictFilterSet && snap.threeWayStats.totalConflicts === 0) {
+      parts.push(
+        `<div class="kdoc-diff-empty-banner" role="status">${escapeHtml(labels.threeWayNoConflicts)}</div>`,
+      );
+    } else if (diffResult.changedBlockIds.length === 0) {
       parts.push(
         `<div class="kdoc-diff-empty-banner" role="status">${escapeHtml(snap.emptyCopy)}</div>`,
       );
@@ -406,10 +505,15 @@ export function mountKdocDiff(
       const slotsHtml = diffResult.segments
         .map((seg) => {
           if (seg.kind === "collapsed" && !expandedContextGroups.has(seg.id)) {
+            if (conflictFilterSet) return "";
             return `<div class="kdoc-diff-context-fold" data-diff-collapse-group="${escapeHtml(seg.id)}"><button type="button" data-variant="ghost" data-size="xs" class="kdoc-diff-btn kdoc-diff-context-fold-btn" data-diff-expand-context="${escapeHtml(seg.id)}">${escapeHtml(labels.expandContextBlocks(seg.count))}</button></div>`;
           }
-          const blocksToRender =
-            seg.kind === "collapsed" ? seg.blocks : [seg.block];
+          const blocksToRender = (
+            seg.kind === "collapsed" ? seg.blocks : [seg.block]
+          ).filter(
+            (block) =>
+              !conflictFilterSet || conflictFilterSet.has(block.anchorId),
+          );
           return renderBlocksHtml(blocksToRender, snap);
         })
         .join("");
@@ -420,10 +524,15 @@ export function mountKdocDiff(
       const rowsHtml = diffResult.segments
         .map((seg) => {
           if (seg.kind === "collapsed" && !expandedContextGroups.has(seg.id)) {
+            if (conflictFilterSet) return "";
             return `<div class="kdoc-diff-context-fold kdoc-diff-split-fold-span" data-diff-collapse-group="${escapeHtml(seg.id)}"><button type="button" data-variant="ghost" data-size="xs" class="kdoc-diff-btn kdoc-diff-context-fold-btn" data-diff-expand-context="${escapeHtml(seg.id)}">${escapeHtml(labels.expandContextBlocks(seg.count))}</button></div>`;
           }
-          const blocksToRender =
-            seg.kind === "collapsed" ? seg.blocks : [seg.block];
+          const blocksToRender = (
+            seg.kind === "collapsed" ? seg.blocks : [seg.block]
+          ).filter(
+            (block) =>
+              !conflictFilterSet || conflictFilterSet.has(block.anchorId),
+          );
           return renderBlocksHtml(blocksToRender, snap);
         })
         .join("");
@@ -680,6 +789,35 @@ export function mountKdocDiff(
     )}</button></div></div>${outlinePopoverHtml}`;
 
     const noticeHtmlParts: string[] = [];
+    if (snap.isThreeWay && snap.threeWayDiff && !activeExtraView) {
+      const conflictDisplayIndex =
+        snap.threeWayStats.totalConflicts === 0
+          ? 0
+          : Math.max(0, snap.activeConflictIndex + 1);
+      const twByAnchor = new Map(
+        snap.threeWayDiff.blocks.map((b) => [b.anchorId, b] as const),
+      );
+      const allConflictsReadonly =
+        snap.threeWayDiff.conflictAnchorIds.length > 0 &&
+        snap.threeWayDiff.conflictAnchorIds.every(
+          (id) => twByAnchor.get(id)?.readonlyLocked === true,
+        );
+      const convergedBadge =
+        snap.threeWayDiff.stats.converged > 0
+          ? `<span class="kdoc-diff-stat-badge" data-variant="success" data-diff-three-way-converged="">${escapeHtml(labels.threeWayConvergedCount(snap.threeWayDiff.stats.converged))}</span>`
+          : "";
+      const roBadge =
+        snap.threeWayStats.readonlyViolations > 0
+          ? `<span class="kdoc-diff-stat-badge" data-variant="destructive" data-diff-three-way-readonly-count="">${escapeHtml(labels.threeWayReadonlyViolations(snap.threeWayStats.readonlyViolations))}</span>`
+          : "";
+      const bulkHtml =
+        snap.threeWayStats.totalConflicts > 0
+          ? `<div class="kdoc-diff-merge-bulk"><button type="button" class="kdoc-diff-btn" data-variant="outline" data-size="xs" data-diff-three-way-all="current">${escapeHtml(labels.threeWayAllCurrent)}</button><button type="button" class="kdoc-diff-btn" data-variant="outline" data-size="xs" data-diff-three-way-all="incoming"${allConflictsReadonly ? " disabled" : ""}>${escapeHtml(labels.threeWayAllIncoming)}</button><button type="button" class="kdoc-diff-btn" data-variant="outline" data-size="xs" data-diff-three-way-all="base">${escapeHtml(labels.threeWayAllBase)}</button></div>`
+          : "";
+      noticeHtmlParts.push(
+        `<div class="kdoc-diff-three-way-bar" role="region" aria-label="${escapeHtml(labels.threeWayToolbarLabel)}" data-diff-three-way-bar=""><div class="kdoc-diff-three-way-summary-group"><span class="kdoc-diff-three-way-summary" aria-live="polite" data-diff-three-way-summary="">${escapeHtml(labels.threeWaySummary(snap.threeWayStats.autoMerged, snap.threeWayStats.unresolvedConflicts))}</span>${convergedBadge}${roBadge}</div><div class="kdoc-diff-three-way-actions"><button type="button" class="kdoc-diff-btn" data-variant="${snap.showConflictsOnly ? "secondary" : "outline"}" data-size="xs" data-diff-conflicts-only="" aria-pressed="${snap.showConflictsOnly ? "true" : "false"}">${escapeHtml(snap.showConflictsOnly ? labels.threeWayShowAll : labels.threeWayConflictsOnly)}</button><div class="kdoc-diff-stepper" role="group" aria-label="${escapeHtml(labels.threeWayConflictStepperLabel)}"><button type="button" class="kdoc-diff-btn" data-variant="outline" data-size="xs" data-diff-conflict-step="prev"${snap.threeWayStats.totalConflicts === 0 ? " disabled" : ""}>${escapeHtml(labels.threeWayPrevConflict)}</button><span class="kdoc-diff-stepper-count" aria-live="polite" data-diff-conflict-counter="">${conflictDisplayIndex} / ${snap.threeWayStats.totalConflicts}</span><button type="button" class="kdoc-diff-btn" data-variant="outline" data-size="xs" data-diff-conflict-step="next"${snap.threeWayStats.totalConflicts === 0 ? " disabled" : ""}>${escapeHtml(labels.threeWayNextConflict)}</button></div>${bulkHtml}</div></div>`,
+      );
+    }
     if (showNarrowSplitFallback) {
       noticeHtmlParts.push(
         `<div class="kdoc-diff-notice" role="status" data-diff-narrow-fallback="">${renderDiffIconHtml("info", 15)}<span>${escapeHtml(labels.narrowSplitFallback)}</span></div>`,
@@ -819,6 +957,16 @@ export function mountKdocDiff(
     if (counterEl) {
       counterEl.textContent = `${snap.stepperDisplayIndex} / ${snap.diffResult.changedBlockIds.length}`;
     }
+    const conflictCounterEl = noticesEl.querySelector<HTMLElement>(
+      "[data-diff-conflict-counter]",
+    );
+    if (conflictCounterEl) {
+      const displayIdx =
+        snap.threeWayStats.totalConflicts === 0
+          ? 0
+          : Math.max(0, snap.activeConflictIndex + 1);
+      conflictCounterEl.textContent = `${displayIdx} / ${snap.threeWayStats.totalConflicts}`;
+    }
 
     if (change.outlineChanged) {
       syncOutlineDom(snap);
@@ -864,6 +1012,88 @@ export function mountKdocDiff(
     snap: DiffViewerSnapshot<KdocDiffVanillaExtraView>,
     targetAnchorId?: string,
   ) => {
+    const twSummaryEl = noticesEl.querySelector<HTMLElement>(
+      "[data-diff-three-way-summary]",
+    );
+    if (twSummaryEl && snap.isThreeWay) {
+      twSummaryEl.textContent = snap.labels.threeWaySummary(
+        snap.threeWayStats.autoMerged,
+        snap.threeWayStats.unresolvedConflicts,
+      );
+    }
+    if (snap.isThreeWay && snap.threeWayDiff) {
+      const twByAnchor = new Map(
+        snap.threeWayDiff.blocks.map((b) => [b.anchorId, b] as const),
+      );
+      const updateTwBar = (bar: HTMLElement, anchorId: string) => {
+        const twBlock = twByAnchor.get(anchorId);
+        if (
+          !twBlock ||
+          (twBlock.status === "converged" && !twBlock.readonlyLocked)
+        ) {
+          return;
+        }
+        const choice = snap.threeWayDecisions[anchorId];
+        bar.setAttribute("data-diff-three-way-state", choice ?? "");
+        const ro = twBlock.readonlyLocked;
+        const badge = bar.querySelector<HTMLElement>(".kdoc-diff-stat-badge");
+        if (badge) {
+          badge.setAttribute(
+            "data-variant",
+            ro
+              ? "destructive"
+              : choice === "current"
+                ? "info"
+                : choice === "incoming"
+                  ? "success"
+                  : choice === "base"
+                    ? "outline"
+                    : "warning",
+          );
+          badge.textContent = ro
+            ? snap.labels.threeWayReadonlyBadge
+            : choice === "current"
+              ? snap.labels.threeWayStatusCurrent
+              : choice === "incoming"
+                ? snap.labels.threeWayStatusIncoming
+                : choice === "base"
+                  ? snap.labels.threeWayStatusBase
+                  : snap.labels.threeWayStatusConflict;
+        }
+        for (const btn of bar.querySelectorAll<HTMLButtonElement>(
+          "[data-diff-three-way-pick]",
+        )) {
+          const pick = btn.getAttribute("data-diff-three-way-pick");
+          const active = pick === choice;
+          btn.setAttribute("aria-pressed", active ? "true" : "false");
+          btn.setAttribute(
+            "data-variant",
+            active
+              ? pick === "incoming"
+                ? "default"
+                : "secondary"
+              : "outline",
+          );
+          if (pick === "incoming") {
+            btn.disabled = ro;
+          }
+        }
+      };
+      if (targetAnchorId) {
+        const bar = bodyEl.querySelector<HTMLElement>(
+          `[data-diff-three-way-choice-bar="${targetAnchorId}"]`,
+        );
+        if (bar) updateTwBar(bar, targetAnchorId);
+      } else {
+        for (const bar of bodyEl.querySelectorAll<HTMLElement>(
+          "[data-diff-three-way-choice-bar]",
+        )) {
+          const id = bar.getAttribute("data-diff-three-way-choice-bar");
+          if (id) updateTwBar(bar, id);
+        }
+      }
+    }
+
     const progressEl = toolbarEl.querySelector<HTMLElement>(
       "[data-diff-merge-progress]",
     );
@@ -978,6 +1208,46 @@ export function mountKdocDiff(
       return;
     }
     const el = rawTarget as HTMLElement;
+
+    const twPickBtn = el.closest<HTMLElement>("[data-diff-three-way-pick]");
+    if (twPickBtn) {
+      const anchorId = twPickBtn.getAttribute("data-diff-three-way-anchor");
+      const pick = twPickBtn.getAttribute("data-diff-three-way-pick");
+      if (
+        anchorId &&
+        (pick === "current" || pick === "incoming" || pick === "base")
+      ) {
+        controller.setThreeWayDecision(anchorId, pick);
+      }
+      return;
+    }
+
+    const twAllBtn = el.closest<HTMLElement>("[data-diff-three-way-all]");
+    if (twAllBtn) {
+      const pick = twAllBtn.getAttribute("data-diff-three-way-all");
+      if (pick === "current" || pick === "incoming" || pick === "base") {
+        controller.setAllThreeWayConflictDecisions(pick);
+      }
+      return;
+    }
+
+    if (el.closest("[data-diff-conflicts-only]")) {
+      controller.toggleConflictsOnly();
+      return;
+    }
+
+    const conflictStepBtn = el.closest<HTMLElement>(
+      "[data-diff-conflict-step]",
+    );
+    if (conflictStepBtn) {
+      const dir = conflictStepBtn.getAttribute("data-diff-conflict-step");
+      const change = controller.stepConflict(dir === "prev" ? -1 : 1);
+      if (change.kind === "focus" && change.scrollAnchorId) {
+        const anchorId = change.scrollAnchorId;
+        scheduleRaf(() => scrollToAnchor(anchorId));
+      }
+      return;
+    }
 
     const mergePickBtn = el.closest<HTMLElement>("[data-diff-merge-pick]");
     if (mergePickBtn) {
@@ -1210,6 +1480,25 @@ export function mountKdocDiff(
     },
     getMergeDecisions() {
       return { ...controller.getSnapshot().decisions };
+    },
+    setThreeWayDecision(anchorId, choice) {
+      if (destroyed) return;
+      controller.setThreeWayDecision(anchorId, choice);
+    },
+    setAllThreeWayConflictDecisions(choice) {
+      if (destroyed) return;
+      controller.setAllThreeWayConflictDecisions(choice);
+    },
+    getThreeWayDecisions() {
+      return { ...controller.getSnapshot().threeWayDecisions };
+    },
+    toggleConflictsOnly() {
+      if (destroyed) return;
+      controller.toggleConflictsOnly();
+    },
+    stepConflict(delta) {
+      if (destroyed) return;
+      controller.stepConflict(delta);
     },
     getStats() {
       return { ...controller.getSnapshot().diffResult.stats };
