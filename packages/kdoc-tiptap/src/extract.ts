@@ -307,5 +307,3 @@ export function extractIndex(
   idx.plainText = plainParts.join("").replace(/\n+$/, "");
   return idx;
 }
-
-export * from "./chunk.ts";

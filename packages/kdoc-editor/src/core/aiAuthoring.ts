@@ -1886,5 +1886,3 @@ export function applyWholeDocumentKdocToEditor(
   if (!editor.isDestroyed) editor.commands.focus();
   return true;
 }
-
-export * from "./aiSuggestionReview.ts";

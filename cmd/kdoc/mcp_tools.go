@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/jacktea/kdoc/kdoc"
 	"github.com/jacktea/kdoc/transfer"
@@ -445,6 +446,35 @@ func patchErrorSuggestion(pe *kdoc.PatchError) string {
 	}
 }
 
+func permissionDeniedResult(source, message string, violations []kdoc.PermissionViolation) mcpToolResult {
+	if violations == nil {
+		violations = []kdoc.PermissionViolation{}
+	}
+	return toolJSONResult(map[string]any{
+		"ok":         false,
+		"code":       "permission_denied",
+		"source":     source,
+		"message":    message,
+		"violations": violations,
+	}, true)
+}
+
+func (s *mcpServer) writeSandboxJSON(rawPath string, value any) *mcpToolResult {
+	var docBuf bytes.Buffer
+	enc := json.NewEncoder(&docBuf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(value); err != nil {
+		res := toolError("encode_error", err.Error())
+		return &res
+	}
+	if _, err := s.writeSandboxFile(rawPath, docBuf.Bytes()); err != nil {
+		res := mapPathOrIOError(err)
+		return &res
+	}
+	return nil
+}
+
 func (s *mcpServer) toolPatch(argsRaw json.RawMessage) mcpToolResult {
 	var args struct {
 		Path        string              `json:"path"`
@@ -507,33 +537,13 @@ func (s *mcpServer) toolPatch(argsRaw json.RawMessage) mcpToolResult {
 	if s.hasPolicy {
 		permRes := kdoc.ValidateBlockPermissionChanges(beforeDoc, res.Doc, s.policy)
 		if !permRes.OK {
-			violations := permRes.Violations
-			if violations == nil {
-				violations = []kdoc.PermissionViolation{}
-			}
-			return toolJSONResult(map[string]any{
-				"ok":         false,
-				"code":       "permission_denied",
-				"source":     "server_policy",
-				"message":    "patch rejected by server permission policy",
-				"violations": violations,
-			}, true)
+			return permissionDeniedResult("server_policy", "patch rejected by server permission policy", permRes.Violations)
 		}
 	}
 	if callerPolicy != nil {
 		permRes := kdoc.ValidateBlockPermissionChanges(beforeDoc, res.Doc, *callerPolicy)
 		if !permRes.OK {
-			violations := permRes.Violations
-			if violations == nil {
-				violations = []kdoc.PermissionViolation{}
-			}
-			return toolJSONResult(map[string]any{
-				"ok":         false,
-				"code":       "permission_denied",
-				"source":     "request_permissions",
-				"message":    "patch rejected by request permissions",
-				"violations": violations,
-			}, true)
+			return permissionDeniedResult("request_permissions", "patch rejected by request permissions", permRes.Violations)
 		}
 	}
 
@@ -554,15 +564,8 @@ func (s *mcpServer) toolPatch(argsRaw json.RawMessage) mcpToolResult {
 		"doc":                res.Doc,
 	}
 	if args.Write {
-		var docBuf bytes.Buffer
-		enc := json.NewEncoder(&docBuf)
-		enc.SetEscapeHTML(false)
-		enc.SetIndent("", "  ")
-		if err := enc.Encode(res.Doc); err != nil {
-			return toolError("encode_error", err.Error())
-		}
-		if _, err := s.writeSandboxFile(args.Path, docBuf.Bytes()); err != nil {
-			return mapPathOrIOError(err)
+		if errRes := s.writeSandboxJSON(args.Path, res.Doc); errRes != nil {
+			return *errRes
 		}
 		payload["wrote"] = true
 		payload["path"] = args.Path
@@ -609,14 +612,8 @@ func (s *mcpServer) toolValidate(argsRaw json.RawMessage) mcpToolResult {
 	if layer == "" {
 		layer = "authoring"
 	}
-	var normalizedLayer string
 	switch layer {
-	case "authoring", "all", "formal":
-		normalizedLayer = "authoring"
-	case "integrity":
-		normalizedLayer = "integrity"
-	case "structure":
-		normalizedLayer = "structure"
+	case "authoring", "integrity", "structure", "all":
 	default:
 		return toolError("invalid_arguments", fmt.Sprintf("invalid layer %q (expected authoring|integrity|structure|all)", layer))
 	}
@@ -629,8 +626,8 @@ func (s *mcpServer) toolValidate(argsRaw json.RawMessage) mcpToolResult {
 		verdict string
 		issues  []kdoc.Issue
 	)
-	switch normalizedLayer {
-	case "authoring":
+	switch layer {
+	case "authoring", "all":
 		verdict, issues = v.Validate(doc)
 	case "integrity":
 		verdict, issues = v.ValidateIntegrity(doc)
@@ -647,7 +644,7 @@ func (s *mcpServer) toolValidate(argsRaw json.RawMessage) mcpToolResult {
 	}
 	return toolJSONResult(map[string]any{
 		"ok":     verdict == kdoc.VerdictValid,
-		"layer":  normalizedLayer,
+		"layer":  layer,
 		"issues": issues,
 	}, false)
 }
@@ -704,15 +701,8 @@ func (s *mcpServer) toolMigrate(argsRaw json.RawMessage) mcpToolResult {
 		"issues":   issues,
 	}
 	if args.OutputPath != "" {
-		var docBuf bytes.Buffer
-		enc := json.NewEncoder(&docBuf)
-		enc.SetEscapeHTML(false)
-		enc.SetIndent("", "  ")
-		if err := enc.Encode(result.Document); err != nil {
-			return toolError("encode_error", err.Error())
-		}
-		if _, err := s.writeSandboxFile(args.OutputPath, docBuf.Bytes()); err != nil {
-			return mapPathOrIOError(err)
+		if errRes := s.writeSandboxJSON(args.OutputPath, result.Document); errRes != nil {
+			return *errRes
 		}
 		payload["output_path"] = args.OutputPath
 	}
@@ -828,15 +818,8 @@ func (s *mcpServer) toolConvert(argsRaw json.RawMessage) mcpToolResult {
 		"warnings":        warnings,
 	}
 	if args.OutputPath != "" {
-		var docBuf bytes.Buffer
-		enc := json.NewEncoder(&docBuf)
-		enc.SetEscapeHTML(false)
-		enc.SetIndent("", "  ")
-		if err := enc.Encode(docBody); err != nil {
-			return toolError("encode_error", err.Error())
-		}
-		if _, err := s.writeSandboxFile(args.OutputPath, docBuf.Bytes()); err != nil {
-			return mapPathOrIOError(err)
+		if errRes := s.writeSandboxJSON(args.OutputPath, docBody); errRes != nil {
+			return *errRes
 		}
 		payload["output_path"] = args.OutputPath
 	}
@@ -936,8 +919,10 @@ func (s *mcpServer) toolExport(argsRaw json.RawMessage) mcpToolResult {
 		if lookErr != nil {
 			return toolError(typst.ErrorCodeRendererUnavailable, "typst CLI not found in PATH")
 		}
+		pdfCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
+		defer cancel()
 		compiler := typst.NewCompiler(typst.CompilerConfig{BinPath: bin})
-		res, err := typst.ExportPDF(ctx, bundle, typst.Options{SingleDocument: true}, nil, compiler)
+		res, err := typst.ExportPDF(pdfCtx, bundle, typst.Options{SingleDocument: true}, nil, compiler)
 		if err != nil {
 			if errors.Is(err, typst.ErrRendererUnavailable) {
 				return toolError(typst.ErrorCodeRendererUnavailable, err.Error())

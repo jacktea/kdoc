@@ -116,7 +116,7 @@ export * from "./attachmentDisplay.ts";
 export * from "./kdocPreview.ts";
 export * from "./documentIncludeState.ts";
 export * from "./kdocRefNodeViews.ts";
-export * from "./detailsNodeView.ts";
+export { revealDetailsElement } from "./detailsNodeView.ts";
 export * from "./tabsNodeView.ts";
 export * from "./findReplace.ts";
 export * from "./calloutNodeView.ts";

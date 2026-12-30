@@ -80,12 +80,6 @@ export function FindReplacePanel({
   const statusText = formatStatusText(state, feedback);
   const currentMatch =
     state.activeIndex >= 0 ? state.matches[state.activeIndex] : undefined;
-  const canReplaceCurrent = Boolean(
-    editable && currentMatch && currentMatch.editable,
-  );
-  const canReplaceAll = Boolean(
-    editable && state.matches.some((m) => m.editable),
-  );
 
   const handlePanelKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Escape") {
@@ -234,7 +228,7 @@ export function FindReplacePanel({
             type="button"
             variant="outline"
             size="xs"
-            disabled={!currentMatch || (!canReplaceCurrent && !currentMatch)}
+            disabled={!currentMatch}
             title={
               currentMatch && !currentMatch.editable
                 ? "当前匹配位于只读块，点击将跳过"
@@ -248,7 +242,7 @@ export function FindReplacePanel({
             type="button"
             variant="outline"
             size="xs"
-            disabled={!canReplaceAll && state.matches.length === 0}
+            disabled={state.matches.length === 0}
             onClick={onReplaceAll}
           >
             全部替换

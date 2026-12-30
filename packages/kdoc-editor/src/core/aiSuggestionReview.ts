@@ -302,8 +302,9 @@ function resolveItemTarget(
   doc: ProseMirrorNode,
   item: AiSuggestionItem,
 ): { node: ProseMirrorNode; pos: number; end: number; index: number } | null {
-  const byId = findTopLevelBlockById(doc, item.targetBlockId);
-  if (byId) return byId;
+  if (item.targetBlockId) {
+    return findTopLevelBlockById(doc, item.targetBlockId);
+  }
   if (item.targetPos !== null && item.targetPos >= 0) {
     const node = doc.nodeAt(item.targetPos);
     if (node && node.isBlock) {
@@ -1568,6 +1569,131 @@ export function acceptAllAiSuggestions(
     ops.some((op) => op.kind === "added" || op.kind === "modified") ||
     removedCount < doc.childCount;
 
+  const needsSeparateMoveTx =
+    ops.length > 0 &&
+    moveItems.some((item) => {
+      const target = resolveItemTarget(doc, item);
+      return target ? !canDeleteBlockAt(state, target.pos) : false;
+    });
+
+  if (needsSeparateMoveTx) {
+    // blockPermission's checkMoveTransaction forbids mixing edits/adds/deletes
+    // with BLOCK_PERMISSION_MOVE_META. When a moved block has move:true &&
+    // delete:false alongside non-move ops, run non-move ops first and then
+    // dispatch the pure move items in a follow-up transaction with move meta.
+    // Each transaction updates session status only for its own items so any
+    // filterTransaction rejection leaves those items pending accurately.
+    let tr1 = state.tr;
+    for (let i = 0; i < ops.length; i += 1) {
+      const op = ops[i];
+      if (op.kind === "modified") {
+        tr1 = tr1.replaceWith(op.target.pos, op.target.end, op.nodes);
+      } else if (op.kind === "removed") {
+        if (!keepsOrAddsBlocks && i === ops.length - 1) {
+          const paragraphType = schema.nodes.paragraph;
+          if (paragraphType) {
+            tr1 = tr1.replaceWith(
+              op.target.pos,
+              op.target.end,
+              paragraphType.create({ id: newBlockId() }),
+            );
+            continue;
+          }
+        }
+        tr1 = tr1.delete(op.target.pos, op.target.end);
+      } else if (op.kind === "added") {
+        tr1 = tr1.insert(op.sortPos, op.nodes);
+      }
+    }
+
+    const opSessionItems = session.items.map((entry) =>
+      appliedIds.has(entry.id)
+        ? { ...entry, status: "accepted" as const }
+        : entry,
+    );
+    const opSession = updateSessionItems(
+      remapSessionPositions(session, tr1),
+      opSessionItems,
+    );
+    tr1 = tr1.setMeta(aiSuggestionReviewKey, opSession);
+
+    const prevDoc1 = editor.state.doc;
+    editor.view.dispatch(tr1);
+    const opSucceeded = editor.state.doc !== prevDoc1;
+    if (!opSucceeded) {
+      for (const id of appliedIds) skippedIds.push(id);
+      appliedIds.clear();
+    }
+
+    const postOpState = editor.state;
+    const latestSession =
+      aiSuggestionReviewKey.getState(postOpState) ?? session;
+    let tr2 = postOpState.tr;
+    const movedSourceIds: string[] = [];
+    const moveAppliedIds = new Set<string>();
+    for (const item of moveItems) {
+      const target = resolveItemTarget(tr2.doc, item);
+      if (!target) {
+        skippedIds.push(item.id);
+        continue;
+      }
+      const { destPos } = resolveMoveDest(tr2.doc, item, target.index);
+      const delStepIdx = tr2.steps.length;
+      tr2 = tr2.delete(target.pos, target.end);
+      const mappedDest = tr2.mapping.slice(delStepIdx).map(destPos);
+      tr2 = tr2.insert(mappedDest, target.node);
+      if (typeof target.node.attrs?.id === "string") {
+        movedSourceIds.push(target.node.attrs.id);
+      }
+      moveAppliedIds.add(item.id);
+    }
+
+    if (moveAppliedIds.size > 0) {
+      const moveMeta: BlockPermissionMoveMeta = {
+        kind: "move",
+        sourceBlockIds: movedSourceIds,
+        sourceParentId: null,
+        targetParentId: null,
+      };
+      const moveSessionItems = latestSession.items.map((entry) =>
+        moveAppliedIds.has(entry.id)
+          ? { ...entry, status: "accepted" as const }
+          : entry,
+      );
+      const moveSession = updateSessionItems(
+        remapSessionPositions(latestSession, tr2),
+        moveSessionItems,
+      );
+      tr2 = closeHistory(
+        tr2
+          .setMeta(BLOCK_PERMISSION_MOVE_META, moveMeta)
+          .setMeta(aiSuggestionReviewKey, moveSession),
+      );
+      const prevDoc2 = editor.state.doc;
+      editor.view.dispatch(tr2.scrollIntoView());
+      if (editor.state.doc === prevDoc2) {
+        for (const id of moveAppliedIds) skippedIds.push(id);
+      } else {
+        for (const id of moveAppliedIds) appliedIds.add(id);
+      }
+    }
+
+    const dedupSkipped = [...new Set(skippedIds)];
+    if (appliedIds.size === 0) {
+      return {
+        ok: false,
+        appliedCount: 0,
+        skippedBlockedIds: dedupSkipped,
+        reason: "Transaction blocked by block permissions",
+      };
+    }
+    return {
+      ok: true,
+      appliedCount: appliedIds.size,
+      skippedBlockedIds: dedupSkipped,
+    };
+  }
+
   let tr = state.tr;
   for (let i = 0; i < ops.length; i += 1) {
     const op = ops[i];
@@ -1613,7 +1739,7 @@ export function acceptAllAiSuggestions(
     return {
       ok: false,
       appliedCount: 0,
-      skippedBlockedIds: skippedIds,
+      skippedBlockedIds: [...new Set(skippedIds)],
       reason: "No applicable suggestions found",
     };
   }
@@ -1653,7 +1779,7 @@ export function acceptAllAiSuggestions(
   return {
     ok: true,
     appliedCount: appliedIds.size,
-    skippedBlockedIds: blockedIds,
+    skippedBlockedIds: [...new Set(skippedIds)],
   };
 }
 

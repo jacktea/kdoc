@@ -5767,14 +5767,18 @@ export const KdocEditor = forwardRef<KdocEditorHandle, KdocEditorProps>(
                     let candidateKdoc: Record<string, unknown> = kdocPreview;
                     if (!isWholeDoc && Array.isArray(currentKdoc.content)) {
                       const anchor = aiSession.anchor;
-                      let startIdx = 0;
+                      let startIdx = Math.max(0, totalBlocks - 1);
                       let offset = 0;
                       for (let i = 0; i < totalBlocks; i += 1) {
-                        if (offset >= anchor.blockPos) {
+                        const childSize = editor.state.doc.child(i).nodeSize;
+                        if (
+                          offset <= anchor.blockPos &&
+                          anchor.blockPos < offset + childSize
+                        ) {
                           startIdx = i;
                           break;
                         }
-                        offset += editor.state.doc.child(i).nodeSize;
+                        offset += childSize;
                       }
                       const nextContent = [...currentKdoc.content];
                       if (anchor.mode === "insert") {
