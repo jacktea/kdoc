@@ -1,5 +1,6 @@
 import { Extension } from "@tiptap/core";
-import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
+import { Plugin, type EditorState } from "@tiptap/pm/state";
+import { getSharedPluginKey } from "../pluginKeyRegistry.ts";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import {
   createContainerNode,
@@ -60,7 +61,7 @@ export const TABLE_CONTAINERS: Record<string, ContainerNodeSpec> = {
   },
 };
 
-export const tableScrollTabIndexKey = new PluginKey<{
+export const tableScrollTabIndexKey = getSharedPluginKey<{
   enabled: boolean;
   decorations: DecorationSet | null;
 }>("kdocTableScrollTabIndex");

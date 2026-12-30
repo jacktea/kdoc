@@ -239,5 +239,56 @@ test.describe("Theme switching, print media, and Playground smoke @smoke", () =>
     expect(
       await decisionCard.evaluate((el) => getComputedStyle(el).borderLeftWidth),
     ).toBe("1px");
+
+    // 4. Permissions debugger syncs locked bits to menu buttons and uses uniform 1px callout border
+    await page.goto("/#permissions");
+    const calloutBlock = page.locator('[data-block-id="perm-callout"]');
+    await expect(calloutBlock).toBeVisible();
+    expect(
+      await calloutBlock.evaluate((el) => getComputedStyle(el).borderLeftWidth),
+    ).toBe("1px");
+
+    await page
+      .locator(".pg-perm-row")
+      .nth(2)
+      .locator("label")
+      .filter({ hasText: "insertBefore" })
+      .click();
+    await page
+      .locator(".pg-perm-row")
+      .nth(2)
+      .locator("label")
+      .filter({ hasText: "insertAfter" })
+      .click();
+    await page
+      .locator(".pg-perm-row")
+      .nth(3)
+      .locator("label")
+      .filter({ hasText: "insertAfter" })
+      .click();
+
+    await page.locator('[data-block-id="perm-callout-child"]').hover();
+    await expect(
+      page.locator(".block-handle--outer.is-visible.is-readonly"),
+    ).toBeVisible();
+    await page
+      .locator(".block-handle--inner.is-visible button.block-handle-btn")
+      .click();
+    const menuButtons = await page.evaluate(() =>
+      Object.fromEntries(
+        Array.from(document.querySelectorAll(".editor-block-menu button"))
+          .map((el) => [
+            el.textContent?.trim() ?? "",
+            (el as HTMLButtonElement).disabled,
+          ])
+          .filter(([k]) => Boolean(k)),
+      ),
+    );
+    expect(menuButtons["缩进和对齐"]).toBe(true);
+    expect(menuButtons["剪切"]).toBe(true);
+    expect(menuButtons["创建副本"]).toBe(true);
+    expect(menuButtons["删除"]).toBe(true);
+    expect(menuButtons["在上方添加"]).toBe(true);
+    expect(menuButtons["在下方添加"]).toBe(true);
   });
 });

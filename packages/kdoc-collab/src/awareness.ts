@@ -1,5 +1,5 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
+import { Plugin, type EditorState } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import type { Awareness } from "y-protocols/awareness";
 import {
@@ -8,13 +8,14 @@ import {
 } from "y-prosemirror";
 import * as Y from "yjs";
 import { getYSyncState } from "./docCodec.ts";
+import { getSharedPluginKey } from "./pluginKeyRegistry.ts";
 import type { KdocCollabPeerState, KdocCollabUser } from "./types.ts";
 
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const DEFAULT_PEER_COLOR = "#1a5e48";
 const FOCUS_REFRESH_META = "kdocCollabBlockFocusRefresh";
 
-export const collabBlockFocusPluginKey = new PluginKey<DecorationSet>(
+export const collabBlockFocusPluginKey = getSharedPluginKey<DecorationSet>(
   "kdocCollabBlockFocus",
 );
 

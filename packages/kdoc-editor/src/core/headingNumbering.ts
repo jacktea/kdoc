@@ -6,12 +6,8 @@ import {
 } from "@jacktea/kdoc-renderer";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { closeHistory } from "@tiptap/pm/history";
-import {
-  Plugin,
-  PluginKey,
-  type EditorState,
-  type Transaction,
-} from "@tiptap/pm/state";
+import { Plugin, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { getSharedPluginKey } from "./pluginKeyRegistry.ts";
 import {
   canEditBlockAt,
   getBlockPermissionVersion,
@@ -33,7 +29,7 @@ import { openNumberingPopover } from "./numberingPopover.ts";
 
 export const MAX_HEADING_NUMBER_START = 9_007_199_254_740_991;
 
-export const headingNumberingKey = new PluginKey<DecorationSet>(
+export const headingNumberingKey = getSharedPluginKey<DecorationSet>(
   "kdocHeadingNumbering",
 );
 

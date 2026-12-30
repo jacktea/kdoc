@@ -11,12 +11,8 @@
 // （原生 DnD 自带落点语义）。
 import type { Editor } from "@tiptap/core";
 import type { Slice } from "@tiptap/pm/model";
-import {
-  Plugin,
-  PluginKey,
-  type EditorState,
-  type Transaction,
-} from "@tiptap/pm/state";
+import { Plugin, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { getSharedPluginKey } from "./pluginKeyRegistry.ts";
 import { dropPoint as pmDropPoint } from "@tiptap/pm/transform";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import type { KdocStructureConstraint } from "@jacktea/kdoc-tiptap/permissions";
@@ -524,7 +520,7 @@ export function resolveNestedBlockDropTarget(
 }
 
 export const blockDropIndicatorPluginKey =
-  new PluginKey<BlockDropIndicatorState | null>("kdocBlockDropIndicator");
+  getSharedPluginKey<BlockDropIndicatorState | null>("kdocBlockDropIndicator");
 
 /** 更新顶层拖拽落点 2px 指示线装饰；状态未变时不触发多余事务。 */
 export function setBlockDropIndicator(

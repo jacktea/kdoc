@@ -3,7 +3,8 @@ import {
   type Node as ProseMirrorNode,
   type Schema,
 } from "@tiptap/pm/model";
-import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
+import { Plugin, type EditorState } from "@tiptap/pm/state";
+import { getSharedPluginKey } from "./pluginKeyRegistry.ts";
 import {
   BLOCK_PERMISSION_BYPASS_META,
   MAX_STRUCTURAL_NESTING_DEPTH,
@@ -80,7 +81,7 @@ interface IndexedBlock {
   childIds: string[];
 }
 
-export const collabInvariantGuardPluginKey = new PluginKey<{
+export const collabInvariantGuardPluginKey = getSharedPluginKey<{
   pendingAudits: KdocCollabPermissionAuditEvent[];
 }>("kdocCollabInvariantGuard");
 

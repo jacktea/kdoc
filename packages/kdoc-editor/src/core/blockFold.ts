@@ -10,10 +10,10 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import {
   NodeSelection,
   Plugin,
-  PluginKey,
   TextSelection,
   type EditorState,
 } from "@tiptap/pm/state";
+import { getSharedPluginKey } from "./pluginKeyRegistry.ts";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { safeNodeAt } from "./blockRail.ts";
 import { isContainerLikeTopNode } from "./customBlock.ts";
@@ -65,7 +65,7 @@ type BlockFoldMeta =
   | { type: "unfoldForSelection" }
   | { type: "clear" };
 
-export const blockFoldKey = new PluginKey<BlockFoldState>("kdocBlockFold");
+export const blockFoldKey = getSharedPluginKey<BlockFoldState>("kdocBlockFold");
 
 function nodeIdOf(node: ProseMirrorNode | null | undefined): string | null {
   const id = node?.attrs?.id;

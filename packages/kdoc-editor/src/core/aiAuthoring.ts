@@ -7,12 +7,12 @@ import type { Editor, JSONContent } from "@tiptap/core";
 import type { Node as ProseMirrorNode, Schema } from "@tiptap/pm/model";
 import {
   Plugin,
-  PluginKey,
   TextSelection,
   type EditorState,
   type Selection,
   type Transaction,
 } from "@tiptap/pm/state";
+import { getSharedPluginKey } from "./pluginKeyRegistry.ts";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import {
   KDOC_ZH_LABELS,
@@ -676,7 +676,7 @@ export interface AiAnchorHighlightState {
 }
 
 export const aiAnchorHighlightKey =
-  new PluginKey<AiAnchorHighlightState | null>("aiAnchorHighlight");
+  getSharedPluginKey<AiAnchorHighlightState | null>("aiAnchorHighlight");
 
 /**
  * 视图层选区/块高亮插件：当 AI 浮层获取焦点（如输入框聚焦）导致浏览器原生
@@ -1697,7 +1697,7 @@ export interface AiLiveStreamState {
   streaming: boolean;
 }
 
-export const aiLiveStreamKey = new PluginKey<AiLiveStreamState | null>(
+export const aiLiveStreamKey = getSharedPluginKey<AiLiveStreamState | null>(
   "aiLiveStream",
 );
 

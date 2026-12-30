@@ -1,5 +1,5 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
+import { Plugin, type EditorState } from "@tiptap/pm/state";
 import * as Y from "yjs";
 import { BLOCK_PERMISSION_BYPASS_META } from "@jacktea/kdoc-editor/core";
 import {
@@ -8,10 +8,11 @@ import {
   getYSyncState,
   KDOC_BLOCK_ID_RE,
 } from "./docCodec.ts";
+import { getSharedPluginKey } from "./pluginKeyRegistry.ts";
 
 export const KDOC_COLLAB_ID_REPAIR_META = "kdocCollabIdRepair";
 
-export const collabBlockIdRepairPluginKey = new PluginKey<{
+export const collabBlockIdRepairPluginKey = getSharedPluginKey<{
   repairPasses: number;
   oscillationDetected: boolean;
 }>("kdocCollabBlockIdRepair");

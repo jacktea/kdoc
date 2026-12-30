@@ -1396,11 +1396,13 @@
 }
 
 .kdoc-diff-slot.is-merge-left {
-  box-shadow: inset 3px 0 0 var(--diff-move-fg);
+  background: color-mix(in srgb, var(--diff-move-bg) 35%, transparent);
+  border-radius: 6px;
 }
 
 .kdoc-diff-slot.is-merge-right {
-  box-shadow: inset 3px 0 0 var(--diff-add-fg);
+  background: color-mix(in srgb, var(--diff-add-bg) 35%, transparent);
+  border-radius: 6px;
 }
 
 .kdoc-diff-split-merge-span {

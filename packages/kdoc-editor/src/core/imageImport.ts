@@ -5,7 +5,8 @@
 //    WidgetType.mapResult 销毁策略），因此 appendTransaction 补齐块 ID、用户继续
 //    输入或并发图片乱序完成时，每张图片仍能精确插回原始位置，直到显式 remove/clear。
 
-import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
+import { Plugin, type EditorState } from "@tiptap/pm/state";
+import { getSharedPluginKey } from "./pluginKeyRegistry.ts";
 import type { Node as ProseMirrorNode, Schema } from "@tiptap/pm/model";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { MAX_UPLOAD_BYTES } from "./imageUpload.ts";
@@ -36,9 +37,8 @@ export interface ImageImportPluginState {
   decorations: DecorationSet;
 }
 
-export const imageImportPluginKey = new PluginKey<ImageImportPluginState>(
-  "kdoc-image-import",
-);
+export const imageImportPluginKey =
+  getSharedPluginKey<ImageImportPluginState>("kdoc-image-import");
 
 function createImportPlaceholderDom(
   slotId: string,

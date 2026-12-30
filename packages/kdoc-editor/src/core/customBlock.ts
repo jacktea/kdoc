@@ -8,7 +8,8 @@
 
 import type { JSONContent } from "@tiptap/core";
 import type { Node as ProseMirrorNode, Schema } from "@tiptap/pm/model";
-import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
+import { Plugin, type EditorState } from "@tiptap/pm/state";
+import { getSharedPluginKey } from "./pluginKeyRegistry.ts";
 import type { EditorView, NodeView } from "@tiptap/pm/view";
 import type { KDocNode } from "@jacktea/kdoc-tiptap";
 import type { BlockPermissionBits } from "@jacktea/kdoc-tiptap/permissions";
@@ -287,7 +288,7 @@ export function syncCustomBlockViews(
   }
 }
 
-export const customBlockChromeSyncKey = new PluginKey(
+export const customBlockChromeSyncKey = getSharedPluginKey(
   "kdocCustomBlockChromeSync",
 );
 

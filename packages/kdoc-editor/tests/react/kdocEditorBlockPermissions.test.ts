@@ -1170,4 +1170,161 @@ describe("KdocEditor React block permissions, dual shells and Portal chrome slot
       host.remove();
     }
   });
+
+  test("adjacent sibling menus disable insert/duplicate/move actions blocked by locked callout boundary", async () => {
+    const doc = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          attrs: { id: "perm-intro" },
+          content: [{ type: "text", text: "Intro above callout" }],
+        },
+        {
+          type: "callout",
+          attrs: { id: "perm-callout", kind: "warning" },
+          content: [
+            {
+              type: "paragraph",
+              attrs: { id: "perm-callout-child" },
+              content: [{ type: "text", text: "Protected child" }],
+            },
+          ],
+        },
+        {
+          type: "paragraph",
+          attrs: { id: "perm-editable" },
+          content: [{ type: "text", text: "Editable below callout" }],
+        },
+      ],
+    };
+
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+
+    const assignRect = (
+      el: Element,
+      top: number,
+      height: number,
+      left: number,
+      width: number,
+    ) => {
+      const rect = {
+        x: left,
+        y: top,
+        top,
+        left,
+        right: left + width,
+        bottom: top + height,
+        width,
+        height,
+        toJSON: () => ({}),
+      } as DOMRect;
+      el.getBoundingClientRect = () => rect;
+      el.getClientRects = () =>
+        ({
+          0: rect,
+          length: 1,
+          item: () => rect,
+          [Symbol.iterator]: function* () {
+            yield rect;
+          },
+        }) as unknown as DOMRectList;
+    };
+
+    const openOuterMenuAt = async (blockId: string, clientY: number) => {
+      const pageEl =
+        host.querySelector<HTMLElement>(".editor-page") ??
+        host.querySelector<HTMLElement>(".kdoc-editor-shell");
+      const introEl = host.querySelector<HTMLElement>(
+        '[data-block-id="perm-intro"]',
+      );
+      const calloutEl = host.querySelector<HTMLElement>(
+        '[data-block-id="perm-callout"]',
+      );
+      const editableEl = host.querySelector<HTMLElement>(
+        '[data-block-id="perm-editable"]',
+      );
+      assert.ok(pageEl && introEl && calloutEl && editableEl);
+      assignRect(pageEl, 0, 600, 0, 800);
+      assignRect(introEl, 40, 40, 80, 600);
+      assignRect(calloutEl, 100, 100, 80, 600);
+      assignRect(editableEl, 220, 40, 80, 600);
+
+      await act(async () => {
+        pageEl.dispatchEvent(
+          new MouseEvent("mousemove", {
+            bubbles: true,
+            clientX: 140,
+            clientY,
+          }),
+        );
+        await flushTimers();
+      });
+      const outerBtn = host.querySelector<HTMLButtonElement>(
+        ".block-handle--outer .block-handle-btn",
+      );
+      assert.ok(outerBtn, `expected outer handle for ${blockId}`);
+      await act(async () => {
+        outerBtn.click();
+        await flushTimers();
+      });
+      const buttons = new Map<string, boolean>();
+      for (const btn of host.querySelectorAll<HTMLButtonElement>(
+        ".editor-block-menu button",
+      )) {
+        const label = btn.textContent?.trim();
+        if (label) buttons.set(label, btn.disabled);
+      }
+      return { buttons, outerBtn };
+    };
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(KdocEditor, {
+            value: doc,
+            variant: "block",
+            blockPermissions: {
+              defaultPermission: "editable",
+              blocks: {
+                "perm-callout": {
+                  edit: false,
+                  delete: false,
+                  move: false,
+                  insertBefore: false,
+                  insertAfter: false,
+                  insertChild: false,
+                },
+              },
+            },
+          }),
+        );
+        await flushTimers();
+      });
+
+      const introMenu = await openOuterMenuAt("perm-intro", 60);
+      assert.equal(introMenu.buttons.get("在上方添加"), false);
+      assert.equal(introMenu.buttons.get("在下方添加"), true);
+      assert.equal(introMenu.buttons.get("创建副本"), true);
+      assert.equal(introMenu.buttons.get("下移"), true);
+
+      // Close intro menu before opening editable menu
+      await act(async () => {
+        introMenu.outerBtn.click();
+        await flushTimers();
+      });
+
+      const editableMenu = await openOuterMenuAt("perm-editable", 240);
+      assert.equal(editableMenu.buttons.get("在上方添加"), true);
+      assert.equal(editableMenu.buttons.get("在下方添加"), false);
+      assert.equal(editableMenu.buttons.get("上移"), true);
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      host.remove();
+    }
+  });
 });

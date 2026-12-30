@@ -37,6 +37,7 @@ export {
   canEditBlockAt,
   canInsertAtPos,
   canInsertChildAt,
+  canMoveBlockStep,
   clearEditorHistory,
   createBlockPermissionPlugin,
   getBlockPermissionVersion,

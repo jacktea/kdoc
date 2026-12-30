@@ -100,7 +100,7 @@ export function PermissionsDebuggerPanel({
   const [defaultPermission, setDefaultPermission] =
     useState<BlockPermissionPreset>("editable");
   const [overrides, setOverrides] =
-    useState<Record<string, BlockPermissionBits>>(buildDefaultState);
+    useState<Record<string, Partial<BlockPermissionBits>>>(buildDefaultState);
   const [logs, setLogs] = useState<DeniedLogEntry[]>([]);
 
   const permissionConfig = useMemo<BlockPermissionConfig>(
@@ -125,7 +125,6 @@ export function PermissionsDebuggerPanel({
     setOverrides((prev) => ({
       ...prev,
       [blockId]: {
-        ...currentEffective,
         ...(prev[blockId] ?? {}),
         [bit]: !currentEffective[bit],
       },

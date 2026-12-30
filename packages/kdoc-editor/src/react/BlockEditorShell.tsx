@@ -24,6 +24,7 @@ import {
   blockPosAtY,
   canEditBlockAt,
   canFoldNodeAt,
+  canInsertAtPos,
   collectCollapsedFoldAnchors,
   computeFloatingMenuPlacement,
   computeInitialTableColumnWidths,
@@ -2290,13 +2291,15 @@ export function BlockEditorShell({
           !perm.edit;
         const locked =
           prev.kind === "insert"
-            ? !perm.insertBefore && !perm.insertAfter && !perm.insertChild
+            ? !canInsertAtPos(editor.state, prev.blockPos, "before") &&
+              !canInsertAtPos(editor.state, prev.blockPos, "after") &&
+              !perm.insertChild
             : editTightened ||
               (!perm.edit &&
                 !perm.delete &&
                 !perm.move &&
-                !perm.insertBefore &&
-                !perm.insertAfter);
+                !canInsertAtPos(editor.state, prev.blockPos, "before") &&
+                !canInsertAtPos(editor.state, prev.blockPos, "after"));
         return locked ? null : prev;
       });
       setFloatingPicker((prev) => {

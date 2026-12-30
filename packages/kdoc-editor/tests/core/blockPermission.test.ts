@@ -28,6 +28,7 @@ import {
   canInsertAtPos,
   canInsertChildAt,
   canMoveBlockAt,
+  canMoveBlockStep,
   clearEditorHistory,
   createBlockPermissionPlugin,
   createEditorExtensions,
@@ -59,6 +60,7 @@ import {
   type SectionLifecycleEvent,
 } from "../../src/core/index.ts";
 import { SectionNodeView } from "../../src/core/sectionNodeView.ts";
+import { getSharedPluginKey } from "../../src/core/pluginKeyRegistry.ts";
 import { undo, undoDepth, redoDepth } from "@tiptap/pm/history";
 
 function installDom() {
@@ -2568,6 +2570,114 @@ test("MarkSetStep allows editable blocks and fails closed on readonly blocks", (
     assert.equal(denied.length, 1);
     assert.equal(denied[0]?.blockId, "p_lock");
     assert.equal(editor.state.doc.child(1).firstChild?.marks.length, 0);
+  } finally {
+    cleanup();
+    restore();
+  }
+});
+
+test("shared PluginKey registry returns singleton key for kdocBlockPermission", () => {
+  const shared = getSharedPluginKey("kdocBlockPermission");
+  assert.equal(shared, blockPermissionPluginKey);
+  assert.equal(shared.key, blockPermissionPluginKey.key);
+});
+
+test("canInsertAtPos, planBlockInsert(forceAfter=true), and canMoveBlockStep enforce adjacent sibling boundaries", () => {
+  const restore = installDom();
+  const { editor, cleanup } = createHeadlessEditor(
+    {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          attrs: { id: "p_left" },
+          content: [{ type: "text", text: "Left" }],
+        },
+        {
+          type: "callout",
+          attrs: { id: "c_mid", kind: "info" },
+          content: [
+            {
+              type: "paragraph",
+              attrs: { id: "c_child" },
+              content: [{ type: "text", text: "Inside" }],
+            },
+          ],
+        },
+        {
+          type: "paragraph",
+          attrs: { id: "p_right" },
+          content: [{ type: "text", text: "Right" }],
+        },
+        {
+          type: "paragraph",
+          attrs: { id: "p_force" },
+          content: [{ type: "text", text: "ForceAfter" }],
+        },
+      ],
+    },
+    {
+      blockPermissions: {
+        defaultPermission: "editable",
+        blocks: {
+          c_mid: {
+            edit: false,
+            delete: false,
+            move: false,
+            insertBefore: false,
+            insertAfter: false,
+            insertChild: false,
+          },
+          p_force: {
+            edit: true,
+            delete: true,
+            move: true,
+            insertBefore: false,
+            insertAfter: true,
+            insertChild: true,
+          },
+        },
+      },
+    },
+  );
+  try {
+    const leftPos = findBlockPosById(editor.state, "p_left");
+    const rightPos = findBlockPosById(editor.state, "p_right");
+    const forcePos = findBlockPosById(editor.state, "p_force");
+
+    // Adjacent sibling boundary checks match checkReplaceStep
+    assert.equal(canInsertAtPos(editor.state, leftPos, "before"), true);
+    assert.equal(canInsertAtPos(editor.state, leftPos, "after"), false);
+    assert.equal(canInsertAtPos(editor.state, rightPos, "before"), false);
+    // p_right sits immediately before p_force (which has insertBefore: false)
+    assert.equal(canInsertAtPos(editor.state, rightPos, "after"), false);
+
+    // Splitting at start of p_force is rejected (p_force.insertBefore is false)
+    const beforeCount = editor.state.doc.childCount;
+    editor.view.dispatch(editor.state.tr.split(forcePos + 1));
+    assert.equal(editor.state.doc.childCount, beforeCount);
+
+    // Splitting at end of p_left is rejected (c_mid.insertBefore is false)
+    editor.view.dispatch(editor.state.tr.split(leftPos + 1 + 4));
+    assert.equal(editor.state.doc.childCount, beforeCount);
+
+    // forceAfter=true maps to "after" (not inverted "before")
+    assert.equal(canInsertAtPos(editor.state, forcePos, "before"), false);
+    assert.equal(canInsertAtPos(editor.state, forcePos, "after"), true);
+    const forceTr = planBlockInsert(
+      editor.state,
+      forcePos,
+      { type: "paragraph", attrs: { id: "p_after_force" } },
+      undefined,
+      true,
+    );
+    assert.ok(forceTr, "planBlockInsert with forceAfter=true must succeed");
+
+    // canMoveBlockStep respects explicit anchor denies across sibling slots
+    assert.equal(canMoveBlockStep(editor.state, leftPos, "down"), false);
+    assert.equal(canMoveBlockStep(editor.state, rightPos, "up"), false);
+    assert.equal(canMoveBlockStep(editor.state, rightPos, "down"), true);
+    assert.equal(canMoveBlockStep(editor.state, forcePos, "up"), false);
   } finally {
     cleanup();
     restore();

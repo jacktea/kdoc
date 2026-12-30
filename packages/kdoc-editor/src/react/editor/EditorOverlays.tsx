@@ -21,6 +21,7 @@ import {
   canEditBlockAt,
   canInsertAtPos,
   canMoveBlockAt,
+  canMoveBlockStep,
   changeIndent,
   columnsMetrics,
   convertMathBlockToInlineTransaction,
@@ -757,8 +758,14 @@ export function renderEditorBlockMenu({
       currentAlign={currentAlign}
       currentIndent={currentIndent}
       tableControls={tableControls}
-      canMoveUp={canMoveBlockAt(editor.state.doc, blockPos, "up")}
-      canMoveDown={canMoveBlockAt(editor.state.doc, blockPos, "down")}
+      canMoveUp={
+        canMoveBlockAt(editor.state.doc, blockPos, "up") &&
+        canMoveBlockStep(editor.state, blockPos, "up")
+      }
+      canMoveDown={
+        canMoveBlockAt(editor.state.doc, blockPos, "down") &&
+        canMoveBlockStep(editor.state, blockPos, "down")
+      }
       canEdit={blockPerm.edit}
       canDelete={blockPerm.delete}
       canMove={blockPerm.move}

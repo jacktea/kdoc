@@ -8,10 +8,10 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import {
   NodeSelection,
   Plugin,
-  PluginKey,
   type EditorState,
   type Transaction,
 } from "@tiptap/pm/state";
+import { getSharedPluginKey } from "./pluginKeyRegistry.ts";
 import type { StepMap } from "@tiptap/pm/transform";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import {
@@ -26,7 +26,7 @@ import {
 import { revealTabSection } from "./tabsNodeView.ts";
 
 export const annotationHighlightKey =
-  new PluginKey<AnnotationHighlightPluginState>("annotationHighlight");
+  getSharedPluginKey<AnnotationHighlightPluginState>("annotationHighlight");
 
 export interface AnnotationHighlightPluginState {
   threads: readonly AnnotationThreadInput[];

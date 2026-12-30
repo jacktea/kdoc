@@ -911,15 +911,10 @@
 }
 .kdoc-ai-live-stream {
   position: relative;
-  border-left: 2px solid var(--kdoc-editor-accent);
-  padding: 2px 0 2px 12px;
+  padding: 4px 10px;
   margin: 4px 0;
-  background: linear-gradient(
-    90deg,
-    rgb(var(--kdoc-editor-accent-channels) / 0.06) 0%,
-    rgb(var(--kdoc-editor-accent-channels) / 0) 65%
-  );
-  border-radius: 0 6px 6px 0;
+  background: rgb(var(--kdoc-editor-accent-channels) / 0.06);
+  border-radius: 6px;
 }
 .kdoc-ai-live-stream > :first-child {
   margin-top: 0;
@@ -2144,26 +2139,24 @@
 
 .kdoc-ai-suggestion-original,
 .kdoc-ai-suggestion-modified {
-  border-left: 3px solid var(--kdoc-editor-accent);
-  padding-left: 10px;
-  background: rgb(var(--kdoc-editor-accent-channels) / 0.05);
-  border-radius: 0 6px 6px 0;
+  padding: 2px 8px;
+  background: rgb(var(--kdoc-editor-accent-channels) / 0.07);
+  border-radius: 6px;
 }
 
 .kdoc-ai-suggestion-removed {
-  border-left: 3px solid var(--kdoc-editor-danger-border);
-  padding-left: 10px;
+  padding: 2px 8px;
   background: var(--kdoc-editor-danger-bg);
   text-decoration: line-through;
   opacity: 0.78;
-  border-radius: 0 6px 6px 0;
+  border-radius: 6px;
 }
 
 .kdoc-ai-suggestion-moved {
-  border-left: 3px dashed var(--kdoc-editor-accent);
-  padding-left: 10px;
-  background: rgb(var(--kdoc-editor-accent-channels) / 0.04);
-  border-radius: 0 6px 6px 0;
+  padding: 2px 8px;
+  background: rgb(var(--kdoc-editor-accent-channels) / 0.05);
+  outline: 1px dashed rgb(var(--kdoc-editor-accent-channels) / 0.45);
+  border-radius: 6px;
 }
 
 .kdoc-ai-suggestion-active {
@@ -2171,12 +2164,12 @@
 }
 
 .kdoc-ai-suggestion-blocked {
-  border-left-color: var(--kdoc-editor-control-border);
   background: var(--kdoc-editor-subtle);
 }
 
 .kdoc-ai-suggestion-conflict {
-  border-left-color: var(--kdoc-editor-danger-border);
+  background: color-mix(in srgb, var(--kdoc-editor-danger-bg) 55%, transparent);
+  outline: 1px solid var(--kdoc-editor-danger-border);
 }
 
 .kdoc-ai-suggestion-widget {
@@ -2359,10 +2352,10 @@
   .kdoc-ai-suggestion-active,
   .kdoc-ai-suggestion-blocked,
   .kdoc-ai-suggestion-conflict {
-    border-left: none !important;
+    outline: none !important;
     background: transparent !important;
     box-shadow: none !important;
-    padding-left: 0 !important;
+    padding: 0 !important;
     text-decoration: none !important;
     opacity: 1 !important;
   }
@@ -2495,7 +2488,9 @@
 .kdoc-annotation-excerpt {
   margin: 0;
   padding: 4px 8px;
-  border-inline-start: 2px solid var(--kdoc-editor-accent);
+  border: 1px solid var(--kdoc-editor-border);
+  border-radius: 6px;
+  background: var(--kdoc-editor-surface);
   font-size: 12px;
   color: var(--kdoc-editor-muted);
   cursor: pointer;
