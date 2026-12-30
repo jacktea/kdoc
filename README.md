@@ -147,6 +147,7 @@ Common Go core entry points:
 
 - [Product roadmap](./ROADMAP.md) — milestone plan, dependency graph, and tracked GitHub issues.
 - [ADR-0001: Licensing and release governance](./docs/adr/0001-licensing-and-release-governance.md) — `AGPL-3.0-only` decision, lockstep SemVer, LTS compatibility window, and dependency license audit.
+- [`kdoc` CLI guide](./docs/cli.md) — unified command-line tool, exit codes, piping, and CI examples.
 - [KDoc V1 specification](./schema/kdoc/README.md) — node contract, marks, validation layers, and examples.
 - [KDoc migration boundary](./schema/kdoc/MIGRATION.md) — version dispatch and lossless current-version processing.
 - [`.dfpkg` package contract](./schema/dfpkg/README.md) — archive payload schemas and validation entry points.
@@ -180,7 +181,7 @@ pnpm pack:sdk         # Pack the 5 SDK packages into offline tarballs
 schema/       Canonical JSON Schemas (KDoc V1, .dfpkg), fixtures, and migration cases
 kdoc/         Go core library (validation, migration, extraction, patching, permissions)
 transfer/     Go format codecs (Markdown, DOCX, Typst, EPUB, ReqIF, .dfpkg)
-cmd/          Cross-language contract matrix CLI tools
+cmd/          Unified kdoc CLI (cmd/kdoc) and cross-language contract matrix tools
 packages/     The 5 @jacktea/kdoc-* TypeScript SDK packages
 playground/   Standalone React + Vite interactive demo
 scripts/      Codegen, style compilation, contract checks, and packaging scripts

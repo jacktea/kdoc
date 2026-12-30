@@ -55,17 +55,19 @@ jobs:
       - name: Run full verification suite
         run: pnpm verify
 
-  publish:
-    name: Publish @jacktea/kdoc-* to npmjs
-    needs: verify
+  meta:
+    name: Resolve release metadata
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      dry_run: ${{ steps.resolve.outputs.dry_run }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
         with:
           persist-credentials: false
       - name: Resolve and validate release version
-        id: meta
+        id: resolve
         run: |
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             VERSION="${GITHUB_REF_NAME#v}"
@@ -82,6 +84,82 @@ jobs:
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "dry_run=${DRY_RUN}" >> "$GITHUB_OUTPUT"
           echo "Resolved version=${VERSION} dry_run=${DRY_RUN}"
+
+  build-cli:
+    name: Build static kdoc CLI binaries (6 platforms)
+    needs: [verify, meta]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install pinned Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: .go-version
+          cache: true
+          cache-dependency-path: go.sum
+      - name: Cross-compile kdoc CLI and compute SHA256SUMS
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          LDFLAGS="-s -w -X main.version=${VERSION} -X main.commit=${GITHUB_SHA} -X main.date=${BUILD_DATE}"
+          OUT_DIR="${PWD}/dist/cli"
+          STAGE_DIR="$(mktemp -d)"
+          trap 'rm -rf "${STAGE_DIR}"' EXIT
+          mkdir -p "${OUT_DIR}"
+
+          TARGETS=(
+            "linux/amd64"
+            "linux/arm64"
+            "darwin/amd64"
+            "darwin/arm64"
+            "windows/amd64"
+            "windows/arm64"
+          )
+
+          for target in "${TARGETS[@]}"; do
+            GOOS="${target%/*}"
+            GOARCH="${target#*/}"
+            EXT=""
+            if [[ "${GOOS}" == "windows" ]]; then
+              EXT=".exe"
+            fi
+            BIN_DIR="${STAGE_DIR}/${GOOS}_${GOARCH}"
+            mkdir -p "${BIN_DIR}"
+            BIN_PATH="${BIN_DIR}/kdoc${EXT}"
+            echo "Building ${GOOS}/${GOARCH} -> ${BIN_PATH}"
+            CGO_ENABLED=0 GOOS="${GOOS}" GOARCH="${GOARCH}" \
+              go build -trimpath -ldflags "${LDFLAGS}" -o "${BIN_PATH}" ./cmd/kdoc
+
+            ARCHIVE_BASE="kdoc_${VERSION}_${GOOS}_${GOARCH}"
+            if [[ "${GOOS}" == "windows" ]]; then
+              (cd "${BIN_DIR}" && python3 -c "import zipfile; z = zipfile.ZipFile('${OUT_DIR}/${ARCHIVE_BASE}.zip', 'w', zipfile.ZIP_DEFLATED); z.write('kdoc.exe'); z.close()")
+            else
+              tar -C "${BIN_DIR}" -czf "${OUT_DIR}/${ARCHIVE_BASE}.tar.gz" "kdoc"
+            fi
+          done
+
+          (cd "${OUT_DIR}" && sha256sum kdoc_* > SHA256SUMS && cat SHA256SUMS)
+      - name: Upload CLI release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: cli-dist
+          path: dist/cli/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish @jacktea/kdoc-* to npmjs
+    needs: [verify, meta]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Install pinned Node
         uses: actions/setup-node@v4
         with:
@@ -95,33 +173,59 @@ jobs:
       - name: Pack and publish @jacktea/kdoc-* packages
         run: |
           EXTRA_ARGS=()
-          if [[ "${{ steps.meta.outputs.dry_run }}" == "true" ]]; then
+          if [[ "${{ needs.meta.outputs.dry_run }}" == "true" ]]; then
             EXTRA_ARGS+=(--dry-run)
           else
             EXTRA_ARGS+=(--provenance)
           fi
           node scripts/publish-sdk.mjs \
-            --version "${{ steps.meta.outputs.version }}" \
+            --version "${{ needs.meta.outputs.version }}" \
             --out-dir dist/sdk \
             --skip-build \
             "${EXTRA_ARGS[@]}"
-      - name: Create or update GitHub Release with offline SDK assets
-        if: steps.meta.outputs.dry_run != 'true' && startsWith(github.ref, 'refs/tags/v')
+      - name: Upload SDK release artifacts
+        if: needs.meta.outputs.dry_run != 'true' && startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: sdk-dist
+          path: |
+            dist/sdk/*.tgz
+            dist/sdk/manifest.json
+            dist/sdk/kdoc-schema.json
+          if-no-files-found: error
+
+  release:
+    name: Create or update GitHub Release (SDK + CLI)
+    needs: [meta, build-cli, publish]
+    if: needs.meta.outputs.dry_run != 'true' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download SDK release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: sdk-dist
+          path: release-assets/sdk
+      - name: Download CLI release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: cli-dist
+          path: release-assets/cli
+      - name: Upload combined SDK and CLI assets to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${GITHUB_REF_NAME}"
+          ASSETS=(
+            release-assets/sdk/*.tgz
+            release-assets/sdk/manifest.json
+            release-assets/sdk/kdoc-schema.json
+            release-assets/cli/kdoc_*
+            release-assets/cli/SHA256SUMS
+          )
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" \
-              dist/sdk/*.tgz \
-              dist/sdk/manifest.json \
-              dist/sdk/kdoc-schema.json \
-              --clobber
+            gh release upload "$TAG" "${ASSETS[@]}" --clobber
           else
-            gh release create "$TAG" \
-              dist/sdk/*.tgz \
-              dist/sdk/manifest.json \
-              dist/sdk/kdoc-schema.json \
+            gh release create "$TAG" "${ASSETS[@]}" \
               --title "$TAG" \
               --generate-notes
           fi
