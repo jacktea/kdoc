@@ -1602,12 +1602,21 @@ class KDocBuilder {
               inlineTok?.type === "inline" ? (inlineTok.children ?? []) : [];
             let cellBlocks = this.convertParagraphInlines(inlineChildren);
             if (cellBlocks.length === 0) cellBlocks = [this.emptyParagraph()];
-            cells.push({
+            const styleAttr = String(ct.attrGet("style") ?? "");
+            const alignMatch =
+              /(?:^|;)\s*text-align\s*:\s*(left|center|right)\s*(?:;|$)/i.exec(
+                styleAttr,
+              );
+            const cellObj: KDocNodeLike = {
               type:
                 inHeader || ct.type === "th_open" ? "tableHeader" : "tableCell",
               id: this.ids.nextBlockId(),
               content: cellBlocks,
-            });
+            };
+            if (alignMatch) {
+              cellObj.attrs = { align: alignMatch[1].toLowerCase() };
+            }
+            cells.push(cellObj);
             j = cellClose + 1;
           } else {
             j += 1;

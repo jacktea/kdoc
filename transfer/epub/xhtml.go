@@ -438,12 +438,16 @@ func (c *chapterContext) writeBlock(b *strings.Builder, blk transfer.ResolvedBlo
 			if title == "" {
 				title = apiID
 			}
+			summarySuffix := ""
+			if s := strings.TrimSpace(blk.APIInfo.Summary); s != "" {
+				summarySuffix = " — " + xmlEscapeText(s)
+			}
 			if blk.APIInfo.Method != "" && blk.APIInfo.Path != "" {
-				descHTML = fmt.Sprintf(`%s (<code class="df-inline-code">%s</code>)`, xmlEscapeText(title), xmlEscapeText(blk.APIInfo.Method+" "+blk.APIInfo.Path))
+				descHTML = fmt.Sprintf(`%s (<code class="df-inline-code">%s</code>)%s`, xmlEscapeText(title), xmlEscapeText(blk.APIInfo.Method+" "+blk.APIInfo.Path), summarySuffix)
 			} else if opID != "" {
-				descHTML = fmt.Sprintf(`%s (<code class="df-inline-code">%s</code>)`, xmlEscapeText(title), xmlEscapeText(opID))
+				descHTML = fmt.Sprintf(`%s (<code class="df-inline-code">%s</code>)%s`, xmlEscapeText(title), xmlEscapeText(opID), summarySuffix)
 			} else {
-				descHTML = xmlEscapeText(title)
+				descHTML = xmlEscapeText(title) + summarySuffix
 			}
 		} else if opID != "" {
 			descHTML = fmt.Sprintf(`<code class="df-inline-code">%s</code>`, xmlEscapeText(apiID+"#"+opID))
@@ -466,6 +470,22 @@ func (c *chapterContext) writeBlock(b *strings.Builder, blk transfer.ResolvedBlo
 			href := "https://vimeo.com/" + url.PathEscape(resID)
 			fmt.Fprintf(b, "<div class=\"df-card\"%s><div class=\"df-card-title\">%s</div><p><a href=\"%s\">%s</a></p></div>\n",
 				idStr, xmlEscapeText(c.t("Vimeo 视频", "Vimeo Video")), xmlEscapeAttr(href), xmlEscapeText(href))
+		case "figma":
+			parts := strings.Split(resID, "/")
+			for i := range parts {
+				parts[i] = url.PathEscape(parts[i])
+			}
+			href := "https://www.figma.com/" + strings.Join(parts, "/")
+			fmt.Fprintf(b, "<div class=\"df-card\"%s><div class=\"df-card-title\">%s</div><p><a href=\"%s\">%s</a></p></div>\n",
+				idStr, xmlEscapeText(c.t("Figma 设计", "Figma Design")), xmlEscapeAttr(href), xmlEscapeText(href))
+		case "bilibili":
+			href := "https://www.bilibili.com/video/" + url.PathEscape(resID)
+			fmt.Fprintf(b, "<div class=\"df-card\"%s><div class=\"df-card-title\">%s</div><p><a href=\"%s\">%s</a></p></div>\n",
+				idStr, xmlEscapeText(c.t("Bilibili 视频", "Bilibili Video")), xmlEscapeAttr(href), xmlEscapeText(href))
+		case "codesandbox":
+			href := "https://codesandbox.io/s/" + url.PathEscape(resID)
+			fmt.Fprintf(b, "<div class=\"df-card\"%s><div class=\"df-card-title\">%s</div><p><a href=\"%s\">%s</a></p></div>\n",
+				idStr, xmlEscapeText(c.t("CodeSandbox 示例", "CodeSandbox Demo")), xmlEscapeAttr(href), xmlEscapeText(href))
 		default:
 			fmt.Fprintf(b, "<div class=\"df-card\"%s><div class=\"df-card-title\">%s</div><p>%s</p></div>\n",
 				idStr, xmlEscapeText(c.t("嵌入内容", "Embed")), xmlEscapeText(c.t("嵌入内容不可用", "Embed unavailable")))
@@ -754,6 +774,10 @@ func (c *chapterContext) renderTextRun(text string, marks []transfer.ResolvedMar
 			out = "<em>" + out + "</em>"
 		case "underline":
 			out = "<u>" + out + "</u>"
+		case "sub":
+			out = "<sub>" + out + "</sub>"
+		case "sup":
+			out = "<sup>" + out + "</sup>"
 		case "strike":
 			out = "<s>" + out + "</s>"
 		case "highlight":
@@ -966,6 +990,9 @@ func cellStyle(attrs map[string]any) string {
 	if bg, ok := attrs["backgroundColor"].(string); ok && isSafeHexColor(bg) {
 		hex := blendHexOnWhite(bg, intAttr(attrs, "backgroundOpacity", 100))
 		parts = append(parts, "background-color: #"+hex)
+	}
+	if align, _ := attrs["align"].(string); align == "left" || align == "center" || align == "right" {
+		parts = append(parts, "text-align: "+align)
 	}
 	_, hasStyle := attrs["borderStyle"]
 	_, hasWidth := attrs["borderWidth"]

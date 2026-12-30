@@ -60,6 +60,7 @@ function normalizeKdocInputInPlace(value: JSONContent): JSONContent {
       "borderWidth",
       "borderColor",
       "borderOpacity",
+      "align",
     ] as const) {
       if (
         attrs[key] === null ||
@@ -78,6 +79,7 @@ function normalizeKdocInputInPlace(value: JSONContent): JSONContent {
       "borderWidth",
       "borderColor",
       "borderOpacity",
+      "align",
     ] as const) {
       if (
         attrs[key] === null ||
@@ -227,6 +229,18 @@ function normalizeKdocInputInPlace(value: JSONContent): JSONContent {
       attrs.height > 2000
     )
       delete attrs.height;
+    if (
+      attrs.showLineNumbers === false ||
+      attrs.showLineNumbers === null ||
+      attrs.showLineNumbers === undefined
+    )
+      delete attrs.showLineNumbers;
+    if (
+      attrs.highlightLines === null ||
+      attrs.highlightLines === undefined ||
+      (Array.isArray(attrs.highlightLines) && attrs.highlightLines.length === 0)
+    )
+      delete attrs.highlightLines;
     value.attrs = attrs;
     copiedAttrs = true;
   }

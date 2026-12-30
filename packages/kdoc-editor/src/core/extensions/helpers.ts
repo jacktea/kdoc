@@ -172,6 +172,7 @@ export const displayOnlyCellAttrs: Record<string, unknown> = {
   borderWidth: null,
   borderColor: null,
   borderOpacity: null,
+  align: null,
 };
 
 /** P2-T033：表格整体外框 attrs（旧表格没有 attrs 键，保存边界剥空）。 */
@@ -437,6 +438,10 @@ export const parseRulesForMark = (
       ];
     case "code":
       return [{ tag: "code" }];
+    case "sub":
+      return [{ tag: "sub" }];
+    case "sup":
+      return [{ tag: "sup" }];
     case "highlight":
       return [{ tag: "mark" }];
     case "link":

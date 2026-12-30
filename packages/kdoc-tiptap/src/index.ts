@@ -13,7 +13,7 @@ export type KDocNodeType = keyof typeof nodeSpecs;
  * P3-T032 and no site identity is stored in the body. */
 export type KDocMark =
   | {
-      type: "bold" | "italic" | "underline" | "strike" | "code";
+      type: "bold" | "italic" | "underline" | "strike" | "code" | "sub" | "sup";
     }
   | {
       type: "highlight";

@@ -205,4 +205,24 @@ func TestConvertCommand(t *testing.T) {
 			t.Fatalf("expected exit 1, got %d", code)
 		}
 	})
+
+	t.Run("confluence notion and openapi convert", func(t *testing.T) {
+		conf := `<ac:structured-macro ac:name="info"><ac:rich-text-body><p>Hello Confluence</p></ac:rich-text-body></ac:structured-macro>`
+		code, out, errOut := execCLI(t, []string{"convert", "-", "--json"}, conf)
+		if code != exitOK || !strings.Contains(out, `"format": "confluence"`) {
+			t.Fatalf("confluence convert failed (%d): out=%s err=%s", code, out, errOut)
+		}
+
+		notionMD := "# Page 0123456789abcdef0123456789abcdef\n\n<aside>💡 Tip text</aside>\n"
+		code, out, errOut = execCLI(t, []string{"convert", "-", "--from", "notion", "--json"}, notionMD)
+		if code != exitOK || !strings.Contains(out, `"format": "notion"`) || !strings.Contains(out, `"suggested_title": "Page"`) {
+			t.Fatalf("notion convert failed (%d): out=%s err=%s", code, out, errOut)
+		}
+
+		oa := `{"openapi":"3.0.3","info":{"title":"Pets API","version":"1.0"},"paths":{"/pets":{"get":{"operationId":"listPets","summary":"List pets","responses":{"200":{"description":"OK"}}}}}}`
+		code, out, errOut = execCLI(t, []string{"convert", "-", "--json"}, oa)
+		if code != exitOK || !strings.Contains(out, `"format": "openapi"`) || !strings.Contains(out, `"listPets"`) {
+			t.Fatalf("openapi convert failed (%d): out=%s err=%s", code, out, errOut)
+		}
+	})
 }

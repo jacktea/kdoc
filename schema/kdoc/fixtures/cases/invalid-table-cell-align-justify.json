@@ -1,0 +1,31 @@
+{
+  "schema": "kdoc",
+  "version": 1,
+  "type": "document",
+  "content": [
+    {
+      "type": "table",
+      "id": "tbl-bad-align",
+      "content": [
+        {
+          "type": "tableRow",
+          "id": "tr-1",
+          "content": [
+            {
+              "type": "tableCell",
+              "id": "td-bad",
+              "attrs": { "align": "justify" },
+              "content": [
+                {
+                  "type": "paragraph",
+                  "id": "p-bad",
+                  "content": [{ "type": "text", "text": "Nope" }]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

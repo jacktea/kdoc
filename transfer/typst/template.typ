@@ -17,6 +17,12 @@
 #let df-theme = state("df-theme", (
   template: "technical_handbook",
   accent: rgb("#1D4ED8"),
+  text: rgb("#0F172A"),
+  muted: rgb("#64748B"),
+  surface: rgb("#F8FAFC"),
+  border: rgb("#CBD5E1"),
+  link: rgb("#1D4ED8"),
+  mono-fonts: ("JetBrains Mono", "DejaVu Sans Mono", "Noto Sans Mono CJK SC", "Noto Sans CJK SC"),
 ))
 
 #let df-callout-palette = (
@@ -83,16 +89,22 @@
   }
 }
 
-#let df-codeblock(lang, code, title: "") = {
+#let df-codeblock(lang, code, title: "", show-line-numbers: false, highlight-lines: ()) = {
   context {
     let th = df-theme.get()
     let is-compact = th.template == "compact_print"
-    let mono = ("JetBrains Mono", "DejaVu Sans Mono", "Noto Sans Mono CJK SC", "Noto Sans CJK SC")
+    let mono = th.at("mono-fonts", default: ("JetBrains Mono", "DejaVu Sans Mono", "Noto Sans Mono CJK SC", "Noto Sans CJK SC"))
+    let surf = th.at("surface", default: if is-compact { rgb("#FAFAFA") } else { rgb("#F8FAFC") })
+    let bdr = th.at("border", default: if is-compact { rgb("#94A3B8") } else { rgb("#CBD5E1") })
+    let txt = th.at("text", default: rgb("#0F172A"))
+    let muted = th.at("muted", default: rgb("#64748B"))
+    let acc = th.at("accent", default: rgb("#1D4ED8"))
+    let has-lines = show-line-numbers or highlight-lines.len() > 0
     block(
       width: 100%,
       breakable: true,
-      fill: if is-compact { rgb("#FAFAFA") } else { rgb("#F8FAFC") },
-      stroke: 0.6pt + if is-compact { rgb("#94A3B8") } else { rgb("#CBD5E1") },
+      fill: if is-compact { rgb("#FAFAFA") } else { surf },
+      stroke: 0.6pt + if is-compact { rgb("#94A3B8") } else { bdr },
       radius: if is-compact { 2pt } else { 4pt },
       inset: if is-compact { (x: 8pt, y: 6pt) } else { (x: 10pt, y: 8pt) },
       [
@@ -105,15 +117,41 @@
               text(size: 8pt, weight: "semibold", fill: rgb("#334155"))[#title]
             } else [],
             if lang != "" {
-              text(size: 7.5pt, weight: "semibold", fill: rgb("#64748B"), font: mono)[#lang]
+              text(size: 7.5pt, weight: "semibold", fill: muted, font: mono)[#lang]
             } else [],
           )
           #v(3pt)
           #line(length: 100%, stroke: 0.4pt + rgb("#E2E8F0"))
           #v(3pt)
         ]
-        #set text(font: mono, size: if is-compact { 8pt } else { 8.5pt }, fill: rgb("#0F172A"))
+        #set text(font: mono, size: if is-compact { 8pt } else { 8.5pt }, fill: txt)
         #set par(leading: if is-compact { 0.48em } else { 0.55em })
+        #show raw.line: it => {
+          if has-lines {
+            let is-hl = highlight-lines.contains(it.number)
+            let line-bg = if is-hl { acc.lighten(86%) } else { none }
+            block(
+              width: 100%,
+              fill: line-bg,
+              inset: (x: 2pt, y: 1pt),
+              radius: 2pt,
+              above: 0pt,
+              below: 0pt,
+              if show-line-numbers {
+                grid(
+                  columns: (20pt, 1fr),
+                  column-gutter: 6pt,
+                  align(right, text(size: 7.5pt, fill: muted)[#str(it.number)]),
+                  it.body,
+                )
+              } else {
+                it.body
+              },
+            )
+          } else {
+            it
+          }
+        }
         #raw(code, block: true, lang: if lang == "" { none } else { lang })
       ],
     )
@@ -358,6 +396,7 @@
   number-sections: false,
   header-text: "",
   footer-text: "",
+  theme: (:),
   body,
 ) = {
   let tpl = if template == "executive_report" or template == "compact_print" {
@@ -373,46 +412,70 @@
     rgb("#1D4ED8")
   }
   let accent = if accent-color != "" { rgb(accent-color) } else { default-accent }
-
-  df-theme.update((template: tpl, accent: accent))
+  let text-col = if theme.at("text-color", default: "") != "" { rgb(theme.at("text-color")) } else { rgb("#0F172A") }
+  let muted-col = if theme.at("muted-color", default: "") != "" { rgb(theme.at("muted-color")) } else { rgb("#64748B") }
+  let surface-col = if theme.at("surface-color", default: "") != "" { rgb(theme.at("surface-color")) } else { rgb("#F8FAFC") }
+  let border-col = if theme.at("border-color", default: "") != "" { rgb(theme.at("border-color")) } else { rgb("#CBD5E1") }
+  let link-col = if theme.at("link-color", default: "") != "" { rgb(theme.at("link-color")) } else { accent }
 
   // Single sans-serif CJK body font stack (思源黑体 = Noto Sans CJK SC; never mix Serif).
   // For non-CJK locales (e.g. English), place proportional Latin fonts before CJK so
   // curly quotes (' " ") and dashes render with Latin metrics instead of wide CJK glyphs.
   let is-cjk = locale == "zh" or locale == "ja" or locale == "ko"
-  let body-fonts = if is-cjk {
+  let default-body-fonts = if is-cjk {
     ("Noto Sans CJK SC", "DejaVu Sans")
   } else {
     ("DejaVu Sans", "Helvetica Neue", "Arial", "Noto Sans CJK SC", "PingFang SC")
   }
-  let heading-fonts = if tpl == "executive_report" {
+  let default-heading-fonts = if tpl == "executive_report" {
     if is-cjk {
       ("Noto Serif CJK SC", "Songti SC", "STSong", "Hiragino Mincho ProN", "Noto Sans CJK SC", "DejaVu Sans")
     } else {
       ("DejaVu Serif", "Georgia", "Noto Serif CJK SC", "Songti SC", "Noto Sans CJK SC", "DejaVu Sans")
     }
   } else {
-    body-fonts
+    default-body-fonts
   }
-  let mono-fonts = ("JetBrains Mono", "DejaVu Sans Mono", "Noto Sans Mono CJK SC", "Noto Sans CJK SC")
+  let default-mono-fonts = ("JetBrains Mono", "DejaVu Sans Mono", "Noto Sans Mono CJK SC", "Noto Sans CJK SC")
+  let body-fonts = theme.at("body-fonts", default: default-body-fonts)
+  let heading-fonts = theme.at("heading-fonts", default: default-heading-fonts)
+  let mono-fonts = theme.at("mono-fonts", default: default-mono-fonts)
+
+  df-theme.update((
+    template: tpl,
+    accent: accent,
+    text: text-col,
+    muted: muted-col,
+    surface: surface-col,
+    border: border-col,
+    link: link-col,
+    mono-fonts: mono-fonts,
+  ))
 
   let is-exec = tpl == "executive_report"
   let is-compact = tpl == "compact_print"
 
-  let page-margin = if is-compact {
+  let default-margin = if is-compact {
     (top: 16mm, bottom: 16mm, left: 15mm, right: 15mm)
   } else if is-exec {
     (top: 24mm, bottom: 24mm, left: 25mm, right: 25mm)
   } else {
     (top: 22mm, bottom: 22mm, left: 22mm, right: 22mm)
   }
+  let page-margin = (
+    top: theme.at("margin-top", default: default-margin.top),
+    bottom: theme.at("margin-bottom", default: default-margin.bottom),
+    left: theme.at("margin-left", default: default-margin.left),
+    right: theme.at("margin-right", default: default-margin.right),
+  )
 
-  let body-size = if is-compact { 9.5pt } else { 10.5pt }
+  let default-body-size = if is-compact { 9.5pt } else { 10.5pt }
+  let body-size = theme.at("body-size", default: default-body-size)
   let body-leading = if is-compact { 0.72em } else if is-exec { 0.9em } else { 0.85em }
   let body-spacing = if is-compact { 0.9em } else if is-exec { 1.25em } else { 1.2em }
 
   set document(title: cover-title)
-  set text(font: body-fonts, size: body-size, fill: rgb("#0F172A"), lang: locale, cjk-latin-spacing: auto)
+  set text(font: body-fonts, size: body-size, fill: text-col, lang: locale, cjk-latin-spacing: auto)
   // Technical Handbook default: 10.5pt + 0.85em leading gives ~16.62pt baseline distance (~1.58x)
   // with Noto Sans CJK SC; combined with 22mm side margins on A4 (166mm / 470.55pt width) this caps lines at <=44 Hanzi.
   set par(leading: body-leading, spacing: body-spacing, justify: true)
@@ -516,7 +579,7 @@
   }
 
   show table: set text(size: if is-compact { 8.5pt } else { 9.5pt })
-  show link: set text(fill: accent)
+  show link: set text(fill: link-col)
   show raw.where(block: false): set text(font: mono-fonts, size: if is-compact { 8pt } else { 8.8pt })
   show raw.where(block: false): box.with(
     fill: if is-compact { rgb("#F8FAFC") } else { rgb("#F1F5F9") },
@@ -538,16 +601,34 @@
     } else {
       (top: 28mm, bottom: 24mm, left: 22mm, right: 22mm)
     }
+    let cover-style = theme.at("cover-style", default: "default")
+    let cover-bg = if theme.at("cover-bg", default: "") != "" { rgb(theme.at("cover-bg")) } else { auto }
+    let cover-fg = if theme.at("cover-text", default: "") != "" { rgb(theme.at("cover-text")) } else { text-col }
+    let cover-meta = theme.at("cover-meta", default: ())
+    let render-cover-meta = {
+      if cover-meta.len() > 0 {
+        v(14pt)
+        grid(
+          columns: (auto, 1fr),
+          column-gutter: 12pt,
+          row-gutter: 5pt,
+          ..cover-meta.map(item => (
+            text(size: 8.5pt, weight: "semibold", fill: muted-col)[#item.label],
+            text(size: 8.5pt, fill: cover-fg)[#item.value],
+          )).flatten(),
+        )
+      }
+    }
     let render-cover-footer = {
       if cover-footer != "" or cover-date != "" {
-        line(length: 100%, stroke: if is-exec { 1pt + accent } else { 0.6pt + rgb("#CBD5E1") })
+        line(length: 100%, stroke: if is-exec { 1pt + accent } else { 0.6pt + border-col })
         v(8pt)
         grid(
           columns: (1fr, auto),
           align: (left, right),
-          text(size: 9pt, fill: rgb("#64748B"))[#cover-footer],
+          text(size: 9pt, fill: muted-col)[#cover-footer],
           if cover-date != "" {
-            text(size: 9pt, fill: rgb("#64748B"))[#cover-date]
+            text(size: 9pt, fill: muted-col)[#cover-date]
           },
         )
       }
@@ -557,8 +638,66 @@
       header: none,
       footer: none,
       margin: cover-margin,
+      fill: cover-bg,
     )[
-      #if is-exec [
+      #if cover-style == "centered" [
+        #v(1fr)
+        #align(center)[
+          #if cover-logo != none [
+            #box(height: 16mm, image(cover-logo, fit: "contain"))
+            #v(16pt)
+          ]
+          #text(font: heading-fonts, size: 26pt, weight: "bold", fill: cover-fg)[#cover-title]
+          #if cover-subtitle != "" [
+            #v(10pt)
+            #text(size: 13pt, fill: muted-col)[#cover-subtitle]
+          ]
+          #v(14pt)
+          #box(width: 56pt, height: 3pt, fill: accent)
+          #if cover-image != none [
+            #v(20pt)
+            #align(center, df-cover-image-frame(cover-image, 90mm))
+          ]
+        ]
+        #render-cover-meta
+        #v(1fr)
+        #render-cover-footer
+      ] else if cover-style == "banner" [
+        #block(
+          width: 100%,
+          fill: accent,
+          radius: 4pt,
+          inset: (x: 20pt, y: 24pt),
+          [
+            #if cover-logo != none [
+              #box(height: 14mm, image(cover-logo, fit: "contain"))
+              #v(12pt)
+            ]
+            #text(font: heading-fonts, size: 25pt, weight: "bold", fill: white)[#cover-title]
+            #if cover-subtitle != "" [
+              #v(8pt)
+              #text(size: 12.5pt, fill: rgb("#E2E8F0"))[#cover-subtitle]
+            ]
+          ],
+        )
+        #if cover-image != none [
+          #v(20pt)
+          #df-cover-image-frame(cover-image, 95mm)
+        ]
+        #render-cover-meta
+        #v(1fr)
+        #render-cover-footer
+      ] else if cover-style == "minimal" [
+        #v(0.25fr)
+        #text(font: heading-fonts, size: 24pt, weight: "bold", fill: cover-fg)[#cover-title]
+        #if cover-subtitle != "" [
+          #v(8pt)
+          #text(size: 12pt, fill: muted-col)[#cover-subtitle]
+        ]
+        #render-cover-meta
+        #v(1fr)
+        #render-cover-footer
+      ] else if is-exec [
         // Executive Report: full-width top accent rule, optional logo, formal serif title + adaptive hero image
         #line(length: 100%, stroke: 3pt + accent)
         #if cover-image == none [
@@ -570,7 +709,7 @@
           #box(height: 16mm, image(cover-logo, fit: "contain"))
           #v(18pt)
         ]
-        #text(font: heading-fonts, size: 27pt, weight: "bold", fill: rgb("#0F172A"))[#cover-title]
+        #text(font: heading-fonts, size: 27pt, weight: "bold", fill: cover-fg)[#cover-title]
         #if cover-subtitle != "" [
           #v(10pt)
           #text(size: 13pt, fill: rgb("#475569"))[#cover-subtitle]
@@ -581,6 +720,7 @@
           #v(22pt)
           #df-cover-image-frame(cover-image, 105mm)
         ]
+        #render-cover-meta
         #v(1fr)
         #render-cover-footer
       ] else if is-compact [
@@ -597,7 +737,7 @@
               #box(height: 13mm, image(cover-logo, fit: "contain"))
               #v(10pt)
             ]
-            #text(size: 21pt, weight: "bold", fill: rgb("#0F172A"))[#cover-title]
+            #text(size: 21pt, weight: "bold", fill: cover-fg)[#cover-title]
             #if cover-subtitle != "" [
               #v(6pt)
               #text(size: 11.5pt, fill: rgb("#475569"))[#cover-subtitle]
@@ -608,6 +748,7 @@
           #v(18pt)
           #df-cover-image-frame(cover-image, 75mm)
         ]
+        #render-cover-meta
         #v(1fr)
         #render-cover-footer
       ] else [
@@ -621,7 +762,7 @@
           #box(height: 16mm, image(cover-logo, fit: "contain"))
           #v(16pt)
         ]
-        #text(size: 25pt, weight: "bold", fill: rgb("#0F172A"))[#cover-title]
+        #text(size: 25pt, weight: "bold", fill: cover-fg)[#cover-title]
         #if cover-subtitle != "" [
           #v(8pt)
           #text(size: 13pt, fill: rgb("#475569"))[#cover-subtitle]
@@ -630,6 +771,7 @@
           #v(22pt)
           #df-cover-image-frame(cover-image, 95mm)
         ]
+        #render-cover-meta
         #v(1fr)
         #render-cover-footer
       ]
@@ -643,40 +785,75 @@
   } else {
     ""
   }
+  let header-left = theme.at("header-left", default: effective-header)
+  let header-right = theme.at("header-right", default: "")
+  let footer-left = theme.at("footer-left", default: footer-text)
+  let footer-right = theme.at("footer-right", default: "")
+  let show-page-numbers = theme.at("show-page-numbers", default: true)
+  let page-number-parts = theme.at("page-number-parts", default: ())
+  let show-header-rule = theme.at("show-header-rule", default: true)
+  let show-footer-rule = theme.at("show-footer-rule", default: true)
+
+  let render-page-number() = {
+    if page-number-parts.len() > 0 {
+      for part in page-number-parts {
+        if part.kind == "page" {
+          str(counter(page).display("1"))
+        } else if part.kind == "total" {
+          str(counter(page).final().first())
+        } else {
+          part.value
+        }
+      }
+    } else if locale == "zh" [
+      第 #counter(page).display("1") 页 \/ 共 #counter(page).final().first() 页
+    ] else [
+      Page #counter(page).display("1") of #counter(page).final().first()
+    ]
+  }
 
   set page(
     paper: paper,
     margin: page-margin,
     header: context [
-      #if effective-header != "" [
-        #set text(size: if is-compact { 8pt } else { 8.5pt }, fill: rgb("#64748B"))
-        #if is-exec [
+      #if header-left != "" or header-right != "" [
+        #set text(size: if is-compact { 8pt } else { 8.5pt }, fill: muted-col)
+        #if is-exec and header-right == "" [
           #grid(
             columns: (1fr, auto),
             align: (left + horizon, right + horizon),
-            effective-header,
+            header-left,
             box(baseline: -0.5pt, circle(radius: 2.3pt, fill: accent)),
           )
         ] else [
-          #align(left, effective-header)
+          #grid(
+            columns: (1fr, auto),
+            align: (left + horizon, right + horizon),
+            header-left,
+            header-right,
+          )
         ]
-        #v(-6pt)
-        #line(length: 100%, stroke: 0.4pt + rgb("#E2E8F0"))
+        #if show-header-rule [
+          #v(-6pt)
+          #line(length: 100%, stroke: 0.4pt + border-col)
+        ]
       ]
     ],
     footer: context [
-      #set text(size: if is-compact { 8pt } else { 8.5pt }, fill: rgb("#64748B"))
-      #line(length: 100%, stroke: 0.4pt + rgb("#E2E8F0"))
-      #v(-6pt)
+      #set text(size: if is-compact { 8pt } else { 8.5pt }, fill: muted-col)
+      #if show-footer-rule [
+        #line(length: 100%, stroke: 0.4pt + border-col)
+        #v(-6pt)
+      ]
       #grid(
         columns: (1fr, auto),
         align: (left, right),
-        footer-text,
-        if locale == "zh" [
-          第 #counter(page).display("1") 页 \/ 共 #counter(page).final().first() 页
-        ] else [
-          Page #counter(page).display("1") of #counter(page).final().first()
-        ],
+        footer-left,
+        if footer-right != "" {
+          footer-right
+        } else if show-page-numbers {
+          render-page-number()
+        },
       )
     ],
   )

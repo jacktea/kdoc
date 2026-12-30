@@ -440,13 +440,17 @@ func (c *renderContext) renderBlock(blk transfer.ResolvedBlock) string {
 			if title == "" {
 				title = apiID
 			}
+			summarySuffix := ""
+			if s := strings.TrimSpace(blk.APIInfo.Summary); s != "" {
+				summarySuffix = " — " + escapeInlinePlain(s)
+			}
 			if blk.APIInfo.Method != "" && blk.APIInfo.Path != "" {
-				return c.blockIDPrefix(blk.ID) + fmt.Sprintf("> **API 引用**: %s (`%s %s`)", escapeInlinePlain(title), blk.APIInfo.Method, blk.APIInfo.Path)
+				return c.blockIDPrefix(blk.ID) + fmt.Sprintf("> **API 引用**: %s (`%s %s`)%s", escapeInlinePlain(title), blk.APIInfo.Method, blk.APIInfo.Path, summarySuffix)
 			}
 			if opID != "" {
-				return c.blockIDPrefix(blk.ID) + fmt.Sprintf("> **API 引用**: %s (`%s`)", escapeInlinePlain(title), escapeInlineCodeText(opID))
+				return c.blockIDPrefix(blk.ID) + fmt.Sprintf("> **API 引用**: %s (`%s`)%s", escapeInlinePlain(title), escapeInlineCodeText(opID), summarySuffix)
 			}
-			return c.blockIDPrefix(blk.ID) + fmt.Sprintf("> **API 引用**: %s", escapeInlinePlain(title))
+			return c.blockIDPrefix(blk.ID) + fmt.Sprintf("> **API 引用**: %s%s", escapeInlinePlain(title), summarySuffix)
 		}
 		if opID != "" {
 			return c.blockIDPrefix(blk.ID) + fmt.Sprintf("> **API 引用**: `%s#%s`", escapeInlineCodeText(apiID), escapeInlineCodeText(opID))
@@ -461,6 +465,12 @@ func (c *renderContext) renderBlock(blk transfer.ResolvedBlock) string {
 			return c.blockIDPrefix(blk.ID) + fmt.Sprintf("[YouTube 视频](https://www.youtube.com/watch?v=%s)", resID)
 		case "vimeo":
 			return c.blockIDPrefix(blk.ID) + fmt.Sprintf("[Vimeo 视频](https://vimeo.com/%s)", resID)
+		case "figma":
+			return c.blockIDPrefix(blk.ID) + fmt.Sprintf("[Figma 设计](https://www.figma.com/%s)", resID)
+		case "bilibili":
+			return c.blockIDPrefix(blk.ID) + fmt.Sprintf("[Bilibili 视频](https://www.bilibili.com/video/%s)", resID)
+		case "codesandbox":
+			return c.blockIDPrefix(blk.ID) + fmt.Sprintf("[CodeSandbox 示例](https://codesandbox.io/s/%s)", resID)
 		default:
 			return c.blockIDPrefix(blk.ID) + "[嵌入内容不可用]"
 		}
@@ -602,9 +612,35 @@ func (c *renderContext) renderTable(blk transfer.ResolvedBlock) string {
 
 	var out []string
 	out = append(out, formatRow(grid[0]))
+	colAligns := make([]string, maxCols)
+	if len(rows) > 0 {
+		cIdx := 0
+		for _, cell := range rows[0].Content {
+			colspan := intAttr(cell.Attrs, "colspan", 1)
+			if colspan < 1 {
+				colspan = 1
+			}
+			align, _ := cell.Attrs["align"].(string)
+			for dc := 0; dc < colspan && cIdx+dc < maxCols; dc++ {
+				if colAligns[cIdx+dc] == "" {
+					colAligns[cIdx+dc] = align
+				}
+			}
+			cIdx += colspan
+		}
+	}
 	seps := make([]string, maxCols)
 	for i := range seps {
-		seps[i] = "---"
+		switch colAligns[i] {
+		case "left":
+			seps[i] = ":---"
+		case "center":
+			seps[i] = ":---:"
+		case "right":
+			seps[i] = "---:"
+		default:
+			seps[i] = "---"
+		}
 	}
 	out = append(out, "| "+strings.Join(seps, " | ")+" |")
 	for _, r := range grid[1:] {
@@ -761,7 +797,7 @@ func (c *renderContext) applyMark(text string, mark transfer.ResolvedMark) strin
 		return "*" + text + "*"
 	case "strike":
 		return "~~" + text + "~~"
-	case "underline", "textStyle":
+	case "underline", "textStyle", "sub", "sup":
 		// Natural degradation in pure Markdown without injecting raw HTML tags.
 		return text
 	case "highlight":

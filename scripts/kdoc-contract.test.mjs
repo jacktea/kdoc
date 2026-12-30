@@ -177,7 +177,7 @@ test("all 30 planned node kinds work in their actual parent contexts", () => {
   assert.deepEqual([...kinds].sort(), planned.sort());
 });
 
-test("all seven marks accept explicit text; unsupported marks/attrs/unsafe links fail", () => {
+test("all marks including sub/sup accept explicit text; unsupported marks/attrs/unsafe links fail", () => {
   for (const type of [
     "bold",
     "italic",
@@ -185,6 +185,8 @@ test("all seven marks accept explicit text; unsupported marks/attrs/unsafe links
     "strike",
     "code",
     "highlight",
+    "sub",
+    "sup",
     "link",
   ]) {
     const mark =
@@ -221,6 +223,8 @@ test("all seven marks accept explicit text; unsupported marks/attrs/unsafe links
   for (const mark of [
     { type: "html" },
     { type: "bold", attrs: { style: "red" } },
+    { type: "sub", attrs: { offset: 1 } },
+    { type: "sup", attrs: { offset: 1 } },
     ...[
       "javascript:alert(1)",
       "data:text/html,hi",
@@ -438,6 +442,9 @@ test("embeds accept only enumerated providers and resource IDs, never arbitrary 
   for (const attrs of [
     { provider: "youtube", resourceId: "dQw4w9WgXcQ" },
     { provider: "vimeo", resourceId: "123456" },
+    { provider: "figma", resourceId: "design/AbCdEfGhIj123456" },
+    { provider: "bilibili", resourceId: "BV1xx411c7mD" },
+    { provider: "codesandbox", resourceId: "react-new-abc_123" },
   ])
     valid(doc([node("embed", { attrs })]));
   for (const attrs of [
@@ -445,6 +452,12 @@ test("embeds accept only enumerated providers and resource IDs, never arbitrary 
     { provider: "youtube", resourceId: "123" },
     { provider: "vimeo", resourceId: "dQw4w9WgXcQ" },
     { provider: "vimeo", resourceId: "0" },
+    {
+      provider: "figma",
+      resourceId: "https://www.figma.com/design/AbCdEfGhIj123456",
+    },
+    { provider: "bilibili", resourceId: "av12345" },
+    { provider: "codesandbox", resourceId: "../escape" },
     {
       provider: "youtube",
       resourceId: "https://youtube.com/watch?v=dQw4w9WgXcQ",

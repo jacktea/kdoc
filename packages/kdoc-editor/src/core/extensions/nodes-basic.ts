@@ -22,8 +22,16 @@ export const BASIC_CONTAINERS: Record<string, ContainerNodeSpec> = {
   codeBlock: {
     content: "text*",
     tag: "pre",
-    attrs: ["language", "wrap", "title", "collapsed", "height"],
-    defaults: { wrap: false, collapsed: false },
+    attrs: [
+      "language",
+      "wrap",
+      "title",
+      "collapsed",
+      "height",
+      "showLineNumbers",
+      "highlightLines",
+    ],
+    defaults: { wrap: false, collapsed: false, showLineNumbers: false },
   },
   bulletList: { content: "listItem+", tag: "ul" },
   orderedList: {

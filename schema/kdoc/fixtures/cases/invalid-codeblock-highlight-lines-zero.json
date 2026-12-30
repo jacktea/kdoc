@@ -1,0 +1,13 @@
+{
+  "schema": "kdoc",
+  "version": 1,
+  "type": "document",
+  "content": [
+    {
+      "type": "codeBlock",
+      "id": "cb-hl-zero",
+      "attrs": { "highlightLines": [0] },
+      "content": [{ "type": "text", "text": "x" }]
+    }
+  ]
+}

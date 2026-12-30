@@ -129,6 +129,12 @@ function renderMarks(
       case "underline":
         result = `<u>${result}</u>`;
         break;
+      case "sub":
+        result = `<sub class="kdoc-sub">${result}</sub>`;
+        break;
+      case "sup":
+        result = `<sup class="kdoc-sup">${result}</sup>`;
+        break;
       case "strike":
         result = `<s>${result}</s>`;
         break;
@@ -406,13 +412,22 @@ function renderCell(
   const tag = header ? "th" : "td";
   const colspan = spannedAttribute(attrs.colspan);
   const rowspan = spannedAttribute(attrs.rowspan);
+  const cellAlign =
+    attrs.align === "left" ||
+    attrs.align === "center" ||
+    attrs.align === "right"
+      ? attrs.align
+      : null;
   const style = styleAttr([
     cellBackgroundStyle(attrs.backgroundColor, attrs.backgroundOpacity),
     borderCss(attrs),
+    cellAlign ? `text-align: ${cellAlign}` : null,
   ]);
   return `<${tag}${header ? ' scope="col"' : ""}${
     colspan ? ` colspan="${colspan}"` : ""
-  }${rowspan ? ` rowspan="${rowspan}"` : ""} class="${
+  }${rowspan ? ` rowspan="${rowspan}"` : ""}${
+    cellAlign ? ` data-align="${cellAlign}"` : ""
+  } class="${
     header ? "kdoc-th" : "kdoc-td"
   }"${style}>${renderBlocksWithNumbers(cell.content, options, 0, path, headingNumbers, includeGuard)}</${tag}>`;
 }
@@ -426,12 +441,93 @@ function imageSize(value: unknown): number | null {
     : null;
 }
 
+function normalizeHighlightLines(raw: unknown): number[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<number>();
+  const out: number[] = [];
+  for (const entry of raw) {
+    if (
+      typeof entry === "number" &&
+      Number.isInteger(entry) &&
+      entry >= 1 &&
+      entry <= 100000 &&
+      !seen.has(entry)
+    ) {
+      seen.add(entry);
+      out.push(entry);
+    }
+  }
+  return out.sort((a, b) => a - b);
+}
+
+/**
+ * Split highlighted HTML into balanced per-line spans so multiline Prism token
+ * spans stay cleanly closed and reopened across every line boundary.
+ */
+function wrapCodeLines(
+  highlightedHtml: string,
+  showLineNumbers: boolean,
+  highlightLines: readonly number[],
+): string {
+  const highlightSet = new Set(highlightLines);
+  const lines: string[] = [];
+  let current = "";
+  const openTags: string[] = [];
+  const tokenRe = /<(\/?)span\b([^>]*)>|\r?\n/g;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = tokenRe.exec(highlightedHtml)) !== null) {
+    current += highlightedHtml.slice(lastIndex, match.index);
+    lastIndex = match.index + match[0].length;
+    if (match[0] === "\n" || match[0] === "\r\n") {
+      for (let i = openTags.length - 1; i >= 0; i -= 1) {
+        current += "</span>";
+      }
+      lines.push(current);
+      current = openTags.join("");
+    } else if (match[1] === "/") {
+      if (openTags.length > 0) openTags.pop();
+      current += match[0];
+    } else {
+      openTags.push(match[0]);
+      current += match[0];
+    }
+  }
+  current += highlightedHtml.slice(lastIndex);
+  lines.push(current);
+
+  return lines
+    .map((lineHtml, idx) => {
+      const lineNo = idx + 1;
+      const highlighted = highlightSet.has(lineNo);
+      const attrs =
+        (showLineNumbers ? ` data-line="${lineNo}"` : "") +
+        (highlighted ? ' data-highlighted="true"' : "");
+      return `<span class="kdoc-code-line"${attrs}>${lineHtml}</span>`;
+    })
+    .join("\n");
+}
+
 function embedHref(attrs: Record<string, unknown>): string | null {
   const resourceId = String(attrs.resourceId ?? "");
   if (attrs.provider === "youtube" && /^[A-Za-z0-9_-]{11}$/.test(resourceId))
     return `https://www.youtube.com/watch?v=${encodeURIComponent(resourceId)}`;
   if (attrs.provider === "vimeo" && /^[1-9][0-9]{0,11}$/.test(resourceId))
     return `https://vimeo.com/${encodeURIComponent(resourceId)}`;
+  if (
+    attrs.provider === "figma" &&
+    /^(?:file|design|proto|board)\/[A-Za-z0-9]{10,64}$/.test(resourceId)
+  ) {
+    const [kind, key] = resourceId.split("/");
+    return `https://www.figma.com/${kind}/${encodeURIComponent(key)}`;
+  }
+  if (attrs.provider === "bilibili" && /^BV[0-9A-Za-z]{10}$/.test(resourceId))
+    return `https://www.bilibili.com/video/${encodeURIComponent(resourceId)}`;
+  if (
+    attrs.provider === "codesandbox" &&
+    /^[A-Za-z0-9][A-Za-z0-9_-]{2,63}$/.test(resourceId)
+  )
+    return `https://codesandbox.io/s/${encodeURIComponent(resourceId)}`;
   return null;
 }
 
@@ -657,6 +753,13 @@ function renderBlockInner(
         attrs.height <= 2000
           ? attrs.height
           : undefined;
+      const showLineNumbers = attrs.showLineNumbers === true;
+      const highlightLines = normalizeHighlightLines(attrs.highlightLines);
+      const hasLineEnhancements = showLineNumbers || highlightLines.length > 0;
+      const highlighted = highlightCode(codeText(node), language);
+      const codeHtml = hasLineEnhancements
+        ? wrapCodeLines(highlighted, showLineNumbers, highlightLines)
+        : highlighted;
       const labels = labelsOf(options);
       const wrapLabel = wrap ? labels.unwrapCode : labels.wrapCode;
       const collapseLabel = collapsed ? labels.expandCode : labels.collapseCode;
@@ -669,6 +772,10 @@ function renderBlockInner(
         collapsed ? ' data-collapsed="true"' : ""
       }${title ? ` data-title="${escapeHtml(title)}"` : ""}${
         height !== undefined ? ` data-height="${height}"` : ""
+      }${showLineNumbers ? ' data-line-numbers="true"' : ""}${
+        highlightLines.length > 0
+          ? ` data-highlight-lines="${highlightLines.join(",")}"`
+          : ""
       }><figcaption class="kdoc-code-bar"><div class="kdoc-code-bar-left"><button type="button" class="kdoc-code-btn kdoc-code-collapse-btn" data-collapse-code aria-expanded="${
         collapsed ? "false" : "true"
       }" aria-label="${escapeHtml(collapseLabel)}" title="${escapeHtml(
@@ -695,10 +802,7 @@ function renderBlockInner(
         labels.copiedCode,
       )}">${CODE_COPY_ICON_SVG}${CODE_CHECK_ICON_SVG}</button></div></figcaption><pre class="kdoc-code-scroll" tabindex="0"${
         height !== undefined ? ` style="height: ${height}px"` : ""
-      }><code class="kdoc-code-text">${highlightCode(
-        codeText(node),
-        language,
-      )}</code></pre></figure>`;
+      }><code class="kdoc-code-text">${codeHtml}</code></pre></figure>`;
     }
 
     case "divider":
@@ -1189,17 +1293,54 @@ function renderBlockInner(
         options.redactApiDefinitionId === true
           ? ""
           : ` data-api-definition-id="${escapeHtml(resolved.apiDefinitionId)}"`;
+      const hasRichMeta =
+        resolved.deprecated === true ||
+        (resolved.parameters?.length ?? 0) > 0 ||
+        (resolved.responses?.length ?? 0) > 0;
+      const methodAttr =
+        hasRichMeta && resolved.method
+          ? ` data-api-method="${escapeHtml(badge)}"`
+          : "";
+      const deprecatedHtml =
+        resolved.deprecated === true
+          ? `<span class="kdoc-api-deprecated">DEPRECATED</span>`
+          : "";
+      const detailParts: string[] = [];
+      if (resolved.parameters && resolved.parameters.length > 0) {
+        detailParts.push(
+          resolved.parameters
+            .map(
+              (p) =>
+                `<span class="kdoc-api-chip"><code>${escapeHtml(p.name)}</code>${p.in ? ` (${escapeHtml(p.in)}${p.required ? "*" : ""})` : ""}</span>`,
+            )
+            .join(""),
+        );
+      }
+      if (resolved.responses && resolved.responses.length > 0) {
+        detailParts.push(
+          resolved.responses
+            .map(
+              (r) =>
+                `<span class="kdoc-api-chip kdoc-api-resp">${escapeHtml(r.status)}${r.description ? ` ${escapeHtml(r.description)}` : ""}</span>`,
+            )
+            .join(""),
+        );
+      }
+      const detailsHtml =
+        detailParts.length > 0
+          ? `<span class="kdoc-api-meta">${detailParts.join("")}</span>`
+          : "";
       const inner =
         `<span class="kdoc-ref-badge">${escapeHtml(badge)}</span>` +
-        `<span class="kdoc-ref-title"><code>${escapeHtml(pathOrOp)}</code>${meta ? ` · ${escapeHtml(meta)}` : ""}</span>`;
+        `<span class="kdoc-ref-title"><code>${escapeHtml(pathOrOp)}</code>${deprecatedHtml}${meta ? ` · ${escapeHtml(meta)}` : ""}${detailsHtml}</span>`;
       if (resolved.href) {
         return `<a${idAttr(node, options)} class="kdoc-ref-card" href="${escapeHtml(
           resolved.href,
-        )}" data-node="apiRef"${apiIdAttr} data-operation-id="${escapeHtml(
+        )}" data-node="apiRef"${apiIdAttr}${methodAttr} data-operation-id="${escapeHtml(
           resolved.operationId,
         )}">${inner}<span class="kdoc-ref-arrow" aria-hidden="true">→</span></a>`;
       }
-      return `<div${idAttr(node, options)} class="kdoc-ref-card" data-node="apiRef"${apiIdAttr} data-operation-id="${escapeHtml(
+      return `<div${idAttr(node, options)} class="kdoc-ref-card" data-node="apiRef"${apiIdAttr}${methodAttr} data-operation-id="${escapeHtml(
         resolved.operationId,
       )}">${inner}</div>`;
     }

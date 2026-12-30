@@ -31,7 +31,7 @@ test("migration constant matches formal schema and configuration drift fails clo
 
 test("shared migration fixture pins exact status, output, issues and input purity on both ends", () => {
   const report = runMigrationMatrix();
-  assert.equal(report.results.length, 23);
+  assert.equal(report.results.length, 24);
   assert.equal(report.ok, true, JSON.stringify(report));
   checkMigrationContract();
 });
@@ -41,7 +41,7 @@ test("all validator fixtures keep diagnostics or preserve every current JSON val
   const manifest = JSON.parse(
     readFileSync(new URL("cases.json", fixtures), "utf8"),
   );
-  assert.equal(manifest.entries.length, 157);
+  assert.equal(manifest.entries.length, 170);
   for (const entry of manifest.entries) {
     const input = JSON.parse(
       readFileSync(new URL(entry.file, fixtures), "utf8"),

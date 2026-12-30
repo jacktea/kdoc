@@ -33,7 +33,7 @@ func TestMigrationSharedMatrix(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(report.Results) != 23 || !report.OK {
+	if len(report.Results) != 24 || !report.OK {
 		t.Fatalf("migration fixture mismatch: %+v", report)
 	}
 }
@@ -63,7 +63,7 @@ func TestMigrationAllValidatorFixtures(t *testing.T) {
 	if err := json.Unmarshal(data, &manifest); err != nil {
 		t.Fatal(err)
 	}
-	if len(manifest.Entries) != 157 {
+	if len(manifest.Entries) != 170 {
 		t.Fatal("validator fixture inventory changed")
 	}
 	migrator := newTestMigrator(t)

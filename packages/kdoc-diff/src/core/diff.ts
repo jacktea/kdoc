@@ -542,6 +542,7 @@ export interface KdocTableCellInfo {
   borderWidth?: number;
   borderColor?: string;
   borderOpacity?: number;
+  align?: "left" | "center" | "right";
   plainText: string;
   content: JSONContent[];
 }
@@ -943,6 +944,8 @@ const MARK_LABELS: Record<string, string> = {
   underline: "下划线",
   strike: "删除线",
   code: "行内代码",
+  sub: "下标",
+  sup: "上标",
 };
 
 const COMPATIBLE_TEXT_TYPES = new Set(["paragraph", "heading", "blockquote"]);
@@ -2468,6 +2471,11 @@ function normalizeTableCell(cell: JSONContent): KdocTableCellInfo {
     ...(typeof attrs.borderOpacity === "number"
       ? { borderOpacity: attrs.borderOpacity }
       : {}),
+    ...(attrs.align === "left" ||
+    attrs.align === "center" ||
+    attrs.align === "right"
+      ? { align: attrs.align }
+      : {}),
     plainText,
     content,
   };
@@ -2531,6 +2539,16 @@ function collectCellAttrBadges(
     badges.push({
       category: "structure",
       label: `单元格类型：${left.type === "tableHeader" ? "表头" : "普通"} → ${right.type === "tableHeader" ? "表头" : "普通"}`,
+    });
+  }
+  if ((left.align ?? "left") !== (right.align ?? "left")) {
+    const leftAlign = left.align ?? "left";
+    const rightAlign = right.align ?? "left";
+    badges.push({
+      category: "layout",
+      label: `对齐：${ALIGN_LABELS[leftAlign] ?? leftAlign} → ${ALIGN_LABELS[rightAlign] ?? rightAlign}`,
+      before: ALIGN_LABELS[leftAlign] ?? leftAlign,
+      after: ALIGN_LABELS[rightAlign] ?? rightAlign,
     });
   }
   return badges;
@@ -3595,6 +3613,32 @@ function buildCodeBlockDiffDetail(
     badges.push({
       category: "attribute",
       label: `语言：${before} → ${after}`,
+      before,
+      after,
+    });
+  }
+  const leftLineNums = leftNode?.attrs?.showLineNumbers === true;
+  const rightLineNums = rightNode?.attrs?.showLineNumbers === true;
+  if (leftNode && rightNode && leftLineNums !== rightLineNums) {
+    badges.push({
+      category: "attribute",
+      label: `行号：${leftLineNums ? "显示" : "隐藏"} → ${rightLineNums ? "显示" : "隐藏"}`,
+      before: leftLineNums ? "显示" : "隐藏",
+      after: rightLineNums ? "显示" : "隐藏",
+    });
+  }
+  const leftHL = Array.isArray(leftNode?.attrs?.highlightLines)
+    ? leftNode!.attrs!.highlightLines
+    : [];
+  const rightHL = Array.isArray(rightNode?.attrs?.highlightLines)
+    ? rightNode!.attrs!.highlightLines
+    : [];
+  if (leftNode && rightNode && stable(leftHL) !== stable(rightHL)) {
+    const before = leftHL.length > 0 ? leftHL.join(",") : "无";
+    const after = rightHL.length > 0 ? rightHL.join(",") : "无";
+    badges.push({
+      category: "attribute",
+      label: `高亮行：${before} → ${after}`,
       before,
       after,
     });

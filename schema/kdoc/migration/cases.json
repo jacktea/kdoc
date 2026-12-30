@@ -452,6 +452,94 @@
           "message": "duplicate block id 'dup'"
         }
       ]
+    },
+    {
+      "name": "current-v1x-additive-extensions-preserved",
+      "input": {
+        "schema": "kdoc",
+        "version": 1,
+        "type": "document",
+        "content": [
+          {
+            "type": "paragraph",
+            "id": "p-v1x",
+            "content": [
+              { "type": "text", "text": "H" },
+              { "type": "text", "text": "2", "marks": [{ "type": "sub" }] },
+              { "type": "text", "text": "O" },
+              { "type": "text", "text": "1", "marks": [{ "type": "sup" }] }
+            ]
+          },
+          {
+            "type": "codeBlock",
+            "id": "cb-v1x",
+            "attrs": {
+              "language": "ts",
+              "showLineNumbers": true,
+              "highlightLines": [1, 2]
+            },
+            "content": [{ "type": "text", "text": "const a = 1;\nconst b = 2;" }]
+          },
+          {
+            "type": "table",
+            "id": "tbl-v1x",
+            "content": [
+              {
+                "type": "tableRow",
+                "id": "tr-v1x",
+                "content": [
+                  {
+                    "type": "tableHeader",
+                    "id": "th-v1x",
+                    "attrs": { "align": "center" },
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "id": "p-th-v1x",
+                        "content": [{ "type": "text", "text": "Col" }]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "tableCell",
+                    "id": "td-v1x",
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "id": "p-td-v1x",
+                        "content": [{ "type": "text", "text": "Default" }]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "embed",
+            "id": "emb-figma-v1x",
+            "attrs": {
+              "provider": "figma",
+              "resourceId": "design/AbCdEfGhIj123456"
+            }
+          },
+          {
+            "type": "embed",
+            "id": "emb-bili-v1x",
+            "attrs": { "provider": "bilibili", "resourceId": "BV1xx411c7mD" }
+          },
+          {
+            "type": "embed",
+            "id": "emb-csb-v1x",
+            "attrs": {
+              "provider": "codesandbox",
+              "resourceId": "react-new-abc_123"
+            }
+          }
+        ]
+      },
+      "status": "current",
+      "issues": []
     }
   ]
 }

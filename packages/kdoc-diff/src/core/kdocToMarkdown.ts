@@ -134,6 +134,8 @@ function applyMark(text: string, mark: NormalizedMark): string {
     case "strike":
       return `~~${text}~~`;
     case "underline":
+    case "sub":
+    case "sup":
       return applyNaturalDegradationMark(text);
     case "highlight": {
       const parts: string[] = [];
@@ -339,6 +341,13 @@ function serializeTableCell(
   ) {
     meta.push(`bgOpacity=${attrs.backgroundOpacity}`);
   }
+  if (
+    attrs.align === "left" ||
+    attrs.align === "center" ||
+    attrs.align === "right"
+  ) {
+    meta.push(`align=${attrs.align}`);
+  }
   meta.push(...borderMetaTokens(attrs));
   const text = parts.join("<br>").trim();
   return { text, meta };
@@ -364,7 +373,19 @@ function serializeTable(
     return `| ${out.join(" | ")} |`;
   };
   const headerLine = padRow(serializedRows[0] ?? []);
-  const sepLine = `| ${Array.from({ length: maxCols }, () => "---").join(" | ")} |`;
+  const colAligns = Array.from({ length: maxCols }, (_, cIdx) => {
+    const cellAlign = (
+      rows[0]?.content?.[cIdx]?.attrs as Record<string, unknown> | undefined
+    )?.align;
+    return cellAlign === "left"
+      ? ":---"
+      : cellAlign === "center"
+        ? ":---:"
+        : cellAlign === "right"
+          ? "---:"
+          : "---";
+  });
+  const sepLine = `| ${colAligns.join(" | ")} |`;
   const bodyLines = serializedRows.slice(1).map(padRow);
 
   const cellMetaNotes: string[] = [];

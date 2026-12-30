@@ -205,6 +205,11 @@ type APIRefInfo struct {
 	OperationID     string
 	Method          string
 	Path            string
+	Summary         string
+	Description     string
+	Deprecated      bool
+	Tags            []string
+	ServerURL       string
 }
 
 // Resolver provides read-only, permission-enforced lookups decoupled from

@@ -1636,6 +1636,125 @@
           "message": "unexpected property"
         }
       ]
+    },
+    {
+      "file": "cases/valid-sub-sup-marks.json",
+      "expect": "valid",
+      "issues": []
+    },
+    {
+      "file": "cases/invalid-sub-with-attrs.json",
+      "expect": "invalid",
+      "issues": [
+        {
+          "path": "/content/0/content/0/marks/0/attrs",
+          "code": "schema",
+          "message": "unexpected property"
+        }
+      ]
+    },
+    {
+      "file": "cases/invalid-sup-in-codeblock.json",
+      "expect": "invalid",
+      "issues": [
+        {
+          "path": "/content/0/content/0/marks",
+          "code": "schema",
+          "message": "unexpected property"
+        }
+      ]
+    },
+    {
+      "file": "cases/valid-table-cell-align.json",
+      "expect": "valid",
+      "issues": []
+    },
+    {
+      "file": "cases/invalid-table-cell-align-justify.json",
+      "expect": "invalid",
+      "issues": [
+        {
+          "path": "/content/0/content/0/content/0/attrs/align",
+          "code": "schema",
+          "message": "must be one of the allowed values"
+        }
+      ]
+    },
+    {
+      "file": "cases/valid-codeblock-line-numbers-highlight.json",
+      "expect": "valid",
+      "issues": []
+    },
+    {
+      "file": "cases/invalid-codeblock-highlight-lines-empty.json",
+      "expect": "invalid",
+      "issues": [
+        {
+          "path": "/content/0/attrs/highlightLines",
+          "code": "schema",
+          "message": "must have at least 1 items"
+        }
+      ]
+    },
+    {
+      "file": "cases/invalid-codeblock-highlight-lines-zero.json",
+      "expect": "invalid",
+      "issues": [
+        {
+          "path": "/content/0/attrs/highlightLines/0",
+          "code": "schema",
+          "message": "must be >= 1"
+        }
+      ]
+    },
+    {
+      "file": "cases/invalid-codeblock-show-line-numbers-type.json",
+      "expect": "invalid",
+      "issues": [
+        {
+          "path": "/content/0/attrs/showLineNumbers",
+          "code": "schema",
+          "message": "must be boolean"
+        }
+      ]
+    },
+    {
+      "file": "cases/valid-embed-extended-providers.json",
+      "expect": "valid",
+      "issues": []
+    },
+    {
+      "file": "cases/invalid-embed-figma-url.json",
+      "expect": "invalid",
+      "issues": [
+        {
+          "path": "/content/0/attrs/resourceId",
+          "code": "schema",
+          "message": "must match pattern '^(?:file|design|proto|board)/[A-Za-z0-9]{10,64}$'"
+        }
+      ]
+    },
+    {
+      "file": "cases/invalid-embed-bilibili-bad-id.json",
+      "expect": "invalid",
+      "issues": [
+        {
+          "path": "/content/0/attrs/resourceId",
+          "code": "schema",
+          "message": "must match pattern '^BV[0-9A-Za-z]{10}$'"
+        }
+      ]
+    },
+    {
+      "file": "cases/invalid-embed-codesandbox-bad-id.json",
+      "expect": "invalid",
+      "issues": [
+        {
+          "path": "/content/0/attrs/resourceId",
+          "code": "schema",
+          "message": "must match pattern '^[A-Za-z0-9][A-Za-z0-9_-]{2,63}$'"
+        }
+      ]
     }
   ]
 }

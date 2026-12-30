@@ -13,6 +13,8 @@ const STANDARD_MARKS = {
   underline: "u",
   strike: "s",
   code: "code",
+  sub: "sub",
+  sup: "sup",
   highlight: "mark",
   link: "a",
 } as const;

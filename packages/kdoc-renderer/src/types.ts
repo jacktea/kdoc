@@ -38,6 +38,9 @@ export const CALLOUT_LABELS: Record<string, string> = {
 export const EMBED_PROVIDER_LABELS: Record<string, string> = {
   youtube: "YouTube",
   vimeo: "Vimeo",
+  figma: "Figma",
+  bilibili: "Bilibili",
+  codesandbox: "CodeSandbox",
 };
 
 /** KDoc 的 align 取值域（heading/paragraph/image）。 */
