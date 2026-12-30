@@ -217,7 +217,11 @@ export function normalizeDiffInput(
       },
     );
     const warnings: KdocDiffImportWarning[] = result.warnings;
-    if (warnings.length > 0 && options.onImportWarnings) {
+    if (
+      warnings.length > 0 &&
+      options.onImportWarnings &&
+      options.side !== "base"
+    ) {
       options.onImportWarnings(options.side ?? "left", warnings);
     }
     return {
@@ -246,7 +250,11 @@ export function normalizeDiffInput(
       imageSourceMode,
       warnings,
     );
-    if (warnings.length > 0 && options.onImportWarnings) {
+    if (
+      warnings.length > 0 &&
+      options.onImportWarnings &&
+      options.side !== "base"
+    ) {
       options.onImportWarnings(options.side ?? "left", warnings);
     }
     return {

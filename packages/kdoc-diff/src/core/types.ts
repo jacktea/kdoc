@@ -54,6 +54,26 @@ export type KdocDiffMergeDecisions = Readonly<
   Record<string, KdocDiffMergeChoice>
 >;
 
+export type KdocThreeWayBlockStatus =
+  "unchanged" | "added" | "removed" | "modified" | "converged" | "conflict";
+
+export type KdocThreeWayOrigin = "none" | "current" | "incoming" | "both";
+
+export type KdocThreeWayMergeChoice = "current" | "incoming" | "base";
+
+export type KdocThreeWayMergeDecisions = Readonly<
+  Record<string, KdocThreeWayMergeChoice>
+>;
+
+export type KdocThreeWayUnresolvedPolicy =
+  "throw" | "current" | "incoming" | "base";
+
+export interface KdocThreeWayReadonlyViolation {
+  code: "readonly_block_locked";
+  blockId: string;
+  message: string;
+}
+
 export type KdocDiffTheme = "light" | "dark" | "auto";
 
 export type KdocDiffSideInput =
@@ -72,7 +92,7 @@ export type KdocDiffSideInput =
   | { label: string; blocks: readonly JSONContent[] };
 
 export interface NormalizeDiffInputOptions extends KdocImageSrcPolicy {
-  side?: "left" | "right";
+  side?: "left" | "right" | "base";
   resourceAdapter?: KdocResourceAdapter | null;
   imageSourceMode?: KdocImageSourceMode;
   allowHttpImages?: boolean;
