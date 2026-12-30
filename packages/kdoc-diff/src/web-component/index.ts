@@ -1,5 +1,6 @@
 // Shadow DOM 隔离的 <kdoc-diff> Web Component（@jacktea/kdoc-diff/web-component）。
 // 零 React、零外部 CSS 污染：全部对比交互、全屏、折叠、大纲与自定义事件在 Shadow Root 内闭合。
+import type { BlockPermissionConfig } from "@jacktea/kdoc-tiptap/permissions";
 import { ensureKdocKatexFonts } from "@jacktea/kdoc-renderer";
 import type {
   KdocImageSourceMode,
@@ -18,6 +19,8 @@ import type {
   KdocDiffMergeDecisions,
   KdocDiffSideInput,
   KdocDiffTheme,
+  KdocThreeWayMergeChoice,
+  KdocThreeWayMergeDecisions,
 } from "../core/types.ts";
 import {
   mountKdocDiff,
@@ -64,6 +67,8 @@ export class KdocDiffElement extends BaseHTMLElement {
       "locale",
       "theme",
       "collapse-unchanged",
+      "show-conflicts-only",
+      "readonly-block-ids",
       "fullscreen-mode",
       "is-fullscreen",
       "enable-similarity-match",
@@ -78,8 +83,15 @@ export class KdocDiffElement extends BaseHTMLElement {
   private _mountTarget: HTMLDivElement | null = null;
   private _handle: KdocDiffHandle | null = null;
 
+  private _base: KdocDiffSideInput | undefined = undefined;
   private _left: KdocDiffSideInput = { label: "Left", blocks: [] };
   private _right: KdocDiffSideInput = { label: "Right", blocks: [] };
+  private _readonlyBlockIds:
+    ReadonlySet<string> | readonly string[] | undefined = undefined;
+  private _blockPermissions: BlockPermissionConfig | undefined = undefined;
+  private _threeWayDecisions: KdocThreeWayMergeDecisions | undefined =
+    undefined;
+  private _showConflictsOnly: boolean | undefined = undefined;
   private _resourceAdapter: KdocResourceAdapter | null | undefined = undefined;
   private _resolveAssets:
     ((refs: KdocDiffAssetRefs) => Promise<KdocDiffResolvedAssets>) | undefined =
@@ -124,6 +136,53 @@ export class KdocDiffElement extends BaseHTMLElement {
     if (this._handle) {
       this._handle.update(this.buildOptions());
     }
+  }
+
+  get base(): KdocDiffSideInput | undefined {
+    return this._base;
+  }
+  set base(value: KdocDiffSideInput | undefined) {
+    this._base = value;
+    this.syncMount();
+  }
+
+  get readonlyBlockIds(): ReadonlySet<string> | readonly string[] | undefined {
+    if (this._readonlyBlockIds !== undefined) {
+      return this._readonlyBlockIds;
+    }
+    return parseListAttr(this, "readonly-block-ids");
+  }
+  set readonlyBlockIds(
+    value: ReadonlySet<string> | readonly string[] | undefined,
+  ) {
+    this._readonlyBlockIds = value;
+    this.syncMount();
+  }
+
+  get blockPermissions(): BlockPermissionConfig | undefined {
+    return this._blockPermissions;
+  }
+  set blockPermissions(value: BlockPermissionConfig | undefined) {
+    this._blockPermissions = value;
+    this.syncMount();
+  }
+
+  get threeWayDecisions(): KdocThreeWayMergeDecisions | undefined {
+    return this._threeWayDecisions;
+  }
+  set threeWayDecisions(value: KdocThreeWayMergeDecisions | undefined) {
+    this._threeWayDecisions = value;
+    this.syncMount();
+  }
+
+  get showConflictsOnly(): boolean | undefined {
+    if (this._showConflictsOnly !== undefined) return this._showConflictsOnly;
+    if (!this.hasAttribute("show-conflicts-only")) return undefined;
+    return parseBooleanAttr(this, "show-conflicts-only", false);
+  }
+  set showConflictsOnly(value: boolean | undefined) {
+    this._showConflictsOnly = value;
+    this.syncMount();
   }
 
   get left(): KdocDiffSideInput {
@@ -342,6 +401,31 @@ export class KdocDiffElement extends BaseHTMLElement {
     return this._handle?.getMergeDecisions() ?? {};
   }
 
+  setThreeWayDecision(anchorId: string, choice: KdocThreeWayMergeChoice): void {
+    this.ensureShadowMounted();
+    this._handle?.setThreeWayDecision(anchorId, choice);
+  }
+
+  setAllThreeWayConflictDecisions(choice: KdocThreeWayMergeChoice): void {
+    this.ensureShadowMounted();
+    this._handle?.setAllThreeWayConflictDecisions(choice);
+  }
+
+  getThreeWayDecisions(): KdocThreeWayMergeDecisions {
+    this.ensureShadowMounted();
+    return this._handle?.getThreeWayDecisions() ?? {};
+  }
+
+  toggleConflictsOnly(): void {
+    this.ensureShadowMounted();
+    this._handle?.toggleConflictsOnly();
+  }
+
+  stepConflict(delta: 1 | -1): void {
+    this.ensureShadowMounted();
+    this._handle?.stepConflict(delta);
+  }
+
   getStats(): KdocDocumentDiffResult["stats"] {
     this.ensureShadowMounted();
     return (
@@ -373,6 +457,19 @@ export class KdocDiffElement extends BaseHTMLElement {
     return {
       left: this._left,
       right: this._right,
+      ...(this._base !== undefined ? { base: this._base } : {}),
+      ...(this.readonlyBlockIds !== undefined
+        ? { readonlyBlockIds: this.readonlyBlockIds }
+        : {}),
+      ...(this._blockPermissions !== undefined
+        ? { blockPermissions: this._blockPermissions }
+        : {}),
+      ...(this._threeWayDecisions !== undefined
+        ? { threeWayDecisions: this._threeWayDecisions }
+        : {}),
+      ...(this.showConflictsOnly !== undefined
+        ? { showConflictsOnly: this.showConflictsOnly }
+        : {}),
       mode: this.mode,
       ...(this._decisions !== undefined ? { decisions: this._decisions } : {}),
       viewMode: this.viewMode,
@@ -395,6 +492,13 @@ export class KdocDiffElement extends BaseHTMLElement {
       previewHost: this._previewHost,
       highlightedBlockId: this._highlightedBlockId,
       headerExtraViews: this._headerExtraViews,
+      onThreeWayDecisionChange: (decisions, change) => {
+        this.emitEvent("kdoc-three-way-decision-change", {
+          decisions,
+          anchorId: change.anchorId,
+          choice: change.choice,
+        });
+      },
       onDecisionChange: (decisions, change) => {
         this.emitEvent("kdoc-diff-decision-change", {
           decisions,

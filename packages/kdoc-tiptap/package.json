@@ -31,6 +31,10 @@
       "types": "./dist/extract.d.ts",
       "import": "./dist/extract.js"
     },
+    "./chunk": {
+      "types": "./dist/chunk.d.ts",
+      "import": "./dist/chunk.js"
+    },
     "./schema.json": "./dist/schema.json"
   },
   "dependencies": {

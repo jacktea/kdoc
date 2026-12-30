@@ -148,6 +148,7 @@ Common Go core entry points:
 - [Product roadmap](./ROADMAP.md) — milestone plan, dependency graph, and tracked GitHub issues.
 - [ADR-0001: Licensing and release governance](./docs/adr/0001-licensing-and-release-governance.md) — `AGPL-3.0-only` decision, lockstep SemVer, LTS compatibility window, and dependency license audit.
 - [`kdoc` CLI guide](./docs/cli.md) — unified command-line tool, exit codes, piping, and CI examples.
+- [`kdoc mcp` Server & RAG chunking guide](./docs/mcp.md) — official stdio MCP Server, client configs, security boundaries, and Go/TS chunking examples.
 - [KDoc V1 specification](./schema/kdoc/README.md) — node contract, marks, validation layers, and examples.
 - [KDoc migration boundary](./schema/kdoc/MIGRATION.md) — version dispatch and lossless current-version processing.
 - [`.dfpkg` package contract](./schema/dfpkg/README.md) — archive payload schemas and validation entry points.

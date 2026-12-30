@@ -148,6 +148,7 @@ func main() {
 - [产品演进路线图](./ROADMAP.md) — 里程碑规划、依赖路径与关联 GitHub Issues。
 - [ADR-0001：许可证与发布治理决策](./docs/adr/0001-licensing-and-release-governance.md) — `AGPL-3.0-only` 决策、lockstep SemVer、LTS 兼容窗口与依赖许可核查。
 - [`kdoc` CLI 使用指南](./docs/cli.md) — 统一命令行工具、退出码、管道串联与 CI 示例。
+- [`kdoc mcp` Server 与 RAG 分块指南](./docs/mcp.md) — 官方 stdio MCP Server、客户端配置、安全边界与 Go/TS 分块示例。
 - [KDoc V1 规范](./schema/kdoc/README.md) — 节点契约、Marks、校验分层与示例。
 - [KDoc 迁移边界](./schema/kdoc/MIGRATION.md) — 版本分发与当前版本无损处理。
 - [`.dfpkg` 包契约](./schema/dfpkg/README.md) — 归档载荷 Schema 与校验入口。
