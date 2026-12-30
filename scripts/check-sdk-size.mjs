@@ -255,7 +255,7 @@ function main() {
     /** @type {SdkSizeBudgetConfig} */
     const nextConfig = {
       _comment:
-        "Gzip level-9 budgets (+20% headroom rounded up to 128 B) for packages/*/dist excluding .d.ts and .map. Note: M1.3 will recalibrate kdoc-markdown and kdoc-tiptap budgets after merging.",
+        "Gzip level-9 budgets (+20% headroom rounded up to 128 B) for packages/*/dist excluding .d.ts and .map.",
       packages,
     };
     fs.mkdirSync(path.dirname(budgetPath), { recursive: true });
