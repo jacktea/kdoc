@@ -16,13 +16,14 @@
 
 ### TypeScript / npm（`@jacktea/kdoc-*`）
 
-| 包名                     | 说明                                                                   |
-| ------------------------ | ---------------------------------------------------------------------- |
-| `@jacktea/kdoc-markdown` | 共享 Markdown 语法基元与容器块序列化工具                               |
-| `@jacktea/kdoc-tiptap`   | KDoc ↔ Tiptap 适配器、校验、权限与组合工具，导出 `./schema.json`       |
-| `@jacktea/kdoc-renderer` | HTML/Markdown 渲染器、HTML 编解码、资源适配器及自包含 KaTeX 样式       |
-| `@jacktea/kdoc-diff`     | 语义级多视图文档对比与合并（React / Vanilla / Web Component）          |
-| `@jacktea/kdoc-editor`   | 块式/传统双模式富文本编辑器与 Custom Block SDK（React / Vanilla / WC） |
+| 包名                     | 说明                                                                          |
+| ------------------------ | ----------------------------------------------------------------------------- |
+| `@jacktea/kdoc-markdown` | 共享 Markdown 语法基元与容器块序列化工具                                      |
+| `@jacktea/kdoc-tiptap`   | KDoc ↔ Tiptap 适配器、校验、权限与组合工具，导出 `./schema.json`              |
+| `@jacktea/kdoc-renderer` | HTML/Markdown 渲染器、HTML 编解码、资源适配器及自包含 KaTeX 样式              |
+| `@jacktea/kdoc-diff`     | 语义级多视图文档对比与合并（React / Vanilla / Web Component）                 |
+| `@jacktea/kdoc-editor`   | 块式/传统双模式富文本编辑器与 Custom Block SDK（React / Vanilla / WC）        |
+| `@jacktea/kdoc-collab`   | 可选的 Yjs CRDT 实时协同编辑适配层（详见[协同指南](./docs/collaboration.md)） |
 
 ### Go 模块（`github.com/jacktea/kdoc`）
 

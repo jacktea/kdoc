@@ -16,13 +16,14 @@ English | [简体中文](./README.zh-CN.md)
 
 ### TypeScript / npm (`@jacktea/kdoc-*`)
 
-| Package                  | Description                                                                        |
-| ------------------------ | ---------------------------------------------------------------------------------- |
-| `@jacktea/kdoc-markdown` | Shared Markdown syntax primitives and container serializers for KDoc documents     |
-| `@jacktea/kdoc-tiptap`   | KDoc ↔ Tiptap adapters, validation, permissions/compose helpers, and `schema.json` |
-| `@jacktea/kdoc-renderer` | HTML/Markdown renderer, HTML codec, resource adapters, and self-contained KaTeX UI |
-| `@jacktea/kdoc-diff`     | Semantic multi-view document diff & merge (React, Vanilla, Web Component)          |
-| `@jacktea/kdoc-editor`   | Dual-mode rich-text editor & Custom Block SDK (React, Vanilla, Web Component)      |
+| Package                  | Description                                                                          |
+| ------------------------ | ------------------------------------------------------------------------------------ |
+| `@jacktea/kdoc-markdown` | Shared Markdown syntax primitives and container serializers for KDoc documents       |
+| `@jacktea/kdoc-tiptap`   | KDoc ↔ Tiptap adapters, validation, permissions/compose helpers, and `schema.json`   |
+| `@jacktea/kdoc-renderer` | HTML/Markdown renderer, HTML codec, resource adapters, and self-contained KaTeX UI   |
+| `@jacktea/kdoc-diff`     | Semantic multi-view document diff & merge (React, Vanilla, Web Component)            |
+| `@jacktea/kdoc-editor`   | Dual-mode rich-text editor & Custom Block SDK (React, Vanilla, Web Component)        |
+| `@jacktea/kdoc-collab`   | Optional Yjs CRDT real-time collaboration adapter ([guide](./docs/collaboration.md)) |
 
 ### Go Module (`github.com/jacktea/kdoc`)
 

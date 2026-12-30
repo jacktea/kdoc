@@ -29,11 +29,12 @@ import {
   convertTiptapCustomBlocksToKdocJson,
 } from "@jacktea/kdoc-editor/core";
 
-test("hashRoute maps all 7 playground tabs bidirectionally and falls back to editor", () => {
+test("hashRoute maps all 8 playground tabs bidirectionally and falls back to editor", () => {
   assert.deepEqual(PLAYGROUND_TABS, [
     "editor",
     "json",
     "diff",
+    "collab",
     "permissions",
     "custom-blocks",
     "convert",

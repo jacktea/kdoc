@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// Isolated consumer smoke test: packs the 5 @jacktea/kdoc-* tarballs, installs
-// them into a fresh tmpdir React 19 + Vite 8 + TypeScript project with zero
-// workspace links, and verifies tsc, vite build, subpath exports, and fonts.
+// Isolated consumer smoke test: packs the 6 @jacktea/kdoc-* tarballs, installs
+// the 5 core packages into a fresh tmpdir React 19 + Vite 8 + TypeScript project
+// (asserting zero Yjs leakage), and smoke-tests the optional @jacktea/kdoc-collab
+// tarball separately.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -38,9 +39,9 @@ try {
     fs.readFileSync(path.join(packDir, "manifest.json"), "utf8"),
   );
   const version = String(manifest.version);
-  if (!Array.isArray(manifest.packages) || manifest.packages.length !== 5) {
+  if (!Array.isArray(manifest.packages) || manifest.packages.length !== 6) {
     throw new Error(
-      `Expected 5 packed packages, got ${manifest.packages?.length}`,
+      `Expected 6 packed packages, got ${manifest.packages?.length}`,
     );
   }
 
@@ -212,6 +213,28 @@ try {
       "Expected optional peer dependency `mermaid` not to be installed in consumer node_modules.",
     );
   }
+  const forbiddenCollabDeps = ["yjs", "y-prosemirror", "y-protocols"];
+  const pnpmStoreDir = path.join(appDir, "node_modules/.pnpm");
+  const pnpmEntries = fs.existsSync(pnpmStoreDir)
+    ? fs.readdirSync(pnpmStoreDir)
+    : [];
+  for (const dep of forbiddenCollabDeps) {
+    if (
+      fs.existsSync(path.join(appDir, "node_modules", dep)) ||
+      fs.existsSync(
+        path.join(
+          appDir,
+          "node_modules/@jacktea/kdoc-editor/node_modules",
+          dep,
+        ),
+      ) ||
+      pnpmEntries.some((entry) => entry.startsWith(`${dep}@`))
+    ) {
+      throw new Error(
+        `Core non-collab consumer node_modules unexpectedly contains "${dep}".`,
+      );
+    }
+  }
   const bundledFiles = assets.filter(
     (f) => f.endsWith(".js") || f.endsWith(".css"),
   );
@@ -233,6 +256,15 @@ try {
     if (/"workspace:(?:\*|[\^~]?\d|\^|~|=)/.test(text)) {
       throw new Error(
         `Found residual workspace: protocol specifier in dist/assets/${name}`,
+      );
+    }
+    if (
+      /\by-prosemirror\b|\by-protocols\b|\bySyncPluginKey\b|\bY\.XmlFragment\b/.test(
+        text,
+      )
+    ) {
+      throw new Error(
+        `Found unexpected Yjs/collab runtime reference in non-collab consumer dist/assets/${name}`,
       );
     }
   }
@@ -294,8 +326,85 @@ try {
     appDir,
   );
 
+  // Separate smoke test for optional @jacktea/kdoc-collab tarball
+  const collabAppDir = path.join(workRoot, "collab-consumer");
+  const collabVendorDir = path.join(collabAppDir, "vendor/kdoc");
+  fs.mkdirSync(collabVendorDir, { recursive: true });
+  for (const pkg of manifest.packages) {
+    fs.copyFileSync(
+      path.join(packDir, pkg.tarball),
+      path.join(collabVendorDir, pkg.tarball),
+    );
+  }
+  fs.writeFileSync(
+    path.join(collabAppDir, ".npmrc"),
+    "save-exact=true\npackage-manager-strict-version=false\nmanage-package-manager-versions=false\n",
+  );
+  fs.writeFileSync(
+    path.join(collabAppDir, "pnpm-workspace.yaml"),
+    [
+      "packages:",
+      '  - "."',
+      "overrides:",
+      `  "@jacktea/kdoc-markdown": "${pkgSpec("markdown")}"`,
+      `  "@jacktea/kdoc-tiptap": "${pkgSpec("tiptap")}"`,
+      `  "@jacktea/kdoc-renderer": "${pkgSpec("renderer")}"`,
+      `  "@jacktea/kdoc-diff": "${pkgSpec("diff")}"`,
+      `  "@jacktea/kdoc-editor": "${pkgSpec("editor")}"`,
+      `  "@jacktea/kdoc-collab": "${pkgSpec("collab")}"`,
+      "",
+    ].join("\n"),
+  );
+  fs.writeFileSync(
+    path.join(collabAppDir, "package.json"),
+    JSON.stringify(
+      {
+        name: "kdoc-collab-smoke-consumer",
+        private: true,
+        type: "module",
+        dependencies: {
+          "@jacktea/kdoc-collab": pkgSpec("collab"),
+          "@jacktea/kdoc-editor": pkgSpec("editor"),
+          "@jacktea/kdoc-tiptap": pkgSpec("tiptap"),
+          "@tiptap/core": "3.34.0",
+          "@tiptap/pm": "3.34.0",
+          yjs: "13.6.33",
+          "y-protocols": "1.0.7",
+        },
+      },
+      null,
+      2,
+    ) + "\n",
+  );
+  run("pnpm", ["install", "--prefer-offline"], collabAppDir);
+  const installedCollabPkg = JSON.parse(
+    fs.readFileSync(
+      path.join(collabAppDir, "node_modules/@jacktea/kdoc-collab/package.json"),
+      "utf8",
+    ),
+  );
+  const collabDepsBlob = JSON.stringify({
+    dependencies: installedCollabPkg.dependencies ?? {},
+    peerDependencies: installedCollabPkg.peerDependencies ?? {},
+    optionalDependencies: installedCollabPkg.optionalDependencies ?? {},
+  });
+  if (collabDepsBlob.includes("workspace:")) {
+    throw new Error(
+      "Found residual workspace: dependency in @jacktea/kdoc-collab/package.json",
+    );
+  }
+  run(
+    "node",
+    [
+      "--input-type=module",
+      "-e",
+      'import * as collab from "@jacktea/kdoc-collab"; if (typeof collab.createKdocCollab !== "function") throw new Error("missing createKdocCollab"); if (!collab.KDOC_COLLAB_SHADOW_CSS.includes("kdoc-collab-cursor")) throw new Error("missing shadow CSS");',
+    ],
+    collabAppDir,
+  );
+
   console.log(
-    `smoke:pack PASSED (version=${version}, 5 tarballs, ${woff2Count} KaTeX .woff2 assets, zero @docfabric/ or workspace: leakage).`,
+    `smoke:pack PASSED (version=${version}, 6 tarballs, core consumer has zero yjs/y-prosemirror/y-protocols, collab consumer ESM import clean, ${woff2Count} KaTeX .woff2 assets, zero @docfabric/ or workspace: leakage).`,
   );
 } finally {
   fs.rmSync(workRoot, { recursive: true, force: true });

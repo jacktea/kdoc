@@ -10,6 +10,7 @@ export const SDK_PACKAGES = [
   "kdoc-renderer",
   "kdoc-diff",
   "kdoc-editor",
+  "kdoc-collab",
 ];
 
 /**
