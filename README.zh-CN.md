@@ -146,6 +146,7 @@ func main() {
 ## 文档导航
 
 - [产品演进路线图](./ROADMAP.md) — 里程碑规划、依赖路径与关联 GitHub Issues。
+- [ADR-0001：许可证与发布治理决策](./docs/adr/0001-licensing-and-release-governance.md) — `AGPL-3.0-only` 决策、lockstep SemVer、LTS 兼容窗口与依赖许可核查。
 - [KDoc V1 规范](./schema/kdoc/README.md) — 节点契约、Marks、校验分层与示例。
 - [KDoc 迁移边界](./schema/kdoc/MIGRATION.md) — 版本分发与当前版本无损处理。
 - [`.dfpkg` 包契约](./schema/dfpkg/README.md) — 归档载荷 Schema 与校验入口。
@@ -187,4 +188,4 @@ scripts/      代码生成、样式编译、契约测试与打包脚本
 
 ## 开源协议
 
-基于 [AGPL-3.0-only](./LICENSE) 许可发布。
+基于 [AGPL-3.0-only](./LICENSE) 许可发布（强 Copyleft；未来保留面向商业 **Host** 的单独商业双许可路径）。5 个 `@jacktea/kdoc-*` 包与 Go 模块 `github.com/jacktea/kdoc` 遵循 lockstep 统一版本与 SemVer：`0.x` 阶段保障 KDoc V1 Schema 向后兼容，`1.0.0` 起破坏性变更至少保留 1 个 minor 弃用窗口，目标 LTS 最低支持策略为 Node.js `>=20.19.0` 与 Go `1.24`（详见 [ADR-0001](./docs/adr/0001-licensing-and-release-governance.md)）。
