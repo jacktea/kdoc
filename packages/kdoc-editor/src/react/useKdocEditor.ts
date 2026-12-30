@@ -2,15 +2,19 @@
 import { useEditor, type UseEditorOptions } from "@tiptap/react";
 import type { Editor, JSONContent } from "@tiptap/core";
 import {
+  composeExternalExtensions,
   contentForEditor,
   createEditorExtensions,
   type EditorExtensionOptions,
+  type KdocExternalExtensionConfig,
 } from "../core/index.ts";
 
 export interface KdocEditorOptions {
   content: JSONContent;
   editable?: boolean;
   extensionOptions?: EditorExtensionOptions;
+  /** 受控外部行为扩展与插件注入配置（与 extensionOptions.externalExtensions 自动组合）。 */
+  externalExtensions?: KdocExternalExtensionConfig;
   ariaLabel?: string;
   role?: string;
   multiline?: boolean;
@@ -36,6 +40,7 @@ export function useKdocEditor({
   content,
   editable = true,
   extensionOptions,
+  externalExtensions,
   ariaLabel,
   role,
   multiline = role === "textbox",
@@ -45,9 +50,19 @@ export function useKdocEditor({
   callbacks,
   deps = [],
 }: KdocEditorOptions): Editor {
+  const mergedExternal =
+    externalExtensions || extensionOptions?.externalExtensions
+      ? composeExternalExtensions(
+          extensionOptions?.externalExtensions,
+          externalExtensions,
+        )
+      : undefined;
   return useEditor(
     {
-      extensions: createEditorExtensions(extensionOptions),
+      extensions: createEditorExtensions({
+        ...extensionOptions,
+        ...(mergedExternal ? { externalExtensions: mergedExternal } : {}),
+      }),
       content: contentForEditor(content),
       editable,
       enableContentCheck: true,

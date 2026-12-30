@@ -17,7 +17,12 @@ import type {
   BlockCreatedEvent,
   BlockPermissionConfig,
   BlockPermissionDeniedEvent,
+  KdocExternalExtensionConfig,
+  KdocExternalPluginEntry,
+  KdocHistoryController,
+  KdocHistoryStrategy,
   KdocHostShortcutHandler,
+  KdocPluginSlot,
   KdocStructureConstraint,
   ReplaceDocumentOptions,
   ScrollToBlockOptions,
@@ -160,6 +165,7 @@ export class KdocEditorElement extends BaseHTMLElement {
     ((event: SectionLifecycleEvent) => void) | undefined;
   private _onAiSuggestionReviewChange:
     ((session: AiSuggestionReviewSession | null) => void) | undefined;
+  private _externalExtensions: KdocExternalExtensionConfig | undefined;
 
   constructor() {
     super();
@@ -603,6 +609,14 @@ export class KdocEditorElement extends BaseHTMLElement {
     this.syncMount();
   }
 
+  get externalExtensions(): KdocExternalExtensionConfig | undefined {
+    return this._externalExtensions;
+  }
+  set externalExtensions(val: KdocExternalExtensionConfig | undefined) {
+    this._externalExtensions = val;
+    this.syncMount();
+  }
+
   getJSON(): JSONContent | null {
     return this._instance?.getJSON() ?? null;
   }
@@ -853,6 +867,9 @@ export class KdocEditorElement extends BaseHTMLElement {
       ...(this._includeEmbeddedHeadings !== undefined
         ? { includeEmbeddedHeadings: this._includeEmbeddedHeadings }
         : {}),
+      ...(this._externalExtensions !== undefined
+        ? { externalExtensions: this._externalExtensions }
+        : {}),
       onPermissionDenied: (event: BlockPermissionDeniedEvent) => {
         this._onPermissionDenied?.(event);
         this.emitEvent("kdoc-permission-denied", event);
@@ -942,8 +959,13 @@ export type {
   BlockCreatedEvent,
   BlockPermissionConfig,
   BlockPermissionDeniedEvent,
+  KdocExternalExtensionConfig,
+  KdocExternalPluginEntry,
+  KdocHistoryController,
+  KdocHistoryStrategy,
   KdocHostShortcutHandler,
   KdocImageSrcPolicy,
+  KdocPluginSlot,
   KdocStructureConstraint,
   ReplaceDocumentOptions,
   ScrollToBlockOptions,
