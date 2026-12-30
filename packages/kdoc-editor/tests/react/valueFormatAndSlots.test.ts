@@ -138,6 +138,10 @@ describe("KdocEditor standalone zero-config, valueFormat codecs, and slot degrad
         );
       });
 
+      await act(async () => {
+        await flushTimers();
+      });
+
       assert.equal(readyCalled, true);
       assert.ok(handleRef.current, "editor handle should mount");
       assert.ok(
