@@ -1981,4 +1981,87 @@ describe("ClassicEditorShell & ClassicToolbar", () => {
       mounted.unmount();
     }
   });
+
+  test("ClassicToolbar sub and sup buttons toggle mutually exclusive marks", async () => {
+    const doc: JSONContent = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          attrs: { id: "p-1" },
+          content: [{ type: "text", text: "H2O" }],
+        },
+      ],
+    };
+    const editorRef = React.createRef<KdocEditorHandle>();
+    const { imageDisplay, attachmentDisplay, previewHost } = makeDisplayRefs();
+    const mounted = mount(
+      React.createElement(KdocEditor, {
+        ref: editorRef,
+        value: doc,
+        variant: "classic",
+        preset: "classic-full",
+        toolbarWidth: 1200,
+        editable: true,
+        mode: "edit",
+        imageDisplay,
+        attachmentDisplay,
+        previewHost,
+      }),
+    );
+    try {
+      await act(async () => {
+        await flushPendingTimers();
+      });
+      const tiptap = mounted.container.querySelector<HTMLElement>(".tiptap")!;
+      const pText = tiptap.querySelector('p[data-block-id="p-1"]')!.firstChild!;
+      await act(async () => {
+        tiptap.focus();
+        const range = document.createRange();
+        range.setStart(pText, 1);
+        range.setEnd(pText, 2);
+        const sel = win.getSelection()!;
+        sel.removeAllRanges();
+        sel.addRange(range);
+        document.dispatchEvent(new Event("selectionchange"));
+      });
+      await act(async () => {
+        await flushPendingTimers();
+      });
+      const subBtn = mounted.container.querySelector<HTMLButtonElement>(
+        '[data-classic-action="sub"]',
+      );
+      const supBtn = mounted.container.querySelector<HTMLButtonElement>(
+        '[data-classic-action="sup"]',
+      );
+      assert.ok(subBtn, "wide toolbar renders subscript button");
+      assert.ok(supBtn, "wide toolbar renders superscript button");
+
+      await act(async () => {
+        subBtn.click();
+      });
+      assert.equal(subBtn.getAttribute("aria-pressed"), "true");
+      assert.equal(supBtn.getAttribute("aria-pressed"), "false");
+      let kdoc = assertKdocValid(editorRef);
+      assert.ok(
+        kdoc.content[0].content?.some(
+          (r) => r.text === "2" && r.marks?.some((m) => m.type === "sub"),
+        ),
+      );
+
+      await act(async () => {
+        supBtn.click();
+      });
+      assert.equal(subBtn.getAttribute("aria-pressed"), "false");
+      assert.equal(supBtn.getAttribute("aria-pressed"), "true");
+      kdoc = assertKdocValid(editorRef);
+      assert.ok(
+        kdoc.content[0].content?.some(
+          (r) => r.text === "2" && r.marks?.some((m) => m.type === "sup"),
+        ),
+      );
+    } finally {
+      mounted.unmount();
+    }
+  });
 });

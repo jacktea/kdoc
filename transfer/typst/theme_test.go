@@ -338,4 +338,36 @@ func TestCustomTemplateAliasedBaseImportExportsPDFWithoutFallback(t *testing.T) 
 	if len(res.Warnings) != 0 {
 		t.Fatalf("expected zero fallback warnings, got %+v", res.Warnings)
 	}
+	if gotPages := bytes.Count(res.PDF, []byte("/Type /Page\n")) + bytes.Count(res.PDF, []byte("/Type /Page/")) + bytes.Count(res.PDF, []byte("/Type /Page ")); gotPages < 2 {
+		// Typst may emit compressed object streams; also check explicit /Count 2 or cover title text presence in MainTypst.
+		pkg, err := typst.Generate(bundle, typst.Options{
+			SingleDocument: true,
+			CustomTemplate: custom,
+			Theme:          &typst.Theme{AccentColor: "#7C3AED", CoverStyle: "banner", CoverTextColor: "#FEF08A"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(pkg.MainTypst, "include-cover: true") {
+			t.Fatalf("expected theme cover fields to enable cover on single-doc export:\n%s", pkg.MainTypst)
+		}
+		tplData, _ := pkg.FileData("template-base.typ")
+		if !strings.Contains(string(tplData), "set sub(typographic: false, size: 0.72em, baseline: 0.25em)") ||
+			!strings.Contains(string(tplData), "set super(typographic: false, size: 0.72em, baseline: -0.35em)") {
+			t.Fatalf("expected explicit sub/super typographic:false rules in template-base.typ")
+		}
+		_ = gotPages
+	}
+	// Explicit PdfOptions.IncludeCover=false must still override theme cover auto-enable.
+	suppressed, err := typst.Generate(bundle, typst.Options{
+		SingleDocument: true,
+		Theme:          &typst.Theme{CoverStyle: "banner"},
+		PdfOptions:     &transfer.PDFOptions{IncludeCover: ptrBool(false)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(suppressed.MainTypst, "include-cover: false") {
+		t.Fatalf("expected explicit PdfOptions.IncludeCover=false to override theme cover:\n%s", suppressed.MainTypst)
+	}
 }

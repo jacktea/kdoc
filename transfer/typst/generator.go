@@ -533,6 +533,9 @@ func resolvePDFOptions(bundle *transfer.ExportBundle, opts Options) resolvedOpti
 			ro.accentColor = strings.ToUpper(c)
 		}
 	}
+	if ro.theme != nil && (ro.theme.CoverStyle != "" || ro.theme.CoverBackground != "" || ro.theme.CoverTextColor != "" || len(ro.theme.CoverMeta) > 0) {
+		ro.includeCover = true
+	}
 	p := opts.PdfOptions
 	if p == nil {
 		return ro

@@ -801,6 +801,8 @@ export function createDraftHistoryAndIdsExtension(
         "Mod-u": () => this.editor.commands.toggleMark("underline"),
         "Mod-Shift-x": () => this.editor.commands.toggleMark("strike"),
         "Mod-e": () => this.editor.commands.toggleMark("code"),
+        "Mod-,": () => this.editor.commands.toggleMark("sub"),
+        "Mod-.": () => this.editor.commands.toggleMark("sup"),
         "Mod-Alt-0": () =>
           executeClassicBlockToggle(this.editor, "paragraph", restriction),
         "Mod-Alt-1": () =>

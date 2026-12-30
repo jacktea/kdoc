@@ -120,12 +120,12 @@
               text(size: 7.5pt, weight: "semibold", fill: muted, font: mono)[#lang]
             } else [],
           )
-          #v(3pt)
+          #v(2pt, weak: true)
           #line(length: 100%, stroke: 0.4pt + rgb("#E2E8F0"))
-          #v(3pt)
+          #v(4pt, weak: true)
         ]
         #set text(font: mono, size: if is-compact { 8pt } else { 8.5pt }, fill: txt)
-        #set par(leading: if is-compact { 0.48em } else { 0.55em })
+        #set par(leading: if is-compact { 0.48em } else { 0.55em }, spacing: 0pt)
         #show raw.line: it => {
           if has-lines {
             let is-hl = highlight-lines.contains(it.number)
@@ -152,7 +152,7 @@
             it
           }
         }
-        #raw(code, block: true, lang: if lang == "" { none } else { lang })
+        #block(above: 0pt, below: 0pt, width: 100%)[#raw(code, block: true, lang: if lang == "" { none } else { lang })]
       ],
     )
   }
@@ -476,6 +476,9 @@
 
   set document(title: cover-title)
   set text(font: body-fonts, size: body-size, fill: text-col, lang: locale, cjk-latin-spacing: auto)
+  // Explicit typographic:false metrics avoid broken OS/2 sub/sup glyphs (e.g. Helvetica Neue on macOS).
+  set sub(typographic: false, size: 0.72em, baseline: 0.25em)
+  set super(typographic: false, size: 0.72em, baseline: -0.35em)
   // Technical Handbook default: 10.5pt + 0.85em leading gives ~16.62pt baseline distance (~1.58x)
   // with Noto Sans CJK SC; combined with 22mm side margins on A4 (166mm / 470.55pt width) this caps lines at <=44 Hanzi.
   set par(leading: body-leading, spacing: body-spacing, justify: true)
@@ -604,6 +607,7 @@
     let cover-style = theme.at("cover-style", default: "default")
     let cover-bg = if theme.at("cover-bg", default: "") != "" { rgb(theme.at("cover-bg")) } else { auto }
     let cover-fg = if theme.at("cover-text", default: "") != "" { rgb(theme.at("cover-text")) } else { text-col }
+    let meta-value-fg = if cover-style == "banner" and cover-bg == auto { text-col } else { cover-fg }
     let cover-meta = theme.at("cover-meta", default: ())
     let render-cover-meta = {
       if cover-meta.len() > 0 {
@@ -614,7 +618,7 @@
           row-gutter: 5pt,
           ..cover-meta.map(item => (
             text(size: 8.5pt, weight: "semibold", fill: muted-col)[#item.label],
-            text(size: 8.5pt, fill: cover-fg)[#item.value],
+            text(size: 8.5pt, fill: meta-value-fg)[#item.value],
           )).flatten(),
         )
       }

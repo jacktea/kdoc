@@ -533,3 +533,35 @@ test("Step 3: heading + inline formatting combo and Backspace undo on inline mar
   assert.equal(undoSession.state.doc.firstChild?.textContent, "**粗体**");
   assert.equal(undoSession.state.doc.firstChild?.firstChild?.marks.length, 0);
 });
+
+test("Step 3: ~sub~ and ^sup^ convert cleanly without hijacking ~~strike~~ or spaced expressions", () => {
+  const session = createHeadlessSession();
+  session.typeText(
+    "H~2~O 与 E = mc^2^，以及 ~~删除线~~、~10 到 ~20 和 a^2 + b^2 保持原文",
+  );
+  const kdoc = session.toKdoc();
+  const runs = kdoc.content[0].content ?? [];
+  assert.equal(
+    runs.some((r) => r.text === "2" && r.marks?.some((m) => m.type === "sub")),
+    true,
+    JSON.stringify(runs),
+  );
+  assert.equal(
+    runs.some((r) => r.text === "2" && r.marks?.some((m) => m.type === "sup")),
+    true,
+    JSON.stringify(runs),
+  );
+  assert.equal(
+    runs.some(
+      (r) => r.text === "删除线" && r.marks?.some((m) => m.type === "strike"),
+    ),
+    true,
+    JSON.stringify(runs),
+  );
+  const plain = runs
+    .filter((r) => !r.marks?.length)
+    .map((r) => r.text ?? "")
+    .join("");
+  assert.equal(plain.includes("~10 到 ~20"), true, plain);
+  assert.equal(plain.includes("a^2 + b^2"), true, plain);
+});

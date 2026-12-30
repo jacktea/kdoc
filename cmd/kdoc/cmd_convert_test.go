@@ -1,6 +1,8 @@
 package main
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -223,6 +225,54 @@ func TestConvertCommand(t *testing.T) {
 		code, out, errOut = execCLI(t, []string{"convert", "-", "--json"}, oa)
 		if code != exitOK || !strings.Contains(out, `"format": "openapi"`) || !strings.Contains(out, `"listPets"`) {
 			t.Fatalf("openapi convert failed (%d): out=%s err=%s", code, out, errOut)
+		}
+
+		// Plain Markdown mentioning "openapi" must stay markdown.
+		plainMD := "# Guide\n\nWe use openapi specs for REST APIs.\n"
+		code, out, errOut = execCLI(t, []string{"convert", "-", "--json"}, plainMD)
+		if code != exitOK || !strings.Contains(out, `"format": "markdown"`) {
+			t.Fatalf("expected markdown auto-detect, got (%d): out=%s err=%s", code, out, errOut)
+		}
+
+		// End-to-end OpenAPI convert -> validate -> export --openapi must match apiDefinitionId by stem.
+		oaPath := filepath.Join(dir, "orders.yaml")
+		kdocPath := filepath.Join(dir, "orders.kdoc.json")
+		oaYAML := "openapi: \"3.0.3\"\ninfo:\n  title: Orders API\npaths:\n  /orders/{orderId}:\n    delete:\n      operationId: cancelOrder\n      summary: Cancel order\n      responses:\n        \"204\":\n          description: Cancelled\n"
+		if err := os.WriteFile(oaPath, []byte(oaYAML), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if code, _, errOut = execCLI(t, []string{"convert", oaPath, "-o", kdocPath}, ""); code != exitOK {
+			t.Fatalf("orders convert failed (%d): %s", code, errOut)
+		}
+		if code, _, errOut = execCLI(t, []string{"validate", kdocPath}, ""); code != exitOK {
+			t.Fatalf("orders validate failed (%d): %s", code, errOut)
+		}
+		code, mdOut, errOut := execCLI(t, []string{"export", kdocPath, "--to", "markdown", "--openapi", oaPath}, "")
+		if code != exitOK || !strings.Contains(mdOut, "DELETE /orders/{orderId}") || !strings.Contains(mdOut, "Cancel order") || strings.Contains(mdOut, "api-spec#cancelOrder") {
+			t.Fatalf("orders export --openapi did not resolve apiRef (%d): out=%s err=%s", code, mdOut, errOut)
+		}
+
+		// Multi-page Notion ZIP must succeed and warn on stderr about emitting only the first page.
+		var zbuf bytes.Buffer
+		zw := zip.NewWriter(&zbuf)
+		for name, body := range map[string]string{
+			"Page A 0123456789abcdef0123456789abcdef.md": "# Page A\n\nLink to [Page B](Page%20B%20fedcba9876543210fedcba9876543210.md)\n",
+			"Page B fedcba9876543210fedcba9876543210.md": "# Page B\n\nHello B\n",
+		} {
+			w, err := zw.Create(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _ = w.Write([]byte(body))
+		}
+		_ = zw.Close()
+		zipPath := filepath.Join(dir, "notion-multi.zip")
+		if err := os.WriteFile(zipPath, zbuf.Bytes(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		code, _, errOut = execCLI(t, []string{"convert", zipPath, "--from", "notion"}, "")
+		if code != exitOK || !strings.Contains(errOut, "2 pages") {
+			t.Fatalf("expected multi-page Notion ZIP warning on stderr (%d): err=%s", code, errOut)
 		}
 	})
 }

@@ -3,6 +3,7 @@ package notion_test
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"encoding/json"
 	"image"
 	"image/color"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/jacktea/kdoc/kdoc"
 	"github.com/jacktea/kdoc/transfer"
+	"github.com/jacktea/kdoc/transfer/markdown"
 	"github.com/jacktea/kdoc/transfer/notion"
 )
 
@@ -237,5 +239,35 @@ func TestParseMarkdownPreservesCodeAndExpandsNestedTags(t *testing.T) {
 	}
 	if !strings.Contains(s, `"type":"details"`) {
 		t.Fatalf("expected nested details node to expand: %s", s)
+	}
+}
+
+func TestNotionMarkdownRoundTripValidation(t *testing.T) {
+	t.Parallel()
+
+	md := "# Notion RT\n\n<aside>💡 Callout body</aside>\n\n| L | C | R |\n| :--- | :---: | ---: |\n| 1 | 2 | 3 |\n"
+	parsed, err := notion.ParseMarkdown([]byte(md), notion.ParseOptions{FileName: "Notion RT.md"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle, err := transfer.BuildSingleDocumentBundle(context.Background(), &transfer.DocumentContent{
+		DocumentID: "rt-notion",
+		Locale:     "en",
+		Title:      "Notion RT",
+		Body:       parsed.Body,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mdRes, err := markdown.ExportSingleDocument(bundle, markdown.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reparsed, err := markdown.Parse(mdRes.Data, markdown.ParseOptions{FileName: "rt.md"})
+	if err != nil {
+		t.Fatalf("re-parse exported markdown failed: %v\nmd:\n%s", err, string(mdRes.Data))
+	}
+	if err := transfer.ValidateKDocBody(reparsed.Body); err != nil {
+		t.Fatalf("round-tripped KDoc invalid: %v", err)
 	}
 }

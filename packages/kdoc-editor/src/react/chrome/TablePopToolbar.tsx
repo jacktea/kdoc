@@ -458,6 +458,28 @@ export function TablePopToolbar({
         }}
       />
 
+      {/* 下标 / 上标 */}
+      <IconButton
+        icon="subscript"
+        label="下标"
+        title="下标 (Cmd/Ctrl+,)"
+        pressed={editor.isActive("sub")}
+        onClick={() => {
+          editor.chain().focus().toggleMark("sub").run();
+          onDone?.();
+        }}
+      />
+      <IconButton
+        icon="superscript"
+        label="上标"
+        title="上标 (Cmd/Ctrl+.)"
+        pressed={editor.isActive("sup")}
+        onClick={() => {
+          editor.chain().focus().toggleMark("sup").run();
+          onDone?.();
+        }}
+      />
+
       {/* 文字颜色与背景（统一取色器：预设 + 自定义，见 ColorPickerPanels） */}
       <TextColorControl
         color={currentTextColor()}

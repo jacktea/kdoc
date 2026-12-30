@@ -585,7 +585,7 @@ export function ClassicToolbar({
   };
 
   const handleToggleMark = (
-    mark: "bold" | "italic" | "underline" | "strike" | "code",
+    mark: "bold" | "italic" | "underline" | "strike" | "code" | "sub" | "sup",
   ) => {
     if (readOnly || snapshot.inCodeBlock) return;
     editor.chain().focus().toggleMark(mark).run();
@@ -626,6 +626,8 @@ export function ClassicToolbar({
     (inOverflow("underline") && resolvedCaps.allowUnderline) ||
     (inOverflow("strike") && resolvedCaps.allowStrike) ||
     (inOverflow("code") && resolvedCaps.allowInlineCode) ||
+    (inOverflow("sub") && resolvedCaps.allowSub) ||
+    (inOverflow("sup") && resolvedCaps.allowSup) ||
     (inOverflow("fontSize") && resolvedCaps.allowTextStyle) ||
     inOverflow("clearFormat") ||
     inOverflow("align") ||
@@ -832,6 +834,32 @@ export function ClassicToolbar({
               disabled={inlineDisabled}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => handleToggleMark("code")}
+            />
+          )}
+          {resolvedCaps.allowSub && !inOverflow("sub") && (
+            <IconButton
+              icon="subscript"
+              label="下标"
+              title="下标 (Cmd/Ctrl+,)"
+              data-classic-toolbar-item="true"
+              data-classic-action="sub"
+              pressed={snapshot.activeMarks.sub}
+              disabled={inlineDisabled}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => handleToggleMark("sub")}
+            />
+          )}
+          {resolvedCaps.allowSup && !inOverflow("sup") && (
+            <IconButton
+              icon="superscript"
+              label="上标"
+              title="上标 (Cmd/Ctrl+.)"
+              data-classic-toolbar-item="true"
+              data-classic-action="sup"
+              pressed={snapshot.activeMarks.sup}
+              disabled={inlineDisabled}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => handleToggleMark("sup")}
             />
           )}
           {(resolvedCaps.allowTextStyle || resolvedCaps.allowHighlight) && (
@@ -1612,6 +1640,50 @@ export function ClassicToolbar({
                     >
                       <EditorIcon name="code" size={14} />
                       <span>行内代码</span>
+                    </Button>
+                  )}
+                  {inOverflow("sub") && resolvedCaps.allowSub && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      role="menuitem"
+                      disabled={inlineDisabled}
+                      aria-disabled={inlineDisabled ? "true" : undefined}
+                      aria-pressed={snapshot.activeMarks.sub}
+                      className={`kdoc-classic-menu-item${
+                        snapshot.activeMarks.sub ? " is-active" : ""
+                      }`}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        handleToggleMark("sub");
+                        setOpenDropdown(null);
+                      }}
+                    >
+                      <EditorIcon name="subscript" size={14} />
+                      <span>下标</span>
+                    </Button>
+                  )}
+                  {inOverflow("sup") && resolvedCaps.allowSup && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      role="menuitem"
+                      disabled={inlineDisabled}
+                      aria-disabled={inlineDisabled ? "true" : undefined}
+                      aria-pressed={snapshot.activeMarks.sup}
+                      className={`kdoc-classic-menu-item${
+                        snapshot.activeMarks.sup ? " is-active" : ""
+                      }`}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        handleToggleMark("sup");
+                        setOpenDropdown(null);
+                      }}
+                    >
+                      <EditorIcon name="superscript" size={14} />
+                      <span>上标</span>
                     </Button>
                   )}
                   {inOverflow("clearFormat") && (

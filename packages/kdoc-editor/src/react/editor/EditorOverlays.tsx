@@ -1005,6 +1005,8 @@ export function renderEditorSelectionBubble({
           ["underline", "underline", "下划线", "下划线 (Ctrl+U)"],
           ["strike", "strikethrough", "中划线", "中划线"],
           ["code", "code", "行内代码", "行内代码"],
+          ["sub", "subscript", "下标", "下标 (Cmd/Ctrl+,)"],
+          ["sup", "superscript", "上标", "上标 (Cmd/Ctrl+.)"],
           ["highlight", "highlight", "高亮", "文字高亮"],
         ] as const
       ).map(([mark, icon, label, title]) => (

@@ -51,6 +51,8 @@ export type ClassicOverflowItemId =
   | "underline"
   | "strike"
   | "code"
+  | "sub"
+  | "sup"
   | "fontSize"
   | "clearFormat"
   | "align"
@@ -137,6 +139,8 @@ export interface ClassicToolbarCapabilities {
   allowUnderline: boolean;
   allowStrike: boolean;
   allowInlineCode: boolean;
+  allowSub: boolean;
+  allowSup: boolean;
   allowTextStyle: boolean;
   allowHighlight: boolean;
   allowLink: boolean;
@@ -275,6 +279,8 @@ export function resolveClassicToolbarCapabilities(options: {
     allowUnderline: !schema || Boolean(schema.marks.underline),
     allowStrike: !schema || Boolean(schema.marks.strike),
     allowInlineCode: !schema || Boolean(schema.marks.code),
+    allowSub: !schema || Boolean(schema.marks.sub),
+    allowSup: !schema || Boolean(schema.marks.sup),
     allowTextStyle: !schema || Boolean(schema.marks.textStyle),
     allowHighlight: !schema || Boolean(schema.marks.highlight),
     allowLink: !schema || Boolean(schema.marks.link),
@@ -311,6 +317,8 @@ const OVERFLOW_BY_BREAKPOINT: Record<
 > = {
   wide: new Set(),
   medium: new Set([
+    "sub",
+    "sup",
     "fontSize",
     "indentDecrease",
     "indentIncrease",
@@ -320,6 +328,8 @@ const OVERFLOW_BY_BREAKPOINT: Record<
   compact: new Set([
     "strike",
     "code",
+    "sub",
+    "sup",
     "fontSize",
     "clearFormat",
     "align",
@@ -333,6 +343,8 @@ const OVERFLOW_BY_BREAKPOINT: Record<
     "underline",
     "strike",
     "code",
+    "sub",
+    "sup",
     "fontSize",
     "clearFormat",
     "align",
@@ -697,6 +709,8 @@ export function clearClassicFormatting(editor: Editor): boolean {
     "underline",
     "strike",
     "code",
+    "sub",
+    "sup",
     "highlight",
     "textStyle",
   ] as const;
@@ -753,6 +767,8 @@ export interface ClassicToolbarStateSnapshot {
     underline: boolean;
     strike: boolean;
     code: boolean;
+    sub: boolean;
+    sup: boolean;
     highlight: boolean;
   };
   textColor: string;
@@ -886,6 +902,8 @@ export function readClassicToolbarSnapshot(
       underline: editor.isActive("underline"),
       strike: editor.isActive("strike"),
       code: editor.isActive("code"),
+      sub: editor.isActive("sub"),
+      sup: editor.isActive("sup"),
       highlight: editor.isActive("highlight"),
     },
     textColor:

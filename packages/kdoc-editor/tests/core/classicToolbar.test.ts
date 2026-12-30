@@ -2,6 +2,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { Editor, getSchema, type JSONContent } from "@tiptap/core";
 import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
+import { toggleMark } from "@tiptap/pm/commands";
 import { CellSelection } from "@tiptap/pm/tables";
 import {
   applyTextStyle,
@@ -870,5 +871,53 @@ describe("classic & table keyboard shortcuts", () => {
       },
       { color: "#2563eb", fontSize: null },
     );
+  });
+
+  test("sub/sup capabilities, mutual exclusion, activeMarks, and clearClassicFormatting", () => {
+    const doc: JSONContent = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          attrs: { id: "p-sub-sup" },
+          content: [{ type: "text", text: "H2O" }],
+        },
+      ],
+    };
+    const harness = makeEditorWithDoc(doc);
+    const caps = resolveClassicToolbarCapabilities(harness.editor, {
+      preset: "classic-full",
+    });
+    assert.equal(caps.allowSub, true);
+    assert.equal(caps.allowSup, true);
+
+    harness.setSelection(2, 3);
+    assert.equal(
+      toggleMark(harness.schema.marks.sub)(
+        harness.getState(),
+        harness.editor.view.dispatch,
+      ),
+      true,
+    );
+    let snap = readClassicToolbarSnapshot(harness.editor);
+    assert.equal(snap.activeMarks.sub, true);
+    assert.equal(snap.activeMarks.sup, false);
+
+    // Toggling sup replaces sub (mutually exclusive).
+    assert.equal(
+      toggleMark(harness.schema.marks.sup)(
+        harness.getState(),
+        harness.editor.view.dispatch,
+      ),
+      true,
+    );
+    snap = readClassicToolbarSnapshot(harness.editor);
+    assert.equal(snap.activeMarks.sub, false);
+    assert.equal(snap.activeMarks.sup, true);
+
+    assert.equal(clearClassicFormatting(harness.editor), true);
+    snap = readClassicToolbarSnapshot(harness.editor);
+    assert.equal(snap.activeMarks.sub, false);
+    assert.equal(snap.activeMarks.sup, false);
   });
 });

@@ -25,6 +25,8 @@ export function createMarkExtensions() {
       Mark.create({
         name,
         ...(name === "code" ? { code: true } : {}),
+        ...(name === "sub" ? { excludes: "sup" } : {}),
+        ...(name === "sup" ? { excludes: "sub" } : {}),
         parseHTML: () => parseRulesForMark(name) as unknown as TagParseRule[],
         addAttributes: () =>
           name === "link"
@@ -48,6 +50,8 @@ export function createMarkExtensions() {
           {
             ...HTMLAttributes,
             ...(name === "code" ? { class: "kdoc-inline-code" } : {}),
+            ...(name === "sub" ? { class: "kdoc-sub" } : {}),
+            ...(name === "sup" ? { class: "kdoc-sup" } : {}),
             ...(name === "highlight" ? { class: "kdoc-mark" } : {}),
             ...(name === "link"
               ? {

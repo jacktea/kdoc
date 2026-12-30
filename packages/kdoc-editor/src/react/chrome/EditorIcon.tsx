@@ -137,6 +137,10 @@ const ICONS = {
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">\n  <path d="M4 8V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3"/>\n  <path d="M20 8V5a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2v-3"/>\n  <path d="M7 12H2"/>\n  <path d="m4 10-2 2 2 2"/>\n  <path d="M17 12h5"/>\n  <path d="m20 10 2 2-2 2"/>\n</svg>',
   strikethrough:
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">\n  <path d="M16 4H9a3 3 0 0 0-2.83 4"/>\n  <path d="M14 12a4 4 0 0 1 0 8H6"/>\n  <line x1="4" y1="12" x2="20" y2="12"/>\n</svg>',
+  subscript:
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">\n  <path d="m4 5 8 8"/>\n  <path d="m12 5-8 8"/>\n  <path d="M20 19h-4c0-1.5.44-2 1.5-2.5S20 15.33 20 14c0-.47-.17-.93-.48-1.29a2.11 2.11 0 0 0-2.62-.44c-.42.24-.74.62-.9 1.07"/>\n</svg>',
+  superscript:
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">\n  <path d="m4 19 8-8"/>\n  <path d="m12 19-8-8"/>\n  <path d="M20 12h-4c0-1.5.442-2 1.5-2.5S20 8.334 20 7.002c0-.472-.17-.93-.484-1.29a2.105 2.105 0 0 0-2.617-.436c-.42.239-.738.614-.899 1.06"/>\n</svg>',
   "table-header-column":
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">\n  <rect x="3" y="3" width="18" height="18" rx="2"/>\n  <path d="M9 5v14H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z" fill="currentColor" fill-opacity=".22" stroke="none"/>\n  <path d="M9 3v18"/>\n  <path d="M9 9h12"/>\n  <path d="M9 15h12"/>\n</svg>',
   "table-header-row":

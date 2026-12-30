@@ -157,7 +157,15 @@ func runConvert(env ioEnv, args []string) int {
 		if err != nil {
 			return emitError(env, *jsonMode, "CONVERT_ERROR", err.Error(), "", exitRuntime)
 		}
-		docBody, err = openapi.GenerateKDoc(spec, openapi.GenerateOptions{})
+		var genOpts openapi.GenerateOptions
+		if nameHint != "" {
+			base := filepath.Base(nameHint)
+			stem := strings.TrimSuffix(base, filepath.Ext(base))
+			if transfer.IsValidKDocID(stem) {
+				genOpts.APIDefinitionID = stem
+			}
+		}
+		docBody, err = openapi.GenerateKDoc(spec, genOpts)
 		if err != nil {
 			return emitError(env, *jsonMode, "CONVERT_ERROR", err.Error(), "", exitRuntime)
 		}

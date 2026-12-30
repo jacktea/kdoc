@@ -199,6 +199,36 @@ func TestConfluenceSecurityBoundaries(t *testing.T) {
 	}
 }
 
+func TestConfluenceMarkdownRoundTripValidation(t *testing.T) {
+	t.Parallel()
+
+	src := `<h1>Round Trip</h1><p>H<sub>2</sub>O and x<sup>2</sup>.</p><table><tr><th align="center"><p>Col</p></th></tr><tr><td align="right"><p>Val</p></td></tr></table>`
+	parsed, err := confluence.Parse([]byte(src), confluence.ParseOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle, err := transfer.BuildSingleDocumentBundle(context.Background(), &transfer.DocumentContent{
+		DocumentID: "rt-conf",
+		Locale:     "en",
+		Title:      "Round Trip",
+		Body:       parsed.Body,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mdRes, err := markdown.ExportSingleDocument(bundle, markdown.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reparsed, err := markdown.Parse(mdRes.Data, markdown.ParseOptions{FileName: "rt.md"})
+	if err != nil {
+		t.Fatalf("re-parse exported markdown failed: %v\nmd:\n%s", err, string(mdRes.Data))
+	}
+	if err := transfer.ValidateKDocBody(reparsed.Body); err != nil {
+		t.Fatalf("round-tripped KDoc invalid: %v", err)
+	}
+}
+
 func cloneMap(t *testing.T, src map[string]any) map[string]any {
 	t.Helper()
 	raw, err := json.Marshal(src)
