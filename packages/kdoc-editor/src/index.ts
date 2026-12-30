@@ -37,6 +37,7 @@ export type {
   KdocAiContextMeta,
   KdocAiStreamHandlers,
   KdocAiTone,
+  KdocAnnotationSidebarContext,
   KdocAssetRequest,
   KdocBlockHandleContext,
   KdocBlockMenuActionItem,

@@ -36,7 +36,7 @@ export function ColumnPopToolbar({ editor }: ColumnPopToolbarProps) {
     <div
       className="kdoc-context-row kdoc-column-pop-toolbar"
       data-testid="column-pop-toolbar"
-      role="group"
+      role="toolbar"
       aria-label="分栏操作工具条"
     >
       <span className="kdoc-context-title kdoc-column-pop-title">

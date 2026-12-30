@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import { markdownToKdoc } from "../packages/kdoc-markdown/dist/index.js";
 import {
   applyBlockOps,
+  chunkDocument,
   extractIndex,
   KdocPatchError,
 } from "../packages/kdoc-tiptap/dist/index.js";
@@ -15,7 +16,7 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const fixtureDir = join(repoRoot, "schema/kdoc/symmetry");
 
 /**
- * @param {"markdown" | "patch" | "extract"} subcommand
+ * @param {"markdown" | "patch" | "extract" | "chunk"} subcommand
  * @param {string} fixturePath
  * @returns {any[]}
  */
@@ -249,5 +250,50 @@ test("extractIndex matches Go kdoc.ExtractIndexWithOptions across shared symmetr
       extractIndex(c.doc, { drawingTexts: c.drawing_texts }),
     );
     assert.deepEqual(tsIdx, goRes.index, c.name);
+  }
+});
+
+/** @param {ReturnType<typeof chunkDocument>[number]} chunk */
+function mapChunkToSnake(chunk) {
+  /** @type {Record<string, unknown>} */
+  const out = {
+    chunk_index: chunk.chunkIndex,
+  };
+  if (chunk.documentId !== undefined && chunk.documentId !== "") {
+    out.document_id = chunk.documentId;
+  }
+  if (chunk.sectionId !== undefined && chunk.sectionId !== "") {
+    out.section_id = chunk.sectionId;
+  }
+  out.heading_path = chunk.headingPath;
+  out.top_level_block_id = chunk.topLevelBlockId;
+  out.top_level_block_ids = chunk.topLevelBlockIds;
+  out.block_ids = chunk.blockIds;
+  out.block_types = chunk.blockTypes;
+  out.text = chunk.text;
+  out.token_count = chunk.tokenCount;
+  if (chunk.oversized === true) {
+    out.oversized = true;
+  }
+  return out;
+}
+
+test("chunkDocument matches Go kdoc.ChunkDocument across shared symmetry fixture", () => {
+  const fixturePath = join(fixtureDir, "chunk-cases.json");
+  const fixture = JSON.parse(readFileSync(fixturePath, "utf8"));
+  const goResults = runGo("chunk", fixturePath);
+  assert.equal(goResults.length, fixture.cases.length);
+
+  for (let i = 0; i < fixture.cases.length; i += 1) {
+    const c = fixture.cases[i];
+    const goRes = goResults[i];
+    const tsChunks = chunkDocument(c.doc, {
+      documentId: c.document_id,
+      maxTokens: c.max_tokens,
+      minTokens: c.min_tokens,
+      overlapBlocks: c.overlap_blocks,
+      drawingTexts: c.drawing_texts,
+    }).map(mapChunkToSnake);
+    assert.deepEqual(tsChunks, goRes.chunks, c.name);
   }
 });

@@ -91,6 +91,7 @@ import {
   type AnnotationClickHit,
   type AnnotationSelectContext,
 } from "./annotationHighlight.ts";
+import { findReplacePlugin } from "./findReplace.ts";
 import { blockHighlightPlugin } from "./blockHighlight.ts";
 import { headingNumberingPlugin } from "./headingNumbering.ts";
 import { blockFoldPlugin } from "./blockFold.ts";
@@ -1113,6 +1114,8 @@ export const editorStatePlugins = (
       onSelectThreads: (hits, context) =>
         hooks.onSelectAnnotationThreads?.(hits, context),
     }),
+    // M2.4 (#15): 权限感知的文档内查找与替换高亮插件（Decoration，零撤销栈污染）。
+    findReplacePlugin(),
     // 后台下载外部粘贴图片的占位装饰插件（只驻留视图层，不写 KDoc）。
     imageImportPlugin(),
     // P9-T005: keep selection/block highlighted while AI panel holds focus.

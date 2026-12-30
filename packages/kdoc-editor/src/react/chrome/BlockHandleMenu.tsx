@@ -320,7 +320,20 @@ export function BlockHandleMenu({
   const insertAboveTriggerRef = useRef<HTMLButtonElement>(null);
   const insertBelowTriggerRef = useRef<HTMLButtonElement>(null);
   const pickerTriggerRef = useRef<HTMLElement | null>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
   const closeTimerRef = useRef<number>(0);
+
+  // 记录打开菜单前的触发元素，以便按 Escape 关闭根菜单时回焦。
+  useEffect(() => {
+    const active = getActiveElementInRoot(menuRef.current ?? document);
+    if (
+      active &&
+      !menuRef.current?.contains(active) &&
+      typeof active.focus === "function"
+    ) {
+      openerRef.current = active;
+    }
+  }, [menuRef]);
 
   const { basic, common } = useMemo(
     () => groupInsertItems(insertItems),
@@ -405,6 +418,21 @@ export function BlockHandleMenu({
     buttons[next]?.focus();
   };
 
+  const moveFocusToEdge = (
+    container: HTMLElement | null,
+    edge: "first" | "last",
+  ) => {
+    if (!container) return;
+    const buttons = [
+      ...container.querySelectorAll<HTMLButtonElement>(
+        "button:not([disabled])",
+      ),
+    ];
+    if (buttons.length === 0) return;
+    const target = edge === "first" ? buttons[0] : buttons[buttons.length - 1];
+    target?.focus();
+  };
+
   const handleRootKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     const activeTarget = e.target as HTMLElement | null;
     const inSub = Boolean(subMenuRef.current?.contains(activeTarget));
@@ -431,6 +459,17 @@ export function BlockHandleMenu({
         return;
       }
       onClose();
+      const opener = openerRef.current;
+      if (opener && opener.isConnected && typeof opener.focus === "function") {
+        opener.focus();
+      }
+      return;
+    }
+
+    if (e.key === "Home" || e.key === "End") {
+      e.preventDefault();
+      const container = inSub ? subMenuRef.current : menuRef.current;
+      moveFocusToEdge(container, e.key === "Home" ? "first" : "last");
       return;
     }
 

@@ -65,6 +65,12 @@ func commands() []commandInfo {
 			run:     runExtract,
 		},
 		{
+			name:    "chunk",
+			summary: "Split a KDoc document into structure-aware RAG chunks with block provenance",
+			usage:   "kdoc chunk [file|-] [--max-tokens N] [--min-tokens N] [--overlap-blocks N] [--document-id ID] [--drawing-texts path.json] [--json]",
+			run:     runChunk,
+		},
+		{
 			name:    "patch",
 			summary: "Apply atomic block patch operations to a KDoc document",
 			usage:   "kdoc patch [file|-] --ops <ops.json|-> [--output|-o path] [--in-place] [--json]",
@@ -93,6 +99,12 @@ func commands() []commandInfo {
 			summary: "Verify, unpack, or pack .dfpkg native lossless packages",
 			usage:   "kdoc pkg <verify|unpack|pack> ...",
 			run:     runPkg,
+		},
+		{
+			name:    "mcp",
+			summary: "Run the official stdio MCP (JSON-RPC 2.0) server for AI agents",
+			usage:   "kdoc mcp [--root <dir>] [--policy <permissions.json>] [--max-bytes <N>] [--read-only]",
+			run:     runMCP,
 		},
 		{
 			name:    "version",

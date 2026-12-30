@@ -231,6 +231,7 @@ import {
 } from "./chrome/CustomBlockMenuPanel.tsx";
 import { TextColorControl } from "./chrome/ColorPickerPanels.tsx";
 import { DocumentToc } from "./chrome/DocumentToc.tsx";
+import { FindReplacePanel } from "./chrome/FindReplacePanel.tsx";
 import { EditorDialog } from "./chrome/EditorDialog.tsx";
 import { EditorIcon } from "./chrome/EditorIcon.tsx";
 import { IconButton } from "./chrome/IconButton.tsx";
@@ -259,6 +260,7 @@ import {
   type DocumentLinkRequest,
 } from "../core/documentLinks.ts";
 import { useKdocEditor } from "./useKdocEditor.ts";
+import { useFindReplace, type FindReplaceMode } from "./useFindReplace.ts";
 
 export type { DocumentLinkRequest } from "../core/documentLinks.ts";
 export type { SnippetCopyResult } from "../core/snippetCopy.ts";
@@ -418,6 +420,16 @@ export interface KdocEditorChrome {
   imageCrop?: boolean;
   /** 是否显示浮动可折叠文档目录（默认 false；编辑与预览均受此开关控制）。 */
   toc?: boolean;
+  /** 是否启用文档内查找与替换面板及 Mod-f / Mod-h 快捷键（默认 true）。 */
+  findReplace?: boolean;
+}
+
+export interface KdocAnnotationSidebarContext {
+  editor: Editor | null;
+  activeThreadId: string | null;
+  draftAnchor: AnnotationAnchor | null;
+  scrollToAnnotation: (threadId: string) => boolean;
+  scrollToDraftAnnotation: () => boolean;
 }
 
 /** 宿主选择器请求：引擎只发请求并保留插入锚点，结果经 handle 回填。 */
@@ -561,6 +573,8 @@ export interface KdocEditorProps {
   onAnnotationsTextDeleted?: (threadIds: readonly string[]) => void;
   /** 用户编辑正文将正在起草的划词批注文字全部删除时触发。 */
   onDraftAnnotationTextDeleted?: () => void;
+  /** 可选批注线程侧栏渲染插槽（宿主可接入 AnnotationThreadSidebar 或自定义 UI）。 */
+  renderAnnotationSidebar?: (ctx: KdocAnnotationSidebarContext) => ReactNode;
   /** Block 级运行时权限配置（缺省全可写，支持受控热更新）。 */
   blockPermissions?: BlockPermissionConfig;
   /** 领域无关的通用结构约束回调。 */
@@ -653,6 +667,8 @@ export interface KdocEditorHandle {
   scrollToBlock(blockId: string, options?: ScrollToBlockOptions): boolean;
   scrollToAnnotation(threadId: string): boolean;
   scrollToDraftAnnotation(): boolean;
+  openFindReplace(mode?: FindReplaceMode): void;
+  closeFindReplace(): void;
   setLiveStream(live: { text: string; streaming: boolean } | null): void;
   replaceDocument(
     next: KDocDocument | unknown,
@@ -825,6 +841,7 @@ export const KdocEditor = forwardRef<KdocEditorHandle, KdocEditorProps>(
       onAnnotationAnchorsResolved,
       onAnnotationsTextDeleted,
       onDraftAnnotationTextDeleted,
+      renderAnnotationSidebar,
       blockPermissions,
       structureConstraint,
       blockChrome,
@@ -864,6 +881,7 @@ export const KdocEditor = forwardRef<KdocEditorHandle, KdocEditorProps>(
           imageLightbox: true,
           imageCrop: true,
           toc: false,
+          findReplace: true,
           ...chrome,
         }
       : {
@@ -878,6 +896,7 @@ export const KdocEditor = forwardRef<KdocEditorHandle, KdocEditorProps>(
           imageLightbox: true,
           imageCrop: true,
           toc: false,
+          findReplace: true,
           ...chrome,
         };
     const preview = mode === "preview";
@@ -1063,6 +1082,7 @@ export const KdocEditor = forwardRef<KdocEditorHandle, KdocEditorProps>(
       onAnnotationAnchorsResolved,
       onAnnotationsTextDeleted,
       onDraftAnnotationTextDeleted,
+      renderAnnotationSidebar,
       onPermissionDenied,
       onBlockCreated,
       onSectionInserted,
@@ -1096,6 +1116,7 @@ export const KdocEditor = forwardRef<KdocEditorHandle, KdocEditorProps>(
       onAnnotationAnchorsResolved,
       onAnnotationsTextDeleted,
       onDraftAnnotationTextDeleted,
+      renderAnnotationSidebar,
       onPermissionDenied,
       onBlockCreated,
       onSectionInserted,
@@ -1541,6 +1562,13 @@ export const KdocEditor = forwardRef<KdocEditorHandle, KdocEditorProps>(
     const inlineMathPopoverCloseRef = useRef<(() => void) | null>(null);
     const openInlineMathAtSelectionRef = useRef<() => void>(() => {});
     const openLinkDialogRef = useRef<() => void>(() => {});
+    const openFindReplaceRef = useRef<(mode?: FindReplaceMode) => void>(
+      () => {},
+    );
+    const findReplaceEnabledRef = useRef<boolean>(
+      chromeOptions.findReplace !== false,
+    );
+    findReplaceEnabledRef.current = chromeOptions.findReplace !== false;
 
     const menuItems = useMemo(() => {
       const hasDrawing = Boolean(
@@ -1694,6 +1722,19 @@ export const KdocEditor = forwardRef<KdocEditorHandle, KdocEditorProps>(
           }
           if (blockShellKeyHandlerRef.current(view, event)) return true;
           if (
+            findReplaceEnabledRef.current &&
+            (event.metaKey || event.ctrlKey) &&
+            !event.shiftKey &&
+            !event.altKey
+          ) {
+            const lowerKey = event.key.toLowerCase();
+            if (lowerKey === "f" || lowerKey === "h") {
+              event.preventDefault();
+              openFindReplaceRef.current(lowerKey === "h" ? "replace" : "find");
+              return true;
+            }
+          }
+          if (
             (event.metaKey || event.ctrlKey) &&
             event.shiftKey &&
             !event.altKey &&
@@ -1818,6 +1859,24 @@ export const KdocEditor = forwardRef<KdocEditorHandle, KdocEditorProps>(
       },
       [],
     );
+
+    const findReplace = useFindReplace({
+      editor,
+      enabled: chromeOptions.findReplace !== false,
+      editable: !disabled,
+    });
+    openFindReplaceRef.current = (nextMode: FindReplaceMode = "find") => {
+      if (!chromeOptions.findReplace) return;
+      let seedQuery: string | undefined;
+      if (editor && !editor.isDestroyed && !editor.state.selection.empty) {
+        const { from, to } = editor.state.selection;
+        const selected = editor.state.doc.textBetween(from, to, "\n");
+        if (selected && selected.length <= 200 && !selected.includes("\n")) {
+          seedQuery = selected;
+        }
+      }
+      findReplace.openPanel(nextMode, seedQuery);
+    };
 
     useEffect(() => {
       if (!editor || editor.isDestroyed) return;
@@ -3520,6 +3579,12 @@ export const KdocEditor = forwardRef<KdocEditorHandle, KdocEditorProps>(
             pulse: true,
             pulseTimerRef: annotationPulseTimerRef,
           });
+        },
+        openFindReplace(nextMode) {
+          openFindReplaceRef.current(nextMode ?? "find");
+        },
+        closeFindReplace() {
+          findReplace.closePanel();
         },
         setLiveStream(live) {
           externalLiveStreamRef.current = live;
@@ -5306,6 +5371,21 @@ export const KdocEditor = forwardRef<KdocEditorHandle, KdocEditorProps>(
                     event.nativeEvent,
                     onHostShortcutRef.current,
                   );
+                  return;
+                }
+                if (
+                  findReplaceEnabledRef.current &&
+                  (event.metaKey || event.ctrlKey) &&
+                  !event.shiftKey &&
+                  !event.altKey
+                ) {
+                  const lowerKey = event.key.toLowerCase();
+                  if (lowerKey === "f" || lowerKey === "h") {
+                    event.preventDefault();
+                    openFindReplaceRef.current(
+                      lowerKey === "h" ? "replace" : "find",
+                    );
+                  }
                 }
               }}
             >
@@ -5723,6 +5803,27 @@ export const KdocEditor = forwardRef<KdocEditorHandle, KdocEditorProps>(
                   onClose={() => closeAiSession(false)}
                 />
               )}
+              {chromeOptions.findReplace !== false && findReplace.open && (
+                <FindReplacePanel
+                  mode={findReplace.mode}
+                  state={findReplace.snapshot}
+                  editable={!disabled}
+                  feedback={findReplace.feedback}
+                  queryInputRef={findReplace.queryInputRef}
+                  replaceInputRef={findReplace.replaceInputRef}
+                  onModeChange={findReplace.setMode}
+                  onQueryChange={findReplace.setQuery}
+                  onReplacementChange={findReplace.setReplacement}
+                  onToggleMatchCase={findReplace.toggleMatchCase}
+                  onToggleWholeWord={findReplace.toggleWholeWord}
+                  onToggleRegex={findReplace.toggleRegex}
+                  onFindPrev={findReplace.findPrev}
+                  onFindNext={findReplace.findNext}
+                  onReplaceCurrent={findReplace.replaceCurrent}
+                  onReplaceAll={findReplace.replaceAll}
+                  onClose={findReplace.closePanel}
+                />
+              )}
               <div
                 className={
                   isClassic ? "editor-body kdoc-classic-canvas" : "editor-body"
@@ -5753,6 +5854,21 @@ export const KdocEditor = forwardRef<KdocEditorHandle, KdocEditorProps>(
                   items={tocItems}
                 />
               )}
+              {renderAnnotationSidebar?.({
+                editor,
+                activeThreadId: activeAnnotationThreadId ?? null,
+                draftAnchor: draftAnnotationAnchor ?? null,
+                scrollToAnnotation: (threadId: string) =>
+                  scrollToAnnotationInEditor(editor, threadId, {
+                    pulse: true,
+                    pulseTimerRef: annotationPulseTimerRef,
+                  }),
+                scrollToDraftAnnotation: () =>
+                  scrollToDraftAnnotationInEditor(editor, {
+                    pulse: true,
+                    pulseTimerRef: annotationPulseTimerRef,
+                  }),
+              })}
               {!disabled && (
                 <input
                   ref={uploadInputRef}
