@@ -200,6 +200,22 @@ import {
   type SnippetCopyResult,
 } from "../core/index.ts";
 import { AiAuthoringPanel } from "./chrome/AiAuthoringPanel.tsx";
+import { AiSuggestionReviewBar } from "./chrome/AiSuggestionReviewBar.tsx";
+import {
+  acceptAiSuggestionItem,
+  acceptAllAiSuggestions,
+  clearAiSuggestionReview,
+  getAiSuggestionReviewState,
+  registerAiSuggestionActionHandlers,
+  rejectAiSuggestionItem,
+  rejectAllAiSuggestions,
+  setAiSuggestionReview,
+  stepAiSuggestion,
+  type AiSuggestionApplyResult,
+  type AiSuggestionItem,
+  type AiSuggestionReviewOptions,
+  type AiSuggestionReviewSession,
+} from "../core/aiSuggestionReview.ts";
 import {
   BlockHandleMenu,
   type TableMenuControls,
@@ -215,6 +231,7 @@ import {
 } from "./chrome/CustomBlockMenuPanel.tsx";
 import { TextColorControl } from "./chrome/ColorPickerPanels.tsx";
 import { DocumentToc } from "./chrome/DocumentToc.tsx";
+import { FindReplacePanel } from "./chrome/FindReplacePanel.tsx";
 import { EditorDialog } from "./chrome/EditorDialog.tsx";
 import { EditorIcon } from "./chrome/EditorIcon.tsx";
 import { IconButton } from "./chrome/IconButton.tsx";
@@ -243,6 +260,7 @@ import {
   type DocumentLinkRequest,
 } from "../core/documentLinks.ts";
 import { useKdocEditor } from "./useKdocEditor.ts";
+import { useFindReplace, type FindReplaceMode } from "./useFindReplace.ts";
 
 export type { DocumentLinkRequest } from "../core/documentLinks.ts";
 export type { SnippetCopyResult } from "../core/snippetCopy.ts";
@@ -267,6 +285,15 @@ export type {
   KdocImageSourceMode,
   KdocResourceAdapter,
 } from "@jacktea/kdoc-renderer";
+export type {
+  AiSuggestionApplyResult,
+  AiSuggestionItem,
+  AiSuggestionKind,
+  AiSuggestionReviewOptions,
+  AiSuggestionReviewSession,
+  AiSuggestionReviewStats,
+  AiSuggestionStatus,
+} from "../core/aiSuggestionReview.ts";
 export type {
   KdocAiAction,
   KdocAiAuthoringRequest,
@@ -393,6 +420,16 @@ export interface KdocEditorChrome {
   imageCrop?: boolean;
   /** 是否显示浮动可折叠文档目录（默认 false；编辑与预览均受此开关控制）。 */
   toc?: boolean;
+  /** 是否启用文档内查找与替换面板及 Mod-f / Mod-h 快捷键（默认 true）。 */
+  findReplace?: boolean;
+}
+
+export interface KdocAnnotationSidebarContext {
+  editor: Editor | null;
+  activeThreadId: string | null;
+  draftAnchor: AnnotationAnchor | null;
+  scrollToAnnotation: (threadId: string) => boolean;
+  scrollToDraftAnnotation: () => boolean;
 }
 
 /** 宿主选择器请求：引擎只发请求并保留插入锚点，结果经 handle 回填。 */
@@ -536,6 +573,8 @@ export interface KdocEditorProps {
   onAnnotationsTextDeleted?: (threadIds: readonly string[]) => void;
   /** 用户编辑正文将正在起草的划词批注文字全部删除时触发。 */
   onDraftAnnotationTextDeleted?: () => void;
+  /** 可选批注线程侧栏渲染插槽（宿主可接入 AnnotationThreadSidebar 或自定义 UI）。 */
+  renderAnnotationSidebar?: (ctx: KdocAnnotationSidebarContext) => ReactNode;
   /** Block 级运行时权限配置（缺省全可写，支持受控热更新）。 */
   blockPermissions?: BlockPermissionConfig;
   /** 领域无关的通用结构约束回调。 */
@@ -587,6 +626,10 @@ export interface KdocEditorProps {
   renderCustomBlockMenu?: (
     ctx: KdocBlockMenuContext,
   ) => ReactNode | null | undefined;
+  /** AI 多块行内审阅会话状态变更回调（M2.3 / #14）。 */
+  onAiSuggestionReviewChange?: (
+    session: AiSuggestionReviewSession | null,
+  ) => void;
 }
 
 export interface KdocEditorHandle {
@@ -624,6 +667,8 @@ export interface KdocEditorHandle {
   scrollToBlock(blockId: string, options?: ScrollToBlockOptions): boolean;
   scrollToAnnotation(threadId: string): boolean;
   scrollToDraftAnnotation(): boolean;
+  openFindReplace(mode?: FindReplaceMode): void;
+  closeFindReplace(): void;
   setLiveStream(live: { text: string; streaming: boolean } | null): void;
   replaceDocument(
     next: KDocDocument | unknown,
@@ -653,6 +698,17 @@ export interface KdocEditorHandle {
     config: BlockPermissionConfig,
     structureConstraint?: KdocStructureConstraint,
   ): void;
+  setAiSuggestions(
+    candidateKdoc: unknown,
+    options?: AiSuggestionReviewOptions,
+  ): AiSuggestionReviewSession | null;
+  getAiSuggestionReviewState(): AiSuggestionReviewSession | null;
+  acceptAiSuggestion(itemId: string): AiSuggestionApplyResult;
+  rejectAiSuggestion(itemId: string): boolean;
+  acceptAllAiSuggestions(): AiSuggestionApplyResult;
+  rejectAllAiSuggestions(): number;
+  stepAiSuggestion(delta: number): AiSuggestionItem | null;
+  clearAiSuggestions(): void;
 }
 
 interface UploadCard {
@@ -785,6 +841,7 @@ export const KdocEditor = forwardRef<KdocEditorHandle, KdocEditorProps>(
       onAnnotationAnchorsResolved,
       onAnnotationsTextDeleted,
       onDraftAnnotationTextDeleted,
+      renderAnnotationSidebar,
       blockPermissions,
       structureConstraint,
       blockChrome,
@@ -806,6 +863,7 @@ export const KdocEditor = forwardRef<KdocEditorHandle, KdocEditorProps>(
       getBlockHandleConfig,
       getBlockMenuItems,
       renderCustomBlockMenu,
+      onAiSuggestionReviewChange,
     },
     ref,
   ) {
@@ -823,6 +881,7 @@ export const KdocEditor = forwardRef<KdocEditorHandle, KdocEditorProps>(
           imageLightbox: true,
           imageCrop: true,
           toc: false,
+          findReplace: true,
           ...chrome,
         }
       : {
@@ -837,6 +896,7 @@ export const KdocEditor = forwardRef<KdocEditorHandle, KdocEditorProps>(
           imageLightbox: true,
           imageCrop: true,
           toc: false,
+          findReplace: true,
           ...chrome,
         };
     const preview = mode === "preview";
@@ -1022,6 +1082,7 @@ export const KdocEditor = forwardRef<KdocEditorHandle, KdocEditorProps>(
       onAnnotationAnchorsResolved,
       onAnnotationsTextDeleted,
       onDraftAnnotationTextDeleted,
+      renderAnnotationSidebar,
       onPermissionDenied,
       onBlockCreated,
       onSectionInserted,
@@ -1055,6 +1116,7 @@ export const KdocEditor = forwardRef<KdocEditorHandle, KdocEditorProps>(
       onAnnotationAnchorsResolved,
       onAnnotationsTextDeleted,
       onDraftAnnotationTextDeleted,
+      renderAnnotationSidebar,
       onPermissionDenied,
       onBlockCreated,
       onSectionInserted,
@@ -1450,6 +1512,13 @@ export const KdocEditor = forwardRef<KdocEditorHandle, KdocEditorProps>(
       streaming: boolean;
     } | null>(null);
     const aiRestoreFocusRef = useRef<HTMLElement | null>(null);
+    const [aiSuggestionSession, setAiSuggestionSession] =
+      useState<AiSuggestionReviewSession | null>(null);
+    const onAiSuggestionReviewChangeRef = useRef(onAiSuggestionReviewChange);
+    onAiSuggestionReviewChangeRef.current = onAiSuggestionReviewChange;
+    const prevAiSuggestionSessionRef = useRef<AiSuggestionReviewSession | null>(
+      null,
+    );
 
     const suppressUpdateEmitRef = useRef(false);
     const pendingDeletedAnnotationThreadIdsRef = useRef<Set<string>>(new Set());
@@ -1493,6 +1562,13 @@ export const KdocEditor = forwardRef<KdocEditorHandle, KdocEditorProps>(
     const inlineMathPopoverCloseRef = useRef<(() => void) | null>(null);
     const openInlineMathAtSelectionRef = useRef<() => void>(() => {});
     const openLinkDialogRef = useRef<() => void>(() => {});
+    const openFindReplaceRef = useRef<(mode?: FindReplaceMode) => void>(
+      () => {},
+    );
+    const findReplaceEnabledRef = useRef<boolean>(
+      chromeOptions.findReplace !== false,
+    );
+    findReplaceEnabledRef.current = chromeOptions.findReplace !== false;
 
     const menuItems = useMemo(() => {
       const hasDrawing = Boolean(
@@ -1646,6 +1722,19 @@ export const KdocEditor = forwardRef<KdocEditorHandle, KdocEditorProps>(
           }
           if (blockShellKeyHandlerRef.current(view, event)) return true;
           if (
+            findReplaceEnabledRef.current &&
+            (event.metaKey || event.ctrlKey) &&
+            !event.shiftKey &&
+            !event.altKey
+          ) {
+            const lowerKey = event.key.toLowerCase();
+            if (lowerKey === "f" || lowerKey === "h") {
+              event.preventDefault();
+              openFindReplaceRef.current(lowerKey === "h" ? "replace" : "find");
+              return true;
+            }
+          }
+          if (
             (event.metaKey || event.ctrlKey) &&
             event.shiftKey &&
             !event.altKey &&
@@ -1770,6 +1859,24 @@ export const KdocEditor = forwardRef<KdocEditorHandle, KdocEditorProps>(
       },
       [],
     );
+
+    const findReplace = useFindReplace({
+      editor,
+      enabled: chromeOptions.findReplace !== false,
+      editable: !disabled,
+    });
+    openFindReplaceRef.current = (nextMode: FindReplaceMode = "find") => {
+      if (!chromeOptions.findReplace) return;
+      let seedQuery: string | undefined;
+      if (editor && !editor.isDestroyed && !editor.state.selection.empty) {
+        const { from, to } = editor.state.selection;
+        const selected = editor.state.doc.textBetween(from, to, "\n");
+        if (selected && selected.length <= 200 && !selected.includes("\n")) {
+          seedQuery = selected;
+        }
+      }
+      findReplace.openPanel(nextMode, seedQuery);
+    };
 
     useEffect(() => {
       if (!editor || editor.isDestroyed) return;
@@ -2795,6 +2902,34 @@ export const KdocEditor = forwardRef<KdocEditorHandle, KdocEditorProps>(
 
     useEffect(() => {
       if (!editor) return;
+      const syncReviewState = () => {
+        const next = getAiSuggestionReviewState(editor);
+        if (next === prevAiSuggestionSessionRef.current) return;
+        prevAiSuggestionSessionRef.current = next;
+        setAiSuggestionSession(next);
+        onAiSuggestionReviewChangeRef.current?.(next);
+      };
+      syncReviewState();
+      editor.on("transaction", syncReviewState);
+      const unregister = registerAiSuggestionActionHandlers(editor, {
+        onAccept: (itemId) => {
+          const res = acceptAiSuggestionItem(editor, itemId);
+          if (!res.ok && res.reason) {
+            setNotice(res.reason);
+          }
+        },
+        onReject: (itemId) => {
+          rejectAiSuggestionItem(editor, itemId);
+        },
+      });
+      return () => {
+        editor.off("transaction", syncReviewState);
+        unregister();
+      };
+    }, [editor]);
+
+    useEffect(() => {
+      if (!editor) return;
       const hadSession = hadAiSessionRef.current;
       hadAiSessionRef.current = Boolean(aiSession);
       setAiAnchorHighlight(editor, aiSession?.anchor ?? null);
@@ -3445,6 +3580,12 @@ export const KdocEditor = forwardRef<KdocEditorHandle, KdocEditorProps>(
             pulseTimerRef: annotationPulseTimerRef,
           });
         },
+        openFindReplace(nextMode) {
+          openFindReplaceRef.current(nextMode ?? "find");
+        },
+        closeFindReplace() {
+          findReplace.closePanel();
+        },
         setLiveStream(live) {
           externalLiveStreamRef.current = live;
           setDocumentLiveStream(editor, live);
@@ -3655,6 +3796,31 @@ export const KdocEditor = forwardRef<KdocEditorHandle, KdocEditorProps>(
         setBlockPermissions(config, nextConstraint) {
           if (!editor || editor.isDestroyed) return;
           setBlockPermissions(editor.view, config, nextConstraint);
+        },
+        setAiSuggestions(candidateKdoc, options) {
+          if (!editor || editor.isDestroyed) return null;
+          return setAiSuggestionReview(editor, candidateKdoc, options);
+        },
+        getAiSuggestionReviewState() {
+          return getAiSuggestionReviewState(editor);
+        },
+        acceptAiSuggestion(itemId) {
+          return acceptAiSuggestionItem(editor, itemId);
+        },
+        rejectAiSuggestion(itemId) {
+          return rejectAiSuggestionItem(editor, itemId);
+        },
+        acceptAllAiSuggestions() {
+          return acceptAllAiSuggestions(editor);
+        },
+        rejectAllAiSuggestions() {
+          return rejectAllAiSuggestions(editor);
+        },
+        stepAiSuggestion(delta) {
+          return stepAiSuggestion(editor, delta);
+        },
+        clearAiSuggestions() {
+          clearAiSuggestionReview(editor);
         },
       }),
       [editor],
@@ -5205,6 +5371,21 @@ export const KdocEditor = forwardRef<KdocEditorHandle, KdocEditorProps>(
                     event.nativeEvent,
                     onHostShortcutRef.current,
                   );
+                  return;
+                }
+                if (
+                  findReplaceEnabledRef.current &&
+                  (event.metaKey || event.ctrlKey) &&
+                  !event.shiftKey &&
+                  !event.altKey
+                ) {
+                  const lowerKey = event.key.toLowerCase();
+                  if (lowerKey === "f" || lowerKey === "h") {
+                    event.preventDefault();
+                    openFindReplaceRef.current(
+                      lowerKey === "h" ? "replace" : "find",
+                    );
+                  }
                 }
               }}
             >
@@ -5445,6 +5626,42 @@ export const KdocEditor = forwardRef<KdocEditorHandle, KdocEditorProps>(
                   {notice}
                 </div>
               )}
+              {aiSuggestionSession && editor && (
+                <AiSuggestionReviewBar
+                  session={aiSuggestionSession}
+                  onStep={(delta) => {
+                    const next = stepAiSuggestion(editor, delta);
+                    if (next && !editor.isDestroyed && editor.view) {
+                      requestAnimationFrame(() => {
+                        if (editor.isDestroyed || !editor.view) return;
+                        const el = editor.view.dom.querySelector<HTMLElement>(
+                          `[data-suggestion-id="${next.id}"]`,
+                        );
+                        el?.scrollIntoView({
+                          block: "nearest",
+                          behavior: "smooth",
+                        });
+                      });
+                    }
+                  }}
+                  onAcceptAll={() => {
+                    const res = acceptAllAiSuggestions(editor);
+                    if (res.skippedBlockedIds.length > 0) {
+                      setNotice(
+                        res.appliedCount > 0
+                          ? `已采纳 ${res.appliedCount} 处建议，跳过 ${res.skippedBlockedIds.length} 处只读锁定项。`
+                          : res.reason || "所有待审阅建议均受权限保护。",
+                      );
+                    }
+                  }}
+                  onRejectAll={() => {
+                    rejectAllAiSuggestions(editor);
+                  }}
+                  onClear={() => {
+                    clearAiSuggestionReview(editor);
+                  }}
+                />
+              )}
               {aiSession && aiEnabled && aiAssistant && (
                 <AiAuthoringPanel
                   assistant={aiAssistant}
@@ -5529,7 +5746,86 @@ export const KdocEditor = forwardRef<KdocEditorHandle, KdocEditorProps>(
                       closeAiSession(true);
                     }
                   }}
+                  onReviewSuggestions={(kdocPreview) => {
+                    const previewContent = Array.isArray(
+                      (kdocPreview as { content?: unknown }).content,
+                    )
+                      ? ((kdocPreview as { content: unknown[] }).content ?? [])
+                      : [];
+                    if (previewContent.length === 0) return;
+                    const currentKdoc = tiptapJsonToKdocDocument(
+                      editorJSON(editor),
+                      {
+                        imageSourceMode: imageSourceModeRef.current,
+                        customBlocks: coreCustomBlocksRef.current,
+                      },
+                    );
+                    const totalBlocks = editor.state.doc.childCount;
+                    const isWholeDoc =
+                      aiSession.anchor.mode !== "insert" &&
+                      aiSession.anchor.blockCount >= totalBlocks;
+                    let candidateKdoc: Record<string, unknown> = kdocPreview;
+                    if (!isWholeDoc && Array.isArray(currentKdoc.content)) {
+                      const anchor = aiSession.anchor;
+                      let startIdx = Math.max(0, totalBlocks - 1);
+                      let offset = 0;
+                      for (let i = 0; i < totalBlocks; i += 1) {
+                        const childSize = editor.state.doc.child(i).nodeSize;
+                        if (
+                          offset <= anchor.blockPos &&
+                          anchor.blockPos < offset + childSize
+                        ) {
+                          startIdx = i;
+                          break;
+                        }
+                        offset += childSize;
+                      }
+                      const nextContent = [...currentKdoc.content];
+                      if (anchor.mode === "insert") {
+                        nextContent.splice(
+                          Math.min(startIdx + 1, nextContent.length),
+                          0,
+                          ...(previewContent as typeof currentKdoc.content),
+                        );
+                      } else {
+                        nextContent.splice(
+                          startIdx,
+                          Math.max(1, anchor.blockCount),
+                          ...(previewContent as typeof currentKdoc.content),
+                        );
+                      }
+                      candidateKdoc = {
+                        ...currentKdoc,
+                        content: nextContent,
+                      } as unknown as Record<string, unknown>;
+                    }
+                    setAiSuggestionReview(editor, candidateKdoc, {
+                      sourceLabel: "AI 建议审阅",
+                    });
+                    closeAiSession(false);
+                  }}
                   onClose={() => closeAiSession(false)}
+                />
+              )}
+              {chromeOptions.findReplace !== false && findReplace.open && (
+                <FindReplacePanel
+                  mode={findReplace.mode}
+                  state={findReplace.snapshot}
+                  editable={!disabled}
+                  feedback={findReplace.feedback}
+                  queryInputRef={findReplace.queryInputRef}
+                  replaceInputRef={findReplace.replaceInputRef}
+                  onModeChange={findReplace.setMode}
+                  onQueryChange={findReplace.setQuery}
+                  onReplacementChange={findReplace.setReplacement}
+                  onToggleMatchCase={findReplace.toggleMatchCase}
+                  onToggleWholeWord={findReplace.toggleWholeWord}
+                  onToggleRegex={findReplace.toggleRegex}
+                  onFindPrev={findReplace.findPrev}
+                  onFindNext={findReplace.findNext}
+                  onReplaceCurrent={findReplace.replaceCurrent}
+                  onReplaceAll={findReplace.replaceAll}
+                  onClose={findReplace.closePanel}
                 />
               )}
               <div
@@ -5562,6 +5858,21 @@ export const KdocEditor = forwardRef<KdocEditorHandle, KdocEditorProps>(
                   items={tocItems}
                 />
               )}
+              {renderAnnotationSidebar?.({
+                editor,
+                activeThreadId: activeAnnotationThreadId ?? null,
+                draftAnchor: draftAnnotationAnchor ?? null,
+                scrollToAnnotation: (threadId: string) =>
+                  scrollToAnnotationInEditor(editor, threadId, {
+                    pulse: true,
+                    pulseTimerRef: annotationPulseTimerRef,
+                  }),
+                scrollToDraftAnnotation: () =>
+                  scrollToDraftAnnotationInEditor(editor, {
+                    pulse: true,
+                    pulseTimerRef: annotationPulseTimerRef,
+                  }),
+              })}
               {!disabled && (
                 <input
                   ref={uploadInputRef}

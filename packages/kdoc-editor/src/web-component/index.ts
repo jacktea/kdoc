@@ -9,6 +9,10 @@ import type {
   KdocResourceAdapter,
 } from "@jacktea/kdoc-renderer";
 import type {
+  AiSuggestionApplyResult,
+  AiSuggestionItem,
+  AiSuggestionReviewOptions,
+  AiSuggestionReviewSession,
   BlockChromeAdapter,
   BlockCreatedEvent,
   BlockPermissionConfig,
@@ -154,6 +158,8 @@ export class KdocEditorElement extends BaseHTMLElement {
     ((event: SectionLifecycleEvent) => void) | undefined;
   private _onSectionDeleted:
     ((event: SectionLifecycleEvent) => void) | undefined;
+  private _onAiSuggestionReviewChange:
+    ((session: AiSuggestionReviewSession | null) => void) | undefined;
 
   constructor() {
     super();
@@ -586,6 +592,17 @@ export class KdocEditorElement extends BaseHTMLElement {
     this.syncMount();
   }
 
+  get onAiSuggestionReviewChange():
+    ((session: AiSuggestionReviewSession | null) => void) | undefined {
+    return this._onAiSuggestionReviewChange;
+  }
+  set onAiSuggestionReviewChange(
+    val: ((session: AiSuggestionReviewSession | null) => void) | undefined,
+  ) {
+    this._onAiSuggestionReviewChange = val;
+    this.syncMount();
+  }
+
   getJSON(): JSONContent | null {
     return this._instance?.getJSON() ?? null;
   }
@@ -684,6 +701,55 @@ export class KdocEditorElement extends BaseHTMLElement {
       this._structureConstraint = structureConstraint;
     }
     this._instance?.setBlockPermissions(config, structureConstraint);
+  }
+
+  setAiSuggestions(
+    candidateKdoc: unknown,
+    options?: AiSuggestionReviewOptions,
+  ): AiSuggestionReviewSession | null {
+    return this._instance?.setAiSuggestions(candidateKdoc, options) ?? null;
+  }
+
+  getAiSuggestionReviewState(): AiSuggestionReviewSession | null {
+    return this._instance?.getAiSuggestionReviewState() ?? null;
+  }
+
+  acceptAiSuggestion(itemId: string): AiSuggestionApplyResult {
+    return (
+      this._instance?.acceptAiSuggestion(itemId) ?? {
+        ok: false,
+        appliedCount: 0,
+        skippedBlockedIds: [],
+        reason: "<kdoc-editor> is not mounted yet",
+      }
+    );
+  }
+
+  rejectAiSuggestion(itemId: string): boolean {
+    return this._instance?.rejectAiSuggestion(itemId) ?? false;
+  }
+
+  acceptAllAiSuggestions(): AiSuggestionApplyResult {
+    return (
+      this._instance?.acceptAllAiSuggestions() ?? {
+        ok: false,
+        appliedCount: 0,
+        skippedBlockedIds: [],
+        reason: "<kdoc-editor> is not mounted yet",
+      }
+    );
+  }
+
+  rejectAllAiSuggestions(): number {
+    return this._instance?.rejectAllAiSuggestions() ?? 0;
+  }
+
+  stepAiSuggestion(delta: number): AiSuggestionItem | null {
+    return this._instance?.stepAiSuggestion(delta) ?? null;
+  }
+
+  clearAiSuggestions(): void {
+    this._instance?.clearAiSuggestions();
   }
 
   private emitEvent<T>(name: string, detail: T): void {
@@ -807,6 +873,12 @@ export class KdocEditorElement extends BaseHTMLElement {
         this._onSectionDeleted?.(event);
         this.emitEvent("kdoc-section-deleted", event);
       },
+      onAiSuggestionReviewChange: (
+        session: AiSuggestionReviewSession | null,
+      ) => {
+        this._onAiSuggestionReviewChange?.(session);
+        this.emitEvent("kdoc-ai-suggestion-review-change", { session });
+      },
       onReady: () => {
         this.emitEvent("kdoc-ready", { ready: true });
       },
@@ -862,6 +934,10 @@ export type {
   KdocEditorVanillaOptions,
 } from "../vanilla/index.ts";
 export type {
+  AiSuggestionApplyResult,
+  AiSuggestionItem,
+  AiSuggestionReviewOptions,
+  AiSuggestionReviewSession,
   BlockChromeAdapter,
   BlockCreatedEvent,
   BlockPermissionConfig,

@@ -1,4 +1,4 @@
-import type { ComponentProps } from "react";
+import { forwardRef, type ComponentProps } from "react";
 import { Button } from "./EditorPrimitives.tsx";
 import { EditorIcon, type EditorIconName } from "./EditorIcon.tsx";
 
@@ -29,42 +29,48 @@ export interface IconButtonProps extends Omit<
  * primitive so toolbar chrome preserves focus ring, disabled and pressed
  * semantics without requiring an external UI kit or Tailwind host config.
  */
-export function IconButton({
-  icon,
-  label,
-  title,
-  pressed,
-  withChevron = false,
-  tone = "default",
-  iconSize = 16,
-  accent,
-  className,
-  type = "button",
-  ...rest
-}: IconButtonProps) {
-  return (
-    <Button
-      {...rest}
-      type={type}
-      variant="ghost"
-      size="icon-sm"
-      title={title ?? label}
-      aria-label={label}
-      aria-pressed={pressed}
-      aria-disabled={rest.disabled ? "true" : rest["aria-disabled"]}
-      data-editor-icon-button=""
-      className={`editor-icon-button${withChevron ? " has-chevron" : ""}${
-        tone === "danger" ? " is-danger" : ""
-      }${className ? ` ${className}` : ""}`}
-    >
-      <EditorIcon name={icon} size={iconSize} accent={accent} />
-      {withChevron && (
-        <EditorIcon
-          name="chevron-down"
-          size={8}
-          className="editor-icon-chevron"
-        />
-      )}
-    </Button>
-  );
-}
+export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(
+  function IconButton(
+    {
+      icon,
+      label,
+      title,
+      pressed,
+      withChevron = false,
+      tone = "default",
+      iconSize = 16,
+      accent,
+      className,
+      type = "button",
+      ...rest
+    },
+    ref,
+  ) {
+    return (
+      <Button
+        {...rest}
+        ref={ref}
+        type={type}
+        variant="ghost"
+        size="icon-sm"
+        title={title ?? label}
+        aria-label={label}
+        aria-pressed={pressed}
+        aria-disabled={rest.disabled ? "true" : rest["aria-disabled"]}
+        data-editor-icon-button=""
+        className={`editor-icon-button${withChevron ? " has-chevron" : ""}${
+          tone === "danger" ? " is-danger" : ""
+        }${className ? ` ${className}` : ""}`}
+      >
+        <EditorIcon name={icon} size={iconSize} accent={accent} />
+        {withChevron && (
+          <EditorIcon
+            name="chevron-down"
+            size={8}
+            className="editor-icon-chevron"
+          />
+        )}
+      </Button>
+    );
+  },
+);

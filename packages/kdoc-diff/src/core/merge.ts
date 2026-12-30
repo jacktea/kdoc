@@ -40,7 +40,7 @@ function cloneJson<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
-function extractRawKdocBlocks(
+export function extractRawKdocBlocks(
   side:
     | KDocDocument
     | KdocDiffSideInput
@@ -182,7 +182,7 @@ function stripUndefinedProps(node: KDocNode): KDocNode {
   return out;
 }
 
-function resolveSideNode(
+export function resolveSideNode(
   rawBlocks: readonly KDocNode[] | null,
   sideIndex: number | null,
   diffNode: JSONContent | undefined,
@@ -222,7 +222,9 @@ function makeUniqueId(
   }
 }
 
-function deduplicateTreeIdsAndOccurrences(nodes: KDocNode[]): KDocNode[] {
+export function deduplicateTreeIdsAndOccurrences(
+  nodes: KDocNode[],
+): KDocNode[] {
   const seenIds = new Set<string>();
   const seenOccurrences = new Set<string>();
   const idSeq = { value: 0 };

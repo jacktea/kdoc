@@ -85,11 +85,13 @@ import { ColumnsNodeView } from "./columnsNodeView.ts";
 import { CalloutNodeView } from "./calloutNodeView.ts";
 import { TableNodeView } from "./tableNodeView.ts";
 import { aiAnchorHighlightPlugin, aiLiveStreamPlugin } from "./aiAuthoring.ts";
+import { aiSuggestionReviewPlugin } from "./aiSuggestionReview.ts";
 import {
   annotationHighlightPlugin,
   type AnnotationClickHit,
   type AnnotationSelectContext,
 } from "./annotationHighlight.ts";
+import { findReplacePlugin } from "./findReplace.ts";
 import { blockHighlightPlugin } from "./blockHighlight.ts";
 import { headingNumberingPlugin } from "./headingNumbering.ts";
 import { blockFoldPlugin } from "./blockFold.ts";
@@ -1112,12 +1114,16 @@ export const editorStatePlugins = (
       onSelectThreads: (hits, context) =>
         hooks.onSelectAnnotationThreads?.(hits, context),
     }),
+    // M2.4 (#15): 权限感知的文档内查找与替换高亮插件（Decoration，零撤销栈污染）。
+    findReplacePlugin(),
     // 后台下载外部粘贴图片的占位装饰插件（只驻留视图层，不写 KDoc）。
     imageImportPlugin(),
     // P9-T005: keep selection/block highlighted while AI panel holds focus.
     aiAnchorHighlightPlugin(),
     // 2026-11-25: slash / insert AI live typewriter stream inside editor.
     aiLiveStreamPlugin(),
+    // M2.3 (#14): in-editor multi-block AI suggestion / track-changes review overlay.
+    aiSuggestionReviewPlugin(),
     // 2026-12-01: codeBlock 同步 Prism 语法高亮（Decoration.inline，不改写文本/Marks）。
     codeHighlightPlugin(),
     // P2-T146: 编辑态有序列表点击重排编号与 Heading 多级编号交互装饰（contenteditable="false" Widget）。

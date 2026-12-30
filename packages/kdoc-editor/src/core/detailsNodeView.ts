@@ -25,6 +25,34 @@ const summaryOf = (node: ProseMirrorNode): string =>
     ? node.attrs.summary
     : "详情";
 
+/**
+ * 展开包裹目标元素的所有折叠 `details.kdoc-details` 祖先容器，并触发可见性同步事件。
+ * 仅写入 NodeView 自有 `<details>` 元素的 `.open` 属性，避免干扰 ProseMirror 内容区。
+ */
+export function revealDetailsElement(el: Element): boolean {
+  let opened = false;
+  let lastOpened: HTMLDetailsElement | null = null;
+  let current: Element | null = el.parentElement;
+  while (current) {
+    if (
+      current.tagName?.toLowerCase() === "details" &&
+      current.classList?.contains("kdoc-details")
+    ) {
+      const details = current as HTMLDetailsElement;
+      if (!details.open) {
+        details.open = true;
+        opened = true;
+        lastOpened = details;
+      }
+    }
+    current = current.parentElement;
+  }
+  if (opened && lastOpened) {
+    dispatchEditorVisibilitySync(lastOpened);
+  }
+  return opened;
+}
+
 export class DetailsNodeView {
   dom: HTMLDetailsElement;
   contentDOM: HTMLElement;

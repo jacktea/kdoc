@@ -1842,3 +1842,101 @@
 .kdoc-body[contenteditable="false"] .kdoc-wrap {
   cursor: pointer;
 }
+
+/* ----------------------------------------------------------- print styles */
+
+@media print {
+  .kdoc-body {
+    color-scheme: light !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .kdoc-body .kdoc-table-scroll,
+  .kdoc-body .kdoc-code-scroll {
+    overflow: visible !important;
+    max-height: none !important;
+    height: auto !important;
+  }
+
+  .kdoc-body details.kdoc-details > * {
+    display: block !important;
+  }
+
+  .kdoc-body details.kdoc-details > summary.kdoc-details-summary {
+    display: flex !important;
+    align-items: center;
+  }
+
+  .kdoc-body .kdoc-tabs > .kdoc-tabs-bar {
+    display: none !important;
+  }
+
+  .kdoc-body .kdoc-tabs > .kdoc-tabs-panels > .kdoc-tab,
+  .kdoc-body .kdoc-tabs > .kdoc-tabs-panels > .kdoc-tab[hidden] {
+    display: block !important;
+    margin-bottom: 0.75rem;
+  }
+
+  .kdoc-body .kdoc-tabs > .kdoc-tabs-panels > .kdoc-tab > .kdoc-tab-label {
+    display: block !important;
+    color: #1f2937;
+    border-bottom: 1px solid #d1d5db;
+    padding-bottom: 0.2rem;
+  }
+
+  .kdoc-body h1,
+  .kdoc-body h2,
+  .kdoc-body h3,
+  .kdoc-body h4,
+  .kdoc-body h5,
+  .kdoc-body h6 {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  .kdoc-body p {
+    orphans: 3;
+    widows: 3;
+  }
+
+  .kdoc-body thead {
+    display: table-header-group;
+  }
+
+  .kdoc-body tr,
+  .kdoc-body .kdoc-callout,
+  .kdoc-body .kdoc-code,
+  .kdoc-body .kdoc-math-block,
+  .kdoc-body .kdoc-mermaid-block,
+  .kdoc-body .kdoc-image,
+  .kdoc-body .kdoc-drawing,
+  .kdoc-body blockquote,
+  .kdoc-body .kdoc-blockquote {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .kdoc-body .kdoc-callout,
+  .kdoc-body .kdoc-code,
+  .kdoc-body .kdoc-table-scroll table,
+  .kdoc-body .kdoc-th,
+  .kdoc-body .kdoc-td,
+  .kdoc-body .kdoc-blockquote,
+  .kdoc-body blockquote {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+    border-color: #cbd5e1 !important;
+  }
+
+  .kdoc-body .kdoc-code,
+  .kdoc-body .kdoc-callout,
+  .kdoc-body .kdoc-th {
+    color: #0f172a;
+  }
+
+  .kdoc-body a {
+    color: #1d4ed8;
+    text-decoration: underline;
+  }
+}

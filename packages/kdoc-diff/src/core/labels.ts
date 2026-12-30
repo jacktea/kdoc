@@ -45,6 +45,31 @@ export interface KdocDiffUiLabels {
   mergeBlockGroupAria: string;
   mergeKeepLeftAria: string;
   mergeAcceptRightAria: string;
+  threeWayToolbarLabel: string;
+  threeWaySummary: (autoMerged: number, unresolvedConflicts: number) => string;
+  threeWayConflictsOnly: string;
+  threeWayShowAll: string;
+  threeWayConflictStepperLabel: string;
+  threeWayPrevConflict: string;
+  threeWayNextConflict: string;
+  threeWayPickCurrent: string;
+  threeWayPickIncoming: string;
+  threeWayPickBase: string;
+  threeWayAllCurrent: string;
+  threeWayAllIncoming: string;
+  threeWayAllBase: string;
+  threeWayStatusCurrent: string;
+  threeWayStatusIncoming: string;
+  threeWayStatusBase: string;
+  threeWayStatusConflict: string;
+  threeWayStatusConverged: string;
+  threeWayReadonlyBadge: string;
+  threeWayReadonlyHint: string;
+  threeWayReadonlyViolations: (n: number) => string;
+  threeWayConvergedCount: (n: number) => string;
+  threeWayConflictCount: (n: number) => string;
+  threeWayBlockGroupAria: string;
+  threeWayNoConflicts: string;
 }
 
 export const KDOC_DIFF_ZH_LABELS: KdocDiffUiLabels = {
@@ -96,6 +121,32 @@ export const KDOC_DIFF_ZH_LABELS: KdocDiffUiLabels = {
   mergeBlockGroupAria: "此变更块的合并选择",
   mergeKeepLeftAria: "保留左侧版本",
   mergeAcceptRightAria: "采用右侧版本",
+  threeWayToolbarLabel: "三方合并摘要与操作",
+  threeWaySummary: (autoMerged, unresolvedConflicts) =>
+    `已自动合并 ${autoMerged} 处，待解决 ${unresolvedConflicts} 处冲突`,
+  threeWayConflictsOnly: "仅看冲突",
+  threeWayShowAll: "显示全部",
+  threeWayConflictStepperLabel: "冲突位置步进",
+  threeWayPrevConflict: "上一处冲突",
+  threeWayNextConflict: "下一处冲突",
+  threeWayPickCurrent: "采用当前版本",
+  threeWayPickIncoming: "采用传入版本",
+  threeWayPickBase: "保留基线",
+  threeWayAllCurrent: "冲突全部采用当前",
+  threeWayAllIncoming: "冲突全部采用传入",
+  threeWayAllBase: "冲突全部保留基线",
+  threeWayStatusCurrent: "已选当前",
+  threeWayStatusIncoming: "已选传入",
+  threeWayStatusBase: "已选基线",
+  threeWayStatusConflict: "待解决冲突",
+  threeWayStatusConverged: "已收敛",
+  threeWayReadonlyBadge: "只读锁定",
+  threeWayReadonlyHint: "受保护块禁止采纳传入变更",
+  threeWayReadonlyViolations: (n) => `${n} 处只读拦截`,
+  threeWayConvergedCount: (n) => `✓${n} 已收敛`,
+  threeWayConflictCount: (n) => `⚠${n} 冲突`,
+  threeWayBlockGroupAria: "此冲突块的三方合并选择",
+  threeWayNoConflicts: "当前无待解决冲突。",
 };
 
 export const KDOC_DIFF_EN_LABELS: KdocDiffUiLabels = {
@@ -149,6 +200,32 @@ export const KDOC_DIFF_EN_LABELS: KdocDiffUiLabels = {
   mergeBlockGroupAria: "Merge decision for this changed block",
   mergeKeepLeftAria: "Keep left version",
   mergeAcceptRightAria: "Accept right version",
+  threeWayToolbarLabel: "Three-way merge summary and actions",
+  threeWaySummary: (autoMerged, unresolvedConflicts) =>
+    `${autoMerged} auto-merged, ${unresolvedConflicts} conflict${unresolvedConflicts === 1 ? "" : "s"} remaining`,
+  threeWayConflictsOnly: "Conflicts only",
+  threeWayShowAll: "Show all",
+  threeWayConflictStepperLabel: "Conflict navigation",
+  threeWayPrevConflict: "Prev conflict",
+  threeWayNextConflict: "Next conflict",
+  threeWayPickCurrent: "Use current",
+  threeWayPickIncoming: "Use incoming",
+  threeWayPickBase: "Keep base",
+  threeWayAllCurrent: "All conflicts: current",
+  threeWayAllIncoming: "All conflicts: incoming",
+  threeWayAllBase: "All conflicts: base",
+  threeWayStatusCurrent: "Current selected",
+  threeWayStatusIncoming: "Incoming selected",
+  threeWayStatusBase: "Base kept",
+  threeWayStatusConflict: "Conflict",
+  threeWayStatusConverged: "Converged",
+  threeWayReadonlyBadge: "Read-only locked",
+  threeWayReadonlyHint: "Protected block: incoming changes are blocked",
+  threeWayReadonlyViolations: (n) => `${n} read-only blocked`,
+  threeWayConvergedCount: (n) => `✓${n} Converged`,
+  threeWayConflictCount: (n) => `⚠${n} Conflict`,
+  threeWayBlockGroupAria: "Three-way merge decision for this block",
+  threeWayNoConflicts: "No conflicts found.",
 };
 
 export function kdocDiffUiLabels(locale?: string): KdocDiffUiLabels {

@@ -11,3 +11,4 @@ export * from "./blockRenderCache.ts";
 export * from "./keyboardGuards.ts";
 export * from "./controller.ts";
 export * from "./merge.ts";
+export * from "./threeWay.ts";

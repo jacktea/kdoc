@@ -97,6 +97,82 @@ body,
   border-radius: 10px;
 }
 
+.pg-main.has-annotations {
+  max-width: 1280px;
+}
+
+.pg-demo-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border-radius: 8px;
+  border: 1px solid var(--pg-border);
+  background: var(--pg-bg);
+}
+
+.pg-demo-bar button {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--pg-border);
+  background: var(--pg-surface);
+  color: var(--pg-text);
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.pg-demo-bar button.is-active {
+  background: var(--pg-accent);
+  border-color: var(--pg-accent);
+  color: var(--pg-accent-fg);
+}
+
+.pg-demo-status {
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--pg-border);
+  background: var(--pg-bg);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.pg-demo-status.is-ok {
+  border-color: var(--pg-accent);
+}
+
+.pg-demo-status.is-error {
+  border-color: #d9534f;
+  color: #b42318;
+}
+
+.pg-shell[data-theme="dark"] .pg-demo-status.is-error {
+  border-color: #f97066;
+  color: #fda29b;
+}
+
+.pg-editor-stage {
+  position: relative;
+}
+
+.pg-editor-stage.has-annotations {
+  padding-right: 344px;
+}
+
+.pg-editor-stage.has-annotations .kdoc-annotation-sidebar {
+  position: absolute;
+  top: 0;
+  right: -344px;
+  width: 320px;
+  max-height: 75vh;
+  overflow-y: auto;
+  border: 1px solid var(--pg-border);
+  border-radius: 8px;
+}
+
 .pg-custom-block {
   display: flex;
   align-items: center;
@@ -132,8 +208,43 @@ body,
   font-size: 12px;
 }
 
+@media (max-width: 960px) {
+  .pg-editor-stage.has-annotations {
+    padding-right: 0;
+  }
+
+  .pg-editor-stage.has-annotations .kdoc-annotation-sidebar {
+    position: static;
+    width: 100%;
+    max-height: none;
+    margin-top: 12px;
+  }
+}
+
 @media (max-width: 768px) {
   .pg-html-split {
     grid-template-columns: 1fr;
+  }
+}
+
+@media print {
+  .pg-header,
+  .pg-demo-bar,
+  .pg-demo-status {
+    display: none !important;
+  }
+
+  .pg-main {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: transparent;
+  }
+
+  .pg-editor-stage.has-annotations {
+    padding-right: 0;
   }
 }

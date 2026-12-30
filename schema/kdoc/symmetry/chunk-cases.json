@@ -1,0 +1,290 @@
+{
+  "cases": [
+    {
+      "name": "empty_document",
+      "doc": {
+        "schema": "kdoc",
+        "version": 1,
+        "type": "document",
+        "content": []
+      }
+    },
+    {
+      "name": "complex_headings_containers_sections_and_overlays",
+      "document_id": "doc-sym-1",
+      "max_tokens": 512,
+      "drawing_texts": {
+        "d1:2": "网关 -> 调度器 -> 执行节点"
+      },
+      "doc": {
+        "schema": "kdoc",
+        "version": 1,
+        "type": "document",
+        "content": [
+          {
+            "type": "heading",
+            "id": "h1",
+            "attrs": { "level": 1 },
+            "content": [{ "type": "text", "text": "系统设计指南" }]
+          },
+          {
+            "type": "heading",
+            "id": "h2_empty",
+            "attrs": { "level": 2 },
+            "content": []
+          },
+          {
+            "type": "heading",
+            "id": "h2_intro",
+            "attrs": { "level": 2 },
+            "content": [{ "type": "text", "text": "Overview 概览" }]
+          },
+          {
+            "type": "paragraph",
+            "id": "p_empty",
+            "content": []
+          },
+          {
+            "type": "paragraph",
+            "id": "p_mix",
+            "content": [
+              { "type": "text", "text": "使用 Go\u3000语言与 😀 表情进行 RAG 分块。" }
+            ]
+          },
+          {
+            "type": "heading",
+            "id": "h3_detail",
+            "attrs": { "level": 3 },
+            "content": [{ "type": "text", "text": "Containers" }]
+          },
+          {
+            "type": "tabs",
+            "id": "tabs1",
+            "content": [
+              {
+                "type": "tab",
+                "id": "tab1",
+                "attrs": { "label": "Tab Alpha" },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "id": "tab_p1",
+                    "content": [{ "type": "text", "text": "Inside tab content." }]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "details",
+            "id": "det1",
+            "attrs": { "summary": "More Details" },
+            "content": [
+              {
+                "type": "callout",
+                "id": "co1",
+                "attrs": { "kind": "info" },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "id": "co_p1",
+                    "content": [{ "type": "text", "text": "Callout inside details." }]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "columns",
+            "id": "cols1",
+            "content": [
+              {
+                "type": "column",
+                "id": "col1",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "id": "col1_p",
+                    "content": [{ "type": "text", "text": "Left column text." }]
+                  }
+                ]
+              },
+              {
+                "type": "column",
+                "id": "col2",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "id": "col2_p",
+                    "content": [{ "type": "text", "text": "Right column text." }]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "heading",
+            "id": "h2_next",
+            "attrs": { "level": 2 },
+            "content": [{ "type": "text", "text": "Formula & Drawing" }]
+          },
+          {
+            "type": "mathBlock",
+            "id": "mb1",
+            "attrs": { "latex": "E=mc^2 + \\int_0^1 x\\,dx" }
+          },
+          {
+            "type": "drawingBlock",
+            "id": "drw1",
+            "attrs": { "drawingId": "d1", "version": 2, "title": "部署拓扑" }
+          },
+          {
+            "type": "section",
+            "id": "sec_a",
+            "content": [
+              {
+                "type": "heading",
+                "id": "sec_a_h",
+                "attrs": { "level": 2 },
+                "content": [{ "type": "text", "text": "Section A" }]
+              },
+              {
+                "type": "paragraph",
+                "id": "sec_a_p",
+                "content": [{ "type": "text", "text": "Isolated inside section A." }]
+              }
+            ]
+          },
+          {
+            "type": "section",
+            "id": "sec_b",
+            "content": [
+              {
+                "type": "paragraph",
+                "id": "sec_b_p",
+                "content": [{ "type": "text", "text": "No heading inherited from section A." }]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "oversized_table_code_and_overlap",
+      "max_tokens": 20,
+      "min_tokens": 8,
+      "overlap_blocks": 1,
+      "doc": {
+        "schema": "kdoc",
+        "version": 1,
+        "type": "document",
+        "content": [
+          {
+            "type": "heading",
+            "id": "h_ov",
+            "attrs": { "level": 1 },
+            "content": [{ "type": "text", "text": "Budget" }]
+          },
+          {
+            "type": "paragraph",
+            "id": "p_1",
+            "content": [{ "type": "text", "text": "alpha beta gamma delta" }]
+          },
+          {
+            "type": "paragraph",
+            "id": "p_2",
+            "content": [{ "type": "text", "text": "epsilon zeta eta theta" }]
+          },
+          {
+            "type": "paragraph",
+            "id": "p_3",
+            "content": [{ "type": "text", "text": "iota kappa lambda mu" }]
+          },
+          {
+            "type": "paragraph",
+            "id": "p_4",
+            "content": [{ "type": "text", "text": "nu xi omicron pi rho" }]
+          },
+          {
+            "type": "codeBlock",
+            "id": "cb_big",
+            "attrs": { "language": "go" },
+            "content": [
+              {
+                "type": "text",
+                "text": "func process(items []string) int {\n  total := 0\n  for _, item := range items {\n    total += len(item) * 2\n  }\n  return total\n}"
+              }
+            ]
+          },
+          {
+            "type": "table",
+            "id": "tbl_big",
+            "content": [
+              {
+                "type": "tableRow",
+                "id": "tr_1",
+                "content": [
+                  {
+                    "type": "tableHeader",
+                    "id": "th_1",
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "id": "th_1_p",
+                        "content": [{ "type": "text", "text": "列名 Column Alpha Beta Gamma" }]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "tableHeader",
+                    "id": "th_2",
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "id": "th_2_p",
+                        "content": [{ "type": "text", "text": "描述 Description Delta Epsilon" }]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "tableRow",
+                "id": "tr_2",
+                "content": [
+                  {
+                    "type": "tableCell",
+                    "id": "td_1",
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "id": "td_1_p",
+                        "content": [{ "type": "text", "text": "超长表格单元内容不能被截断必须保持完整原子结构。" }]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "tableCell",
+                    "id": "td_2",
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "id": "td_2_p",
+                        "content": [{ "type": "text", "text": "确保溯源锚点指向外层表格块标识符。" }]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "id": "p_tail",
+            "content": [{ "type": "text", "text": "End." }]
+          }
+        ]
+      }
+    }
+  ]
+}

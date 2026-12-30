@@ -1428,3 +1428,52 @@
 .kdoc-diff-split-row.is-merge-right .kdoc-diff-split-left {
   opacity: 0.58;
 }
+
+/* Three-way merge summary bar, conflict highlights, and read-only lock badge (M2.2) */
+.kdoc-diff-three-way-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid var(--kdoc-diff-border);
+  border-radius: 8px;
+  background: var(--kdoc-diff-subtle);
+}
+
+.kdoc-diff-three-way-summary-group,
+.kdoc-diff-three-way-actions,
+.kdoc-diff-three-way-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.kdoc-diff-three-way-summary {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--kdoc-diff-text);
+}
+
+.kdoc-diff-three-way-readonly-note {
+  font-size: 0.72rem;
+  color: var(--diff-del-fg);
+}
+
+.kdoc-diff-three-way-choice-bar {
+  margin-bottom: 0.3rem;
+}
+
+.kdoc-diff-slot.is-three-way-conflict,
+.kdoc-diff-split-row.is-three-way-conflict {
+  background: color-mix(in srgb, var(--diff-mod-bg) 35%, transparent);
+  border-radius: 6px;
+}
+
+.kdoc-diff-slot.is-three-way-readonly,
+.kdoc-diff-split-row.is-three-way-readonly {
+  background: color-mix(in srgb, var(--diff-del-bg) 30%, transparent);
+  border-radius: 6px;
+}

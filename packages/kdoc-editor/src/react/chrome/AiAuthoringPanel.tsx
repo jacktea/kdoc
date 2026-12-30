@@ -68,6 +68,8 @@ export interface AiAuthoringPanelProps {
       citations?: Array<Record<string, unknown>>;
     },
   ) => void;
+  /** 可选：多块或整篇 AI 输出就绪时，一键进入正文行内逐块审阅模式。 */
+  onReviewSuggestions?: (kdocPreview: Record<string, unknown>) => void;
   onClose: () => void;
 }
 
@@ -82,6 +84,7 @@ export function AiAuthoringPanel({
   styleAnchor,
   onLiveStreamChange,
   onApply,
+  onReviewSuggestions,
   onClose,
 }: AiAuthoringPanelProps) {
   const isDirectInsertMode =
@@ -1145,6 +1148,19 @@ export function AiAuthoringPanel({
               >
                 {anchor.mode === "insert" ? "插入正文" : "插入下方"}
               </Button>
+              {onReviewSuggestions &&
+                (previewTiptapBlocks?.length ?? 0) > 0 && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    data-testid="kdoc-ai-review-suggestions"
+                    onClick={() => onReviewSuggestions(kdocPreview)}
+                  >
+                    <EditorIcon name="file-diff" size={13} />
+                    进入行内审阅
+                  </Button>
+                )}
               <Button
                 type="button"
                 variant="ghost"
