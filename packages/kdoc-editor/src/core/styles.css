@@ -3933,6 +3933,56 @@
 .kdoc-include-body {
   min-width: 0;
 }
+
+/* M2.4 (#15): Find & Replace inline match decorations (pure view layer). */
+.tiptap .kdoc-find-match {
+  background: rgba(250, 204, 21, 0.35);
+  border-radius: 2px;
+}
+
+.tiptap .kdoc-find-match-active {
+  background: rgba(249, 115, 22, 0.45);
+  outline: 1.5px solid #ea580c;
+  outline-offset: 0;
+}
+
+.tiptap .kdoc-find-match-readonly {
+  background: rgba(148, 163, 184, 0.32);
+  text-decoration: underline dotted rgba(71, 85, 105, 0.7);
+}
+
+@media print {
+  .kdoc-editor-shell,
+  .editor-canvas,
+  .editor-page,
+  .editor-body,
+  .kdoc-classic-canvas,
+  .tiptap {
+    border: none !important;
+    box-shadow: none !important;
+    background: transparent !important;
+    max-height: none !important;
+    height: auto !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .kdoc-editor-notice,
+  .image-resize-handle,
+  .kdoc-find-match,
+  .kdoc-find-match-active,
+  .kdoc-find-match-readonly {
+    background: transparent !important;
+    outline: none !important;
+    text-decoration: none !important;
+  }
+
+  .kdoc-editor-notice,
+  .image-resize-handle {
+    display: none !important;
+  }
+}
 /* ── Partial: 03-handles-and-menus.css ───────────────────────────────────────────── */
 
 /* Floating block handle: merged single button aligned to the block's left
@@ -4906,6 +4956,52 @@ button.block-fold-standalone:hover {
 
 .kdoc-ui-btn.kdoc-column-pop-danger:hover:not(:disabled) {
   background: color-mix(in srgb, var(--kdoc-editor-danger) 12%, transparent);
+}
+
+/* M2.4 (#15): Mobile/touch ergonomics for handles, menus, and floating bars. */
+@media (pointer: coarse), (max-width: 768px) {
+  .block-handle {
+    opacity: 1 !important;
+    pointer-events: auto !important;
+  }
+
+  .block-handle-btn {
+    min-width: 36px;
+    min-height: 36px;
+    touch-action: manipulation;
+  }
+
+  .block-toolbar,
+  .kdoc-column-pop-toolbar,
+  .editor-bubble {
+    max-width: calc(100vw - 16px);
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+    touch-action: manipulation;
+  }
+
+  .kdoc-column-pop-btn,
+  .block-toolbar button,
+  .editor-bubble button {
+    min-width: 36px;
+    min-height: 36px;
+    touch-action: manipulation;
+  }
+}
+
+@media print {
+  .block-handle,
+  .block-handle-btn,
+  .block-fold-standalone,
+  .block-toolbar,
+  .editor-menu,
+  .editor-block-menu,
+  .slash-menu,
+  .editor-bubble,
+  .kdoc-column-pop-toolbar {
+    display: none !important;
+  }
 }
 /* ── Partial: 04-popovers-and-panels.css ───────────────────────────────────────────── */
 
@@ -7005,6 +7101,220 @@ button.block-fold-standalone:hover {
   font-size: 11px;
   color: var(--kdoc-editor-danger-fg);
 }
+
+/* M2.4 (#15): Find & Replace floating panel. */
+.kdoc-find-replace-panel {
+  position: sticky;
+  top: 8px;
+  z-index: 40;
+  margin: 8px 12px 0 auto;
+  width: min(440px, calc(100% - 24px));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--kdoc-editor-control-border);
+  border-radius: 10px;
+  background: var(--kdoc-editor-surface);
+  color: var(--kdoc-editor-text);
+  box-shadow: var(--kdoc-editor-shadow-md, 0 8px 24px rgba(15, 23, 42, 0.14));
+  box-sizing: border-box;
+}
+
+.kdoc-find-replace-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: nowrap;
+}
+
+.kdoc-find-replace-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 30px;
+  padding: 4px 8px;
+  font-size: 13px;
+}
+
+.kdoc-find-replace-toggle {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  flex: 0 0 auto;
+}
+
+.kdoc-find-replace-toggle.is-active {
+  background: var(--kdoc-editor-selected);
+  color: var(--kdoc-editor-accent-strong);
+  font-weight: 600;
+}
+
+.kdoc-find-replace-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--kdoc-editor-muted);
+  min-height: 18px;
+}
+
+.kdoc-find-replace-error {
+  color: var(--kdoc-editor-danger-fg);
+  font-weight: 500;
+}
+
+/* M2.4 (#15): Optional headless annotation thread sidebar reference UI. */
+.kdoc-annotation-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(320px, 100%);
+  padding: 12px;
+  border-inline-start: 1px solid var(--kdoc-editor-border);
+  background: var(--kdoc-editor-surface);
+  color: var(--kdoc-editor-text);
+  box-sizing: border-box;
+}
+
+.kdoc-annotation-sidebar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kdoc-annotation-sidebar-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.kdoc-annotation-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.kdoc-annotation-draft-card,
+.kdoc-annotation-thread-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--kdoc-editor-border);
+  border-radius: 8px;
+  background: var(--kdoc-editor-subtle);
+}
+
+.kdoc-annotation-thread-card.is-active {
+  border-color: var(--kdoc-editor-accent);
+  box-shadow: 0 0 0 1px rgb(var(--kdoc-editor-accent-channels) / 0.25);
+}
+
+.kdoc-annotation-thread-card.is-resolved {
+  opacity: 0.8;
+}
+
+.kdoc-annotation-thread-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.kdoc-annotation-excerpt {
+  margin: 0;
+  padding: 4px 8px;
+  border-inline-start: 2px solid var(--kdoc-editor-accent);
+  font-size: 12px;
+  color: var(--kdoc-editor-muted);
+  cursor: pointer;
+}
+
+.kdoc-annotation-comment {
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--kdoc-editor-surface);
+  font-size: 12px;
+}
+
+.kdoc-annotation-comment-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 2px;
+  color: var(--kdoc-editor-muted);
+}
+
+.kdoc-annotation-comment-body {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.kdoc-annotation-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.kdoc-annotation-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.kdoc-annotation-empty {
+  margin: 0;
+  font-size: 12px;
+  color: var(--kdoc-editor-muted);
+}
+
+@media (pointer: coarse), (max-width: 768px) {
+  .kdoc-find-replace-panel {
+    width: calc(100vw - 16px);
+    max-width: calc(100vw - 16px);
+    margin: 8px auto 0;
+  }
+
+  .kdoc-find-replace-row {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .kdoc-find-replace-panel button,
+  .kdoc-annotation-sidebar button {
+    min-width: 36px;
+    min-height: 36px;
+    touch-action: manipulation;
+  }
+
+  .kdoc-annotation-sidebar {
+    width: 100%;
+    max-width: calc(100vw - 16px);
+    border-inline-start: 0;
+    border-top: 1px solid var(--kdoc-editor-border);
+  }
+}
+
+@media print {
+  .editor-toc,
+  .kdoc-ai-panel,
+  .kdoc-ai-panel-streaming-bar,
+  .kdoc-find-replace-panel,
+  .kdoc-annotation-sidebar,
+  .editor-upload-cards,
+  .kdoc-editor-portals,
+  [data-kdoc-editor-portal] {
+    display: none !important;
+  }
+}
 /* ── Partial: 05-table-chrome.css ───────────────────────────────────────────── */
 
 /* P2-E07: prosemirror-tables CellSelection 选中高亮——连续无缝浅蓝背景，杜绝内部 box-shadow 间隙 */
@@ -7546,6 +7856,35 @@ button.block-fold-standalone:hover {
 .kdoc-columns-picker-grid button.kdoc-columns-picker-bar.is-active:hover {
   background: rgb(var(--kdoc-editor-accent-channels) / 0.45);
 }
+
+/* M2.4 (#15): Mobile/touch ergonomics for table toolbar & controls. */
+@media (pointer: coarse), (max-width: 768px) {
+  .table-pop-toolbar {
+    max-width: calc(100vw - 16px);
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+    touch-action: manipulation;
+  }
+
+  .table-pop-toolbar button,
+  .table-pop-toolbar .editor-icon-button {
+    min-width: 36px;
+    min-height: 36px;
+    touch-action: manipulation;
+  }
+}
+
+@media print {
+  .table-insert-guide-container,
+  .table-pop-toolbar,
+  .column-resize-handle,
+  .kdoc-table-guide-col-track,
+  .kdoc-table-guide-col-tray,
+  .kdoc-table-guide-row-tray {
+    display: none !important;
+  }
+}
 /* ── Partial: 06-classic-shell.css ───────────────────────────────────────────── */
 
 .kdoc-editor-shell[data-variant="classic"] {
@@ -7868,4 +8207,30 @@ button.block-fold-standalone:hover {
 .kdoc-classic-toolbar .editor-icon-button:disabled {
   opacity: 0.38;
   cursor: not-allowed;
+}
+
+/* M2.4 (#15): Mobile/touch ergonomics for classic shell toolbar. */
+@media (pointer: coarse), (max-width: 768px) {
+  .kdoc-classic-toolbar-row {
+    max-width: calc(100vw - 16px);
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+    touch-action: manipulation;
+  }
+
+  .kdoc-classic-toolbar button,
+  .kdoc-classic-toolbar .editor-icon-button {
+    min-width: 36px;
+    min-height: 36px;
+    touch-action: manipulation;
+  }
+}
+
+@media print {
+  .kdoc-classic-toolbar,
+  .kdoc-classic-contextual-slot {
+    display: none !important;
+  }
 }

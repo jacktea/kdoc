@@ -537,3 +537,32 @@
 .kdoc-columns-picker-grid button.kdoc-columns-picker-bar.is-active:hover {
   background: rgb(var(--kdoc-editor-accent-channels) / 0.45);
 }
+
+/* M2.4 (#15): Mobile/touch ergonomics for table toolbar & controls. */
+@media (pointer: coarse), (max-width: 768px) {
+  .table-pop-toolbar {
+    max-width: calc(100vw - 16px);
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+    touch-action: manipulation;
+  }
+
+  .table-pop-toolbar button,
+  .table-pop-toolbar .editor-icon-button {
+    min-width: 36px;
+    min-height: 36px;
+    touch-action: manipulation;
+  }
+}
+
+@media print {
+  .table-insert-guide-container,
+  .table-pop-toolbar,
+  .column-resize-handle,
+  .kdoc-table-guide-col-track,
+  .kdoc-table-guide-col-tray,
+  .kdoc-table-guide-row-tray {
+    display: none !important;
+  }
+}
