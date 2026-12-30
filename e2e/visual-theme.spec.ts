@@ -1,0 +1,195 @@
+import { expect, test } from "@playwright/test";
+import { waitForEditorReady } from "./helpers.ts";
+
+function parseRgbLuminance(color: string): number {
+  const match = color.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+  if (!match) {
+    throw new Error(`Unable to parse RGB color: ${color}`);
+  }
+  const r = Number(match[1]) / 255;
+  const g = Number(match[2]) / 255;
+  const b = Number(match[3]) / 255;
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+test.describe("Theme switching, print media, and Playground smoke @smoke", () => {
+  test("light/dark theme toggles luminance & CSS vars on Light DOM and Shadow DOM with zero round-trip drift @smoke", async ({
+    page,
+  }, testInfo) => {
+    await page.goto("/?e2e=theme-visual");
+    await waitForEditorReady(page);
+    await expect(
+      page.locator('[data-testid="wc-theme-editor"] .tiptap'),
+    ).toBeVisible();
+
+    const readThemeSnapshot = async () =>
+      page.evaluate(() => {
+        const shell = document.querySelector('[data-testid="e2e-shell"]');
+        const lightEditor = document.querySelector(
+          '[data-testid="e2e-light-dom-panel"] [data-kdoc-editor]',
+        );
+        const wcHost = document.querySelector(
+          '[data-testid="wc-theme-editor"]',
+        );
+        const shadowEditor =
+          wcHost?.shadowRoot?.querySelector("[data-kdoc-editor]") ?? null;
+        return {
+          shellBg: shell ? getComputedStyle(shell).backgroundColor : "",
+          lightBg: lightEditor
+            ? getComputedStyle(lightEditor).backgroundColor
+            : "",
+          lightVar: lightEditor
+            ? getComputedStyle(lightEditor)
+                .getPropertyValue("--kdoc-editor-page")
+                .trim()
+            : "",
+          shadowBg: shadowEditor
+            ? getComputedStyle(shadowEditor).backgroundColor
+            : "",
+          shadowVar: shadowEditor
+            ? getComputedStyle(shadowEditor)
+                .getPropertyValue("--kdoc-editor-page")
+                .trim()
+            : "",
+        };
+      });
+
+    const lightState1 = await readThemeSnapshot();
+    expect(parseRgbLuminance(lightState1.shellBg)).toBeGreaterThan(0.7);
+    expect(lightState1.lightVar).not.toBe("");
+    expect(lightState1.shadowVar).not.toBe("");
+
+    const captureCleanFullPage = async () => {
+      await page.mouse.move(0, 0);
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) => {
+            if (document.activeElement instanceof HTMLElement) {
+              document.activeElement.blur();
+            }
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+          }),
+      );
+      return page.screenshot({ fullPage: true, animations: "disabled" });
+    };
+
+    const light1Png = await captureCleanFullPage();
+    await testInfo.attach("theme-light-1", {
+      body: light1Png,
+      contentType: "image/png",
+    });
+
+    // Toggle to dark
+    const toggleBtn = page.locator('[data-testid="e2e-theme-toggle"]');
+    await toggleBtn.click();
+    await expect(page.locator('[data-testid="e2e-shell"]')).toHaveAttribute(
+      "data-theme",
+      "dark",
+    );
+
+    const darkState = await readThemeSnapshot();
+    expect(parseRgbLuminance(darkState.shellBg)).toBeLessThan(0.25);
+    expect(darkState.lightVar).not.toBe(lightState1.lightVar);
+    expect(darkState.shadowVar).not.toBe(lightState1.shadowVar);
+
+    const darkPng = await captureCleanFullPage();
+    await testInfo.attach("theme-dark", {
+      body: darkPng,
+      contentType: "image/png",
+    });
+    expect(Buffer.compare(light1Png, darkPng)).not.toBe(0);
+
+    // Toggle back to light: verify CSS vars & full-page pixels return cleanly with zero drift
+    await toggleBtn.click();
+    await expect(page.locator('[data-testid="e2e-shell"]')).toHaveAttribute(
+      "data-theme",
+      "light",
+    );
+
+    const lightState2 = await readThemeSnapshot();
+    expect(lightState2).toEqual(lightState1);
+
+    const light2Png = await captureCleanFullPage();
+    await testInfo.attach("theme-light-2", {
+      body: light2Png,
+      contentType: "image/png",
+    });
+    expect(Buffer.compare(light1Png, light2Png)).toBe(0);
+  });
+
+  test("print media hides editing chrome and expands collapsed details @smoke", async ({
+    page,
+  }, testInfo) => {
+    await page.goto("/?e2e=theme-visual");
+    await waitForEditorReady(page);
+
+    // Hover a paragraph so block handle mounts before switching to print media
+    await page.locator('[data-block-id="theme-p1"]').hover();
+
+    // Confirm details starts collapsed in screen media
+    const detailsEl = page.locator('[data-block-id="theme-details-print"]');
+    expect(
+      await detailsEl.evaluate((el) => (el as HTMLDetailsElement).open),
+    ).toBe(false);
+
+    await page.emulateMedia({ media: "print" });
+
+    // Editing chrome must be hidden in print media
+    await expect(page.locator(".e2e-toolbar")).toBeHidden();
+    const blockHandles = page.locator(".block-handle");
+    const handleCount = await blockHandles.count();
+    for (let i = 0; i < handleCount; i += 1) {
+      await expect(blockHandles.nth(i)).toBeHidden();
+    }
+
+    // Details body inside collapsed <details> must be rendered & visible in print media
+    const detailsBody = page.locator('[data-block-id="theme-details-body"]');
+    const bodyDisplay = await detailsBody.evaluate(
+      (el) => getComputedStyle(el.parentElement ?? el).display,
+    );
+    expect(bodyDisplay).toBe("block");
+    await expect(detailsBody).toBeVisible();
+    const detailsBodyBox = await detailsBody.boundingBox();
+    expect(detailsBodyBox?.height ?? 0).toBeGreaterThan(0);
+
+    const printPng = await page.screenshot({ fullPage: true });
+    await testInfo.attach("theme-print", {
+      body: printPng,
+      contentType: "image/png",
+    });
+  });
+
+  test("main Playground root loads cleanly without console errors or pageerrors @smoke", async ({
+    page,
+  }) => {
+    const pageErrors: string[] = [];
+    const consoleErrors: string[] = [];
+
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+    page.on("console", (msg) => {
+      if (msg.type() === "error") consoleErrors.push(msg.text());
+    });
+
+    await page.goto("/");
+    await expect(page.locator(".tiptap").first()).toBeVisible();
+
+    // Gracefully verify optional #17 testids if present
+    const navEditor = page.locator('[data-testid="pg-nav-editor"]');
+    if ((await navEditor.count()) > 0) {
+      await expect(navEditor).toBeVisible();
+    }
+    const themeToggle = page.locator('[data-testid="pg-theme-toggle"]');
+    if ((await themeToggle.count()) > 0) {
+      await expect(themeToggle).toBeVisible();
+    }
+
+    expect(
+      pageErrors,
+      `Unexpected page errors: ${pageErrors.join("; ")}`,
+    ).toEqual([]);
+    expect(
+      consoleErrors,
+      `Unexpected console errors: ${consoleErrors.join("; ")}`,
+    ).toEqual([]);
+  });
+});

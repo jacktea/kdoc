@@ -9,9 +9,20 @@ import { App } from "./App.tsx";
 
 const rootEl = document.getElementById("root");
 if (rootEl) {
-  createRoot(rootEl).render(
-    <StrictMode>
-      <App />
-    </StrictMode>,
-  );
+  const e2eScenario = new URLSearchParams(window.location.search).get("e2e");
+  if (e2eScenario) {
+    void import("./e2e/E2eHarness.tsx").then(({ E2eHarness }) => {
+      createRoot(rootEl).render(
+        <StrictMode>
+          <E2eHarness scenario={e2eScenario} />
+        </StrictMode>,
+      );
+    });
+  } else {
+    createRoot(rootEl).render(
+      <StrictMode>
+        <App />
+      </StrictMode>,
+    );
+  }
 }

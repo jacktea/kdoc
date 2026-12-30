@@ -1863,6 +1863,12 @@
     display: block !important;
   }
 
+  .kdoc-body details.kdoc-details::details-content {
+    display: block !important;
+    content-visibility: visible !important;
+    height: auto !important;
+  }
+
   .kdoc-body details.kdoc-details > summary.kdoc-details-summary {
     display: flex !important;
     align-items: center;

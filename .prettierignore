@@ -7,3 +7,6 @@ packages/kdoc-renderer/src/katexAssets.ts
 packages/kdoc-diff/src/web-component/shadowCss.ts
 packages/kdoc-editor/src/web-component/shadowCss.ts
 packages/kdoc-editor/src/core/styles.css
+playwright-report/
+test-results/
+blob-report/
