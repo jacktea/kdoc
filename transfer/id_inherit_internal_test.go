@@ -6,6 +6,7 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"sort"
 	"testing"
@@ -177,6 +178,9 @@ func TestStreamingCanonicalSignatureByteExactParity(t *testing.T) {
 		name string
 		node map[string]any
 		want string // optional independent golden literal
+		// semanticParityOnly avoids byte-for-byte comparison against encoding/json
+		// where Go <=1.25 escapes invalid UTF-8 as \ufffd while Go 1.26+ emits UTF-8 U+FFFD (\xef\xbf\xbd).
+		semanticParityOnly bool
 	}{
 		{
 			name: "nil-map",
@@ -205,6 +209,8 @@ func TestStreamingCanonicalSignatureByteExactParity(t *testing.T) {
 					map[string]any{"type": "text", "text": "a\xffb"},
 				},
 			},
+			want:               "{\"content\":[{\"text\":\"a\ufffdb\",\"type\":\"text\"}],\"type\":\"paragraph\"}",
+			semanticParityOnly: true,
 		},
 		{
 			name: "merged-runs-dedup-and-sorted-marks",
@@ -348,7 +354,18 @@ func TestStreamingCanonicalSignatureByteExactParity(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			got := canonicalInheritSignature(tc.node)
 			want := refSig(tc.node)
-			if got != want {
+			if tc.semanticParityOnly {
+				var gotVal, wantVal any
+				if err := json.Unmarshal([]byte(got), &gotVal); err != nil {
+					t.Fatalf("got invalid JSON %q: %v", got, err)
+				}
+				if err := json.Unmarshal([]byte(want), &wantVal); err != nil {
+					t.Fatalf("want invalid JSON %q: %v", want, err)
+				}
+				if !reflect.DeepEqual(gotVal, wantVal) {
+					t.Fatalf("signature semantic mismatch vs json.Marshal:\ngot:  %s\nwant: %s", got, want)
+				}
+			} else if got != want {
 				t.Fatalf("signature mismatch vs json.Marshal:\ngot:  %s\nwant: %s", got, want)
 			}
 			if tc.want != "" && got != tc.want {

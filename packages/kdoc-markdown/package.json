@@ -1,6 +1,9 @@
 {
   "name": "@jacktea/kdoc-markdown",
   "version": "0.0.3",
+  "engines": {
+    "node": ">=20.19.0"
+  },
   "type": "module",
   "types": "./dist/index.d.ts",
   "files": [
@@ -19,13 +22,17 @@
     "./containers": {
       "types": "./dist/containers.d.ts",
       "import": "./dist/containers.js"
+    },
+    "./parser": {
+      "types": "./dist/parser.d.ts",
+      "import": "./dist/parser.js"
     }
   },
   "scripts": {
     "lint": "prettier --check package.json tsconfig.json src tests README.md && tsc --noEmit",
     "format": "prettier --write package.json tsconfig.json src tests README.md",
     "build": "tsc",
-    "test": "node --experimental-strip-types --test tests/*.test.ts"
+    "test": "node ../../scripts/run-ts-tests.mjs tests/*.test.ts"
   },
   "devDependencies": {
     "@types/node": "24.19.2",
@@ -40,5 +47,9 @@
     "type": "git",
     "url": "https://github.com/jacktea/kdoc.git",
     "directory": "packages/kdoc-markdown"
+  },
+  "dependencies": {
+    "markdown-it": "^15.2.2",
+    "yaml": "^2.9.1"
   }
 }

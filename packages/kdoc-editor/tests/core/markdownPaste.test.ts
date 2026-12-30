@@ -89,3 +89,54 @@ test("markdown images with http(s) and data URIs are recognized and converted to
     "![恶意](javascript:alert(1))",
   );
 });
+
+test("markdownToHtml reuses official parser for alerts, columns, highlights, and raw HTML stripping", () => {
+  const md = [
+    "> [!WARNING]",
+    "> 注意限流",
+    "",
+    ":::columns{gap=16}",
+    ":::column{width=40}",
+    "左栏 ==高亮==",
+    ":::",
+    ":::column{width=60}",
+    "右栏",
+    ":::",
+    ":::",
+    "",
+    "<script>alert(1)</script>",
+  ].join("\n");
+  assert.equal(looksLikeMarkdown(md), true);
+  const html = markdownToHtml(md);
+  assert.ok(html);
+  assert.match(html, /<aside data-kind="warning"><p>注意限流<\/p><\/aside>/);
+  assert.match(html, /<div class="kdoc-columns" data-gap="16">/);
+  assert.match(html, /<div class="kdoc-column" data-column-width="40">/);
+  assert.match(html, /<mark>高亮<\/mark>/);
+  assert.doesNotMatch(html, /<script/i);
+});
+
+test("looksLikeMarkdown recognizes kdoc://asset/, docfabric://asset/, and tight ==highlight== without false positives", () => {
+  assert.equal(looksLikeMarkdown("![diagram](kdoc://asset/asset_123)"), true);
+  assert.equal(
+    looksLikeMarkdown("![diagram](docfabric://asset/asset_456)"),
+    true,
+  );
+  assert.equal(looksLikeMarkdown("这里是 ==重要== 内容"), true);
+  assert.equal(looksLikeMarkdown("==x=="), true);
+  assert.equal(looksLikeMarkdown("a == b"), false);
+  assert.equal(looksLikeMarkdown("== spaced =="), false);
+  assert.equal(looksLikeMarkdown("a === b"), false);
+
+  const assetHtml = markdownToHtml("![diagram](kdoc://asset/asset_123)");
+  assert.ok(assetHtml);
+  assert.equal(assetHtml, '<img data-asset-id="asset_123" alt="diagram">');
+
+  const dfAssetHtml = markdownToHtml("![diagram](docfabric://asset/asset_456)");
+  assert.ok(dfAssetHtml);
+  assert.equal(dfAssetHtml, '<img data-asset-id="asset_456" alt="diagram">');
+
+  const hlHtml = markdownToHtml("这里是 ==重要== 内容");
+  assert.ok(hlHtml);
+  assert.match(hlHtml, /<mark>重要<\/mark>/);
+});

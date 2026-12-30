@@ -4,16 +4,14 @@ import { Window } from "happy-dom";
 import * as React from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import {
-  createExternalUrlResourceAdapter,
-  createHostUploadResourceAdapter,
-  createInlineBase64ResourceAdapter,
-} from "../../dist/index.js";
 import type { KdocEditorHandle } from "../../dist/react/KdocEditor.js";
 import type { KdocHtmlImportWarning } from "../../dist/index.js";
 
 let win: Window;
-let KdocEditor: typeof import("../../dist/react/KdocEditor.js").KdocEditor;
+let KdocEditor: typeof import("../../dist/index.js").KdocEditor;
+let createExternalUrlResourceAdapter: typeof import("../../dist/index.js").createExternalUrlResourceAdapter;
+let createHostUploadResourceAdapter: typeof import("../../dist/index.js").createHostUploadResourceAdapter;
+let createInlineBase64ResourceAdapter: typeof import("../../dist/index.js").createInlineBase64ResourceAdapter;
 
 const savedGlobals = new Map<string, PropertyDescriptor | undefined>();
 
@@ -71,7 +69,12 @@ before(async () => {
     writable: true,
     value: true,
   });
-  ({ KdocEditor } = await import("../../dist/react/KdocEditor.js"));
+  ({
+    KdocEditor,
+    createExternalUrlResourceAdapter,
+    createHostUploadResourceAdapter,
+    createInlineBase64ResourceAdapter,
+  } = await import("../../dist/index.js"));
 });
 
 const flushTimers = () => new Promise<void>((r) => setTimeout(r, 40));
@@ -133,6 +136,10 @@ describe("KdocEditor standalone zero-config, valueFormat codecs, and slot degrad
             },
           }),
         );
+      });
+
+      await act(async () => {
+        await flushTimers();
       });
 
       assert.equal(readyCalled, true);

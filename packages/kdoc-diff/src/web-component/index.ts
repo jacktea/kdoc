@@ -2,7 +2,6 @@
 // 零 React、零外部 CSS 污染：全部对比交互、全屏、折叠、大纲与自定义事件在 Shadow Root 内闭合。
 import { ensureKdocKatexFonts } from "@jacktea/kdoc-renderer";
 import type {
-  KdocHtmlImportWarning,
   KdocImageSourceMode,
   KdocResourceAdapter,
 } from "@jacktea/kdoc-renderer";
@@ -13,6 +12,7 @@ import type {
 } from "../core/diffRender.ts";
 import type { DiffPreviewHostInput } from "../core/resourceResolve.ts";
 import type {
+  KdocDiffImportWarning,
   KdocDiffInteractionMode,
   KdocDiffMergeChoice,
   KdocDiffMergeDecisions,
@@ -412,7 +412,7 @@ export class KdocDiffElement extends BaseHTMLElement {
       },
       onImportWarnings: (
         side: "left" | "right",
-        warnings: readonly KdocHtmlImportWarning[],
+        warnings: readonly KdocDiffImportWarning[],
       ) => {
         this.emitEvent("kdoc-diff-import-warnings", { side, warnings });
       },

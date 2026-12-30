@@ -113,15 +113,19 @@ export {
   attachKdocMermaid,
   canonicalMermaidCode,
   detectMermaidDiagramType,
+  getRegisteredMermaidLoader,
   hashMermaidCodeSha256,
   mountSanitizedMermaidSvg,
+  registerMermaidLoader,
   renderMermaidInBrowser,
   renderMermaidToHtml,
   renderMermaidToPng,
   sanitizeMermaidSvg,
 } from "./mermaid.ts";
 export type {
+  MermaidApiLike,
   MermaidDiagramTypeInfo,
+  MermaidLoader,
   MermaidPngResult,
   MermaidRenderResult,
 } from "./mermaid.ts";

@@ -428,3 +428,6 @@ export function tiptapToKdoc(input: unknown): AdapterResult<KDocDocument> {
     ? { ok: false, issues }
     : { ok: true, value: value as unknown as KDocDocument };
 }
+
+export * from "./patch.ts";
+export * from "./extract.ts";

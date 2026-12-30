@@ -7,6 +7,7 @@
 // Progressive browser path: extended Mermaid diagram types (pie, gantt, mindmap,
 // gitGraph, timeline, etc.) or syntax variants fall back to `mermaid` dynamically
 // in the browser via `attachKdocMermaid` / `renderMermaidInBrowser`.
+import { sha256Hex } from "@jacktea/kdoc-markdown";
 import { renderMermaidSVG } from "beautiful-mermaid";
 
 export interface MermaidDiagramTypeInfo {
@@ -15,6 +16,15 @@ export interface MermaidDiagramTypeInfo {
   labelEn: string;
   coreSupported: boolean;
 }
+
+export interface MermaidApiLike {
+  initialize: (config: Record<string, unknown>) => void;
+  render: (id: string, code: string) => Promise<{ svg: string }>;
+}
+
+export type MermaidLoader = () => Promise<
+  MermaidApiLike | { default?: MermaidApiLike }
+>;
 
 export interface MermaidRenderResult {
   ok: boolean;
@@ -39,81 +49,6 @@ export function canonicalMermaidCode(code: string): string {
   return (typeof code === "string" ? code : "").replace(/\r\n?/g, "\n").trim();
 }
 
-const SHA256_K = new Uint32Array([
-  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1,
-  0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
-  0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,
-  0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147,
-  0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
-  0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
-  0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a,
-  0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
-  0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
-]);
-
-/** Pure-JS SHA-256 fallback for plain HTTP LAN origins where crypto.subtle is unavailable. */
-function sha256HexFallback(bytes: Uint8Array): string {
-  const rotr = (x: number, n: number) => (x >>> n) | (x << (32 - n));
-  const paddedLen = Math.ceil((bytes.length + 9) / 64) * 64;
-  const padded = new Uint8Array(paddedLen);
-  padded.set(bytes);
-  padded[bytes.length] = 0x80;
-  const view = new DataView(padded.buffer);
-  const bitLen = bytes.length * 8;
-  view.setUint32(paddedLen - 8, Math.floor(bitLen / 0x100000000), false);
-  view.setUint32(paddedLen - 4, bitLen >>> 0, false);
-
-  const hash = new Uint32Array([
-    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c,
-    0x1f83d9ab, 0x5be0cd19,
-  ]);
-  const w = new Uint32Array(64);
-
-  for (let offset = 0; offset < paddedLen; offset += 64) {
-    for (let i = 0; i < 16; i++) {
-      w[i] = view.getUint32(offset + i * 4, false);
-    }
-    for (let i = 16; i < 64; i++) {
-      const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
-      const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
-      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
-    }
-
-    let [a, b, c, d, e, f, g, h] = hash;
-    for (let i = 0; i < 64; i++) {
-      const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
-      const ch = (e & f) ^ (~e & g);
-      const temp1 = (h + S1 + ch + SHA256_K[i] + w[i]) | 0;
-      const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
-      const maj = (a & b) ^ (a & c) ^ (b & c);
-      const temp2 = (S0 + maj) | 0;
-      h = g;
-      g = f;
-      f = e;
-      e = (d + temp1) | 0;
-      d = c;
-      c = b;
-      b = a;
-      a = (temp1 + temp2) | 0;
-    }
-
-    hash[0] = (hash[0] + a) | 0;
-    hash[1] = (hash[1] + b) | 0;
-    hash[2] = (hash[2] + c) | 0;
-    hash[3] = (hash[3] + d) | 0;
-    hash[4] = (hash[4] + e) | 0;
-    hash[5] = (hash[5] + f) | 0;
-    hash[6] = (hash[6] + g) | 0;
-    hash[7] = (hash[7] + h) | 0;
-  }
-
-  return Array.from(hash, (v) => (v >>> 0).toString(16).padStart(8, "0")).join(
-    "",
-  );
-}
-
 export async function hashMermaidCodeSha256(code: string): Promise<string> {
   const canonical = canonicalMermaidCode(code);
   const bytes = new TextEncoder().encode(canonical);
@@ -123,7 +58,7 @@ export async function hashMermaidCodeSha256(code: string): Promise<string> {
       b.toString(16).padStart(2, "0"),
     ).join("");
   }
-  return sha256HexFallback(bytes);
+  return sha256Hex(bytes);
 }
 
 const DIAGRAM_TYPES: ReadonlyArray<{
@@ -1025,13 +960,85 @@ export function renderMermaidToHtml(code: string): MermaidRenderResult {
   }
 }
 
+let registeredMermaidLoader: MermaidLoader | null = null;
+let mermaidInitApi: MermaidApiLike | null = null;
 let mermaidInitTheme: string | null = null;
 
-async function getBrowserMermaid(dark: boolean) {
-  const mod = await import("mermaid");
-  const api = mod.default;
+/**
+ * Register a host-provided loader for optional `mermaid` (used for extended
+ * diagram types such as pie/gantt/mindmap/gitGraph). Passing `null`/`undefined`
+ * clears the registration and falls back to dynamic `import("mermaid")` when
+ * installed as an optional peer dependency.
+ */
+export function registerMermaidLoader(
+  loader: MermaidLoader | null | undefined,
+): void {
+  registeredMermaidLoader = loader ?? null;
+  mermaidInitApi = null;
+  mermaidInitTheme = null;
+}
+
+export function getRegisteredMermaidLoader(): MermaidLoader | null {
+  return registeredMermaidLoader;
+}
+
+function unwrapMermaidApi(
+  raw: MermaidApiLike | { default?: MermaidApiLike } | null | undefined,
+): MermaidApiLike | null {
+  if (!raw || typeof raw !== "object") return null;
+  if ("default" in raw && raw.default && typeof raw.default === "object") {
+    return raw.default;
+  }
+  return raw as MermaidApiLike;
+}
+
+async function loadDefaultMermaid(): Promise<MermaidApiLike> {
+  // Use a non-literal specifier plus @vite-ignore so bundlers do not fail or
+  // eagerly pull optional peer dependency `mermaid` when absent.
+  const specifier = "mermaid";
+  let mod: unknown;
+  try {
+    mod = await import(/* @vite-ignore */ specifier);
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    throw new Error(
+      `Optional peer dependency "mermaid" is unavailable (${detail}). Install "mermaid" or call registerMermaidLoader().`,
+    );
+  }
+  const api = unwrapMermaidApi(
+    mod as MermaidApiLike | { default?: MermaidApiLike } | null | undefined,
+  );
+  if (
+    !api ||
+    typeof api.initialize !== "function" ||
+    typeof api.render !== "function"
+  ) {
+    throw new Error(
+      'Optional peer dependency "mermaid" did not export a valid API. Install "mermaid" or call registerMermaidLoader().',
+    );
+  }
+  return api;
+}
+
+async function getBrowserMermaid(
+  dark: boolean,
+  loaderOverride?: MermaidLoader,
+): Promise<MermaidApiLike> {
+  const loader = loaderOverride ?? registeredMermaidLoader;
+  const api = loader
+    ? unwrapMermaidApi(await loader())
+    : await loadDefaultMermaid();
+  if (
+    !api ||
+    typeof api.initialize !== "function" ||
+    typeof api.render !== "function"
+  ) {
+    throw new Error(
+      "Mermaid loader did not return a valid API with initialize() and render().",
+    );
+  }
   const theme = dark ? "dark" : "default";
-  if (mermaidInitTheme !== theme) {
+  if (mermaidInitApi !== api || mermaidInitTheme !== theme) {
     api.initialize({
       startOnLoad: false,
       securityLevel: "strict",
@@ -1040,6 +1047,7 @@ async function getBrowserMermaid(dark: boolean) {
       theme,
       fontFamily: "var(--kdoc-font, system-ui, -apple-system, sans-serif)",
     });
+    mermaidInitApi = api;
     mermaidInitTheme = theme;
   }
   return api;
@@ -1047,12 +1055,13 @@ async function getBrowserMermaid(dark: boolean) {
 
 /**
  * Browser-capable Mermaid renderer: uses synchronous `beautiful-mermaid` first,
- * and falls back to official `mermaid.render()` in real browser DOMs for
- * extended diagram types (pie/gantt/mindmap/gitGraph) or complex syntax.
+ * and falls back to an injected loader or optional peer `mermaid.render()` in
+ * real browser DOMs for extended diagram types (pie/gantt/mindmap/gitGraph) or
+ * complex syntax.
  */
 export async function renderMermaidInBrowser(
   code: string,
-  options: { dark?: boolean } = {},
+  options: { dark?: boolean; mermaidLoader?: MermaidLoader } = {},
 ): Promise<MermaidRenderResult> {
   const sync = renderMermaidToHtml(code);
   if (sync.ok && sync.svg) {
@@ -1066,7 +1075,10 @@ export async function renderMermaidInBrowser(
     return sync;
   }
   try {
-    const api = await getBrowserMermaid(Boolean(options.dark));
+    const api = await getBrowserMermaid(
+      Boolean(options.dark),
+      options.mermaidLoader,
+    );
     svgCounter += 1;
     const renderId = `kdoc-mermaid-svg-${shortCodeHash(source)}-${svgCounter}`;
     const result = await api.render(renderId, source);
@@ -1216,7 +1228,11 @@ async function svgToPngBase64(
  */
 export async function renderMermaidToPng(
   code: string,
-  options: { scale?: number; maxWidthPx?: number } = {},
+  options: {
+    scale?: number;
+    maxWidthPx?: number;
+    mermaidLoader?: MermaidLoader;
+  } = {},
 ): Promise<MermaidPngResult> {
   const source = canonicalMermaidCode(code);
   const diagramType = detectMermaidDiagramType(source);
@@ -1268,7 +1284,7 @@ export async function renderMermaidToPng(
 
   if (!svg) {
     try {
-      const api = await getBrowserMermaid(false);
+      const api = await getBrowserMermaid(false, options.mermaidLoader);
       svgCounter += 1;
       const renderId = `kdoc-mermaid-export-${shortCodeHash(source)}-${svgCounter}`;
       const rendered = await api.render(renderId, source);
@@ -1318,7 +1334,7 @@ export async function renderMermaidToPng(
  */
 export function attachKdocMermaid(
   root: ParentNode | null | undefined,
-  options: { includeEditorNodes?: boolean } = {},
+  options: { includeEditorNodes?: boolean; mermaidLoader?: MermaidLoader } = {},
 ): () => void {
   if (!root || typeof document === "undefined") return () => {};
   const candidates = Array.from(
@@ -1340,6 +1356,7 @@ export function attachKdocMermaid(
       if (!code.trim()) continue;
       const res = await renderMermaidInBrowser(code, {
         dark: isElementDark(el),
+        mermaidLoader: options.mermaidLoader,
       });
       if (cancelled || !el.isConnected) return;
       const renderHost = el.querySelector<HTMLElement>(".kdoc-mermaid-render");

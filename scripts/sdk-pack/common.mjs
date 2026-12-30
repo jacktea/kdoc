@@ -13,23 +13,56 @@ export const SDK_PACKAGES = [
 ];
 
 /**
+ * Quote a single argument for Windows cmd.exe when launching .cmd shims.
+ *
+ * @param {string} arg
+ */
+function quoteWindowsArg(arg) {
+  if (!/[\s"&|<>^()]/.test(arg)) return arg;
+  return `"${arg.replace(/"/g, '\\"')}"`;
+}
+
+/**
+ * Resolve pnpm/npm commands to Windows `.cmd` shims with safe cmd.exe quoting.
+ *
+ * @param {string} cmd
+ * @param {string[]} args
+ */
+export function resolveCommand(cmd, args) {
+  const isWinCmd =
+    process.platform === "win32" && (cmd === "pnpm" || cmd === "npm");
+  return {
+    cmd: isWinCmd ? `${cmd}.cmd` : cmd,
+    args: isWinCmd ? args.map(quoteWindowsArg) : args,
+    shell: isWinCmd,
+  };
+}
+
+/**
  * @param {string} cmd
  * @param {string[]} args
  * @param {string} cwd
+ * @param {{ stdio?: "pipe" | "inherit" }} [options]
  */
-export function runCommand(cmd, args, cwd) {
-  const res = spawnSync(cmd, args, {
+export function runCommand(cmd, args, cwd, options = {}) {
+  const resolved = resolveCommand(cmd, args);
+  const stdio = options.stdio ?? "pipe";
+  const res = spawnSync(resolved.cmd, resolved.args, {
     cwd,
     encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
+    stdio: stdio === "inherit" ? "inherit" : ["ignore", "pipe", "pipe"],
+    ...(resolved.shell ? { shell: true } : {}),
   });
   if (res.status !== 0) {
-    const detail = [res.stdout, res.stderr].filter(Boolean).join("\n");
+    const detail =
+      stdio === "inherit"
+        ? ""
+        : `:\n${[res.stdout, res.stderr].filter(Boolean).join("\n")}`;
     throw new Error(
-      `Command failed (${cmd} ${args.join(" ")}) in ${cwd}:\n${detail}`,
+      `Command failed (${cmd} ${args.join(" ")}) in ${cwd}${detail}`,
     );
   }
-  return res.stdout.trim();
+  return stdio === "inherit" ? "" : (res.stdout ?? "").trim();
 }
 
 /** @param {string} filePath */

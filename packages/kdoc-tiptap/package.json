@@ -1,6 +1,9 @@
 {
   "name": "@jacktea/kdoc-tiptap",
   "version": "0.0.3",
+  "engines": {
+    "node": ">=20.19.0"
+  },
   "type": "module",
   "types": "./dist/index.d.ts",
   "files": [
@@ -20,13 +23,24 @@
       "types": "./dist/compose.d.ts",
       "import": "./dist/compose.js"
     },
+    "./patch": {
+      "types": "./dist/patch.d.ts",
+      "import": "./dist/patch.js"
+    },
+    "./extract": {
+      "types": "./dist/extract.d.ts",
+      "import": "./dist/extract.js"
+    },
     "./schema.json": "./dist/schema.json"
+  },
+  "dependencies": {
+    "@jacktea/kdoc-markdown": "workspace:*"
   },
   "scripts": {
     "lint": "prettier --check package.json tsconfig.json src tests README.md && tsc --noEmit && node ../../scripts/kdoc-tiptap-codegen.mjs check",
     "format": "prettier --write package.json tsconfig.json src tests README.md",
     "build": "tsc && node ../../scripts/copy-kdoc-schema.mjs",
-    "test": "node --experimental-strip-types --test tests/*.test.ts"
+    "test": "node ../../scripts/run-ts-tests.mjs tests/*.test.ts"
   },
   "license": "AGPL-3.0-only",
   "publishConfig": {

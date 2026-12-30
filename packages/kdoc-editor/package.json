@@ -1,6 +1,9 @@
 {
   "name": "@jacktea/kdoc-editor",
   "version": "0.0.3",
+  "engines": {
+    "node": ">=20.19.0"
+  },
   "type": "module",
   "types": "./dist/index.d.ts",
   "files": [
@@ -37,10 +40,11 @@
     "lint": "node ../../scripts/generate-kdoc-editor-styles.mjs check && prettier --check package.json tsconfig.json src tests README.md && tsc --noEmit",
     "format": "prettier --write package.json tsconfig.json src tests README.md",
     "build": "tsc && node ../../scripts/build-kdoc-styles.mjs kdoc-editor",
-    "test": "tsc && node --experimental-strip-types --test tests/*.test.ts tests/core/*.test.ts tests/react/*.test.ts tests/vanilla/*.test.ts tests/web-component/*.test.ts"
+    "test": "tsc && node ../../scripts/run-ts-tests.mjs tests/*.test.ts tests/core/*.test.ts tests/react/*.test.ts tests/vanilla/*.test.ts tests/web-component/*.test.ts"
   },
   "dependencies": {
     "@jacktea/kdoc-diff": "workspace:*",
+    "@jacktea/kdoc-markdown": "workspace:*",
     "@jacktea/kdoc-renderer": "workspace:*",
     "@jacktea/kdoc-tiptap": "workspace:*",
     "@tiptap/core": "3.34.0",

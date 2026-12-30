@@ -2,11 +2,11 @@
 // Isolated consumer smoke test: packs the 5 @jacktea/kdoc-* tarballs, installs
 // them into a fresh tmpdir React 19 + Vite 8 + TypeScript project with zero
 // workspace links, and verifies tsc, vite build, subpath exports, and fonts.
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { runCommand } from "./sdk-pack/common.mjs";
 
 const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -19,10 +19,7 @@ const repoRoot = path.resolve(
  * @param {string} cwd
  */
 function run(cmd, args, cwd) {
-  const res = spawnSync(cmd, args, { cwd, stdio: "inherit" });
-  if (res.status !== 0) {
-    throw new Error(`Command failed (${cmd} ${args.join(" ")}) in ${cwd}`);
-  }
+  runCommand(cmd, args, cwd, { stdio: "inherit" });
 }
 
 const workRoot = fs.mkdtempSync(path.join(os.tmpdir(), "kdoc-smoke-pack-"));
@@ -202,11 +199,32 @@ try {
       `Expected KaTeX .woff2 font assets in consumer dist/assets, found: ${assets.join(", ")}`,
     );
   }
+  if (
+    fs.existsSync(path.join(appDir, "node_modules/mermaid")) ||
+    fs.existsSync(
+      path.join(
+        appDir,
+        "node_modules/@jacktea/kdoc-renderer/node_modules/mermaid",
+      ),
+    )
+  ) {
+    throw new Error(
+      "Expected optional peer dependency `mermaid` not to be installed in consumer node_modules.",
+    );
+  }
   const bundledFiles = assets.filter(
     (f) => f.endsWith(".js") || f.endsWith(".css"),
   );
   for (const name of bundledFiles) {
-    const text = fs.readFileSync(path.join(distAssetsDir, name), "utf8");
+    const fullPath = path.join(distAssetsDir, name);
+    const stat = fs.statSync(fullPath);
+    // Guard against accidentally pulling optional peer dependency `mermaid` (~2MB+).
+    if (name.endsWith(".js") && /mermaid/i.test(name) && stat.size > 300_000) {
+      throw new Error(
+        `Unexpected large mermaid bundle chunk in dist/assets/${name} (${stat.size} bytes); mermaid must stay optional.`,
+      );
+    }
+    const text = fs.readFileSync(fullPath, "utf8");
     if (text.includes("@docfabric/")) {
       throw new Error(
         `Found residual @docfabric/ reference in dist/assets/${name}`,
@@ -215,6 +233,18 @@ try {
     if (/"workspace:(?:\*|[\^~]?\d|\^|~|=)/.test(text)) {
       throw new Error(
         `Found residual workspace: protocol specifier in dist/assets/${name}`,
+      );
+    }
+  }
+  const jsAssetFiles = assets.filter((f) => f.endsWith(".js"));
+  for (const name of jsAssetFiles) {
+    const text = fs.readFileSync(path.join(distAssetsDir, name), "utf8");
+    if (
+      text.includes("mermaidAPI") &&
+      (text.includes("pieDiagram") || text.includes("ganttDiagram"))
+    ) {
+      throw new Error(
+        `Detected bundled official mermaid runtime inside dist/assets/${name}; mermaid must stay optional.`,
       );
     }
   }
@@ -237,7 +267,8 @@ try {
     }
   }
 
-  // Verify Node ESM import of schema.json & pure packages
+  // Verify Node ESM import of schema.json, pure packages, synchronous core
+  // Mermaid rendering without `mermaid`, and graceful extended-diagram fallback.
   run(
     "node",
     [
@@ -251,7 +282,12 @@ try {
         'if (schema.title !== "KDoc V1") throw new Error("unexpected schema.json");',
         'await import("@jacktea/kdoc-markdown");',
         'await import("@jacktea/kdoc-tiptap");',
-        'await import("@jacktea/kdoc-renderer");',
+        'const renderer = await import("@jacktea/kdoc-renderer");',
+        'const coreRes = renderer.renderMermaidToHtml("flowchart LR\\n  A --> B");',
+        'if (!coreRes.ok || !coreRes.svg.includes("<svg")) throw new Error("core flowchart failed without mermaid");',
+        'Object.defineProperty(globalThis, "document", { configurable: true, value: {} });',
+        'const extRes = await renderer.renderMermaidInBrowser(\'pie title Pets\\n  "Dogs" : 40\\n  "Cats" : 60\');',
+        'if (extRes.ok !== false || !extRes.error?.includes("registerMermaidLoader")) throw new Error("expected graceful degradation for extended mermaid diagram");',
         'await import("@jacktea/kdoc-diff/core");',
       ].join(""),
     ],

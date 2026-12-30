@@ -1,0 +1,30 @@
+{
+  "_comment": "Gzip level-9 budgets (+20% headroom rounded up to 128 B) for packages/*/dist excluding .d.ts and .map.",
+  "packages": {
+    "kdoc-markdown": {
+      "jsGzipBytes": 26752,
+      "cssGzipBytes": 0,
+      "totalGzipBytes": 26752
+    },
+    "kdoc-tiptap": {
+      "jsGzipBytes": 70912,
+      "cssGzipBytes": 0,
+      "totalGzipBytes": 70912
+    },
+    "kdoc-renderer": {
+      "jsGzipBytes": 417152,
+      "cssGzipBytes": 14592,
+      "totalGzipBytes": 431744
+    },
+    "kdoc-diff": {
+      "jsGzipBytes": 128128,
+      "cssGzipBytes": 21120,
+      "totalGzipBytes": 149248
+    },
+    "kdoc-editor": {
+      "jsGzipBytes": 603776,
+      "cssGzipBytes": 66432,
+      "totalGzipBytes": 670208
+    }
+  }
+}

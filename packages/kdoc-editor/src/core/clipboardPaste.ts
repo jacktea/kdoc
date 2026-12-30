@@ -7,6 +7,7 @@
 // 3. 再交给 ProseMirror schema 的 DOMParser，只有 KDoc 已注册的节点与
 //    mark 才会进入文档（未知标签、任意 HTML、外部图片均被丢弃）。
 // 因此支持的格式严格等于 KDoc 合同，不引入通用 HTML 存储。
+import { isValidKDocId } from "@jacktea/kdoc-markdown";
 import { DOMParser as PMDOMParser } from "@tiptap/pm/model";
 import type { Slice } from "@tiptap/pm/model";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
@@ -49,7 +50,6 @@ const DROP_BASE = [
   "template",
 ];
 
-const DROP_SELECTOR = [...DROP_BASE, "img"].join(",");
 const DROP_SELECTOR_KEEP_IMG = DROP_BASE.join(",");
 
 const SENTINEL_PREFIX = "\uE000KDOC_IMG:";
@@ -192,11 +192,34 @@ function sanitizeAttributes(root: ParentNode): void {
   });
 }
 
+function normalizeValidAssetId(el: Element): string | null {
+  const raw = (el.getAttribute("data-asset-id") ?? "").trim();
+  if (!raw || !isValidKDocId(raw)) {
+    if (el.getAttribute("data-asset-id") !== null) {
+      el.removeAttribute("data-asset-id");
+    }
+    return null;
+  }
+  return raw;
+}
+
 /** 过滤外部 HTML 中不可映射、可执行或越权的部分，返回 body 片段。 */
 export function sanitizeClipboardHtml(html: string): HTMLElement | null {
   if (!html.trim()) return null;
   const parsed = new DOMParser().parseFromString(html, "text/html");
-  parsed.querySelectorAll(DROP_SELECTOR).forEach((element) => element.remove());
+  parsed
+    .querySelectorAll(DROP_SELECTOR_KEEP_IMG)
+    .forEach((element) => element.remove());
+  parsed.querySelectorAll("img").forEach((img) => {
+    const assetId = normalizeValidAssetId(img);
+    if (assetId) {
+      img.setAttribute("data-asset-id", assetId);
+      img.removeAttribute("src");
+      img.removeAttribute("srcset");
+    } else {
+      img.remove();
+    }
+  });
   sanitizeAttributes(parsed);
   return parsed.body;
 }
@@ -222,6 +245,13 @@ export function sanitizeClipboardHtmlWithImages(
   const images: PastedExternalImage[] = [];
   const imgElements = Array.from(parsed.querySelectorAll("img"));
   for (const img of imgElements) {
+    const assetId = normalizeValidAssetId(img);
+    if (assetId) {
+      img.setAttribute("data-asset-id", assetId);
+      img.removeAttribute("src");
+      img.removeAttribute("srcset");
+      continue;
+    }
     if (images.length >= MAX_PASTE_EXTERNAL_IMAGES || isTrackingPixel(img)) {
       img.remove();
       continue;
