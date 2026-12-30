@@ -9,24 +9,23 @@ import (
 )
 
 func runExtract(env ioEnv, args []string) int {
+	jsonHint := hasJSONFlag(args)
 	fs := newFlagSet("extract", env.stderr)
 	only := fs.String("only", "all", "section to extract: all|plain|blocks|headings|links|assets|drawings")
 	drawingTextsPath := fs.String("drawing-texts", "", "JSON file mapping <drawingId>:<version> to searchable text")
 	jsonMode := fs.Bool("json", false, "output JSON")
 	pos, err := parseArgsInterspersed(fs, args)
 	if err != nil {
-		return handleFlagError(err)
+		return handleFlagError(env, jsonHint, err)
 	}
 	if len(pos) > 1 {
-		fmt.Fprintf(env.stderr, "kdoc extract: expected at most 1 input file, got %d\n", len(pos))
-		return exitUsage
+		return emitError(env, *jsonMode, "USAGE_ERROR", fmt.Sprintf("expected at most 1 input file, got %d", len(pos)), "", exitUsage)
 	}
 
 	switch *only {
 	case "all", "plain", "blocks", "headings", "links", "assets", "drawings":
 	default:
-		fmt.Fprintf(env.stderr, "kdoc extract: invalid --only %q (expected all|plain|blocks|headings|links|assets|drawings)\n", *only)
-		return exitUsage
+		return emitError(env, *jsonMode, "USAGE_ERROR", fmt.Sprintf("invalid --only %q (expected all|plain|blocks|headings|links|assets|drawings)", *only), "", exitUsage)
 	}
 
 	inputPath := "-"

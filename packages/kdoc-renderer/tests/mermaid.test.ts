@@ -4,6 +4,7 @@ import { Window } from "happy-dom";
 import {
   attachKdocMermaid,
   getRegisteredMermaidLoader,
+  hashMermaidCodeSha256,
   registerMermaidLoader,
   renderMermaidInBrowser,
   renderMermaidToHtml,
@@ -146,4 +147,25 @@ test("attachKdocMermaid hydrates pending blocks using injected mermaidLoader", a
   assert.equal(block.hasAttribute("data-mermaid-error"), false);
   assert.match(block.innerHTML, /<title>hydrated<\/title>/);
   assert.equal(stub.initCalls.length, 1);
+});
+
+test("hashMermaidCodeSha256 fallback matches Web Crypto digest when crypto.subtle is unavailable", async () => {
+  const sample = "flowchart LR\r\n  A --> B  ";
+  const expected = await hashMermaidCodeSha256(sample);
+  const origCryptoDesc = Object.getOwnPropertyDescriptor(globalThis, "crypto");
+  Object.defineProperty(globalThis, "crypto", {
+    configurable: true,
+    value: undefined,
+  });
+  try {
+    const fallback = await hashMermaidCodeSha256(sample);
+    assert.equal(fallback, expected);
+    assert.match(fallback, /^[0-9a-f]{64}$/);
+  } finally {
+    if (origCryptoDesc) {
+      Object.defineProperty(globalThis, "crypto", origCryptoDesc);
+    } else {
+      Reflect.deleteProperty(globalThis, "crypto");
+    }
+  }
 });

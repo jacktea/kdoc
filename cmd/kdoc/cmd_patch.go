@@ -24,6 +24,7 @@ type patchErrorDetail struct {
 }
 
 func runPatch(env ioEnv, args []string) int {
+	jsonHint := hasJSONFlag(args)
 	fs := newFlagSet("patch", env.stderr)
 	var opsPath string
 	var output string
@@ -34,15 +35,13 @@ func runPatch(env ioEnv, args []string) int {
 	jsonMode := fs.Bool("json", false, "output JSON envelope")
 	pos, err := parseArgsInterspersed(fs, args)
 	if err != nil {
-		return handleFlagError(err)
+		return handleFlagError(env, jsonHint, err)
 	}
 	if len(pos) > 1 {
-		fmt.Fprintf(env.stderr, "kdoc patch: expected at most 1 input file, got %d\n", len(pos))
-		return exitUsage
+		return emitError(env, *jsonMode, "USAGE_ERROR", fmt.Sprintf("expected at most 1 input file, got %d", len(pos)), "", exitUsage)
 	}
 	if opsPath == "" {
-		fmt.Fprintln(env.stderr, "kdoc patch: --ops is required")
-		return exitUsage
+		return emitError(env, *jsonMode, "USAGE_ERROR", "--ops is required", "", exitUsage)
 	}
 
 	inputPath := "-"
@@ -50,16 +49,13 @@ func runPatch(env ioEnv, args []string) int {
 		inputPath = pos[0]
 	}
 	if inputPath == "-" && opsPath == "-" {
-		fmt.Fprintln(env.stderr, "kdoc patch: cannot read both document and --ops from stdin")
-		return exitUsage
+		return emitError(env, *jsonMode, "USAGE_ERROR", "cannot read both document and --ops from stdin", "", exitUsage)
 	}
 	if *inPlace && inputPath == "-" {
-		fmt.Fprintln(env.stderr, "kdoc patch: --in-place requires an input file path")
-		return exitUsage
+		return emitError(env, *jsonMode, "USAGE_ERROR", "--in-place requires an input file path", "", exitUsage)
 	}
 	if *inPlace && output != "" {
-		fmt.Fprintln(env.stderr, "kdoc patch: --in-place cannot be combined with --output")
-		return exitUsage
+		return emitError(env, *jsonMode, "USAGE_ERROR", "--in-place cannot be combined with --output", "", exitUsage)
 	}
 
 	docRaw, err := readInput(env, inputPath)

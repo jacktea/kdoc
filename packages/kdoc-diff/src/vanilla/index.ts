@@ -4,7 +4,6 @@
 import {
   attachKdocMermaid,
   escapeHtml,
-  type KdocHtmlImportWarning,
   type KdocImageSourceMode,
   type KdocResourceAdapter,
 } from "@jacktea/kdoc-renderer";
@@ -27,6 +26,7 @@ import {
 } from "../core/keyboardGuards.ts";
 import type { DiffPreviewHostInput } from "../core/resourceResolve.ts";
 import type {
+  KdocDiffImportWarning,
   KdocDiffInteractionMode,
   KdocDiffMergeChoice,
   KdocDiffMergeDecisions,
@@ -71,7 +71,7 @@ export interface MountKdocDiffOptions {
   theme?: KdocDiffTheme;
   onImportWarnings?: (
     side: "left" | "right",
-    warnings: readonly KdocHtmlImportWarning[],
+    warnings: readonly KdocDiffImportWarning[],
   ) => void;
   className?: string;
 }

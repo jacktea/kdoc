@@ -43,12 +43,12 @@
 
 为区分仓库当前配置与对外承诺的目标策略，记录如下：
 
-| 运行时 | 目标最低支持版本（政策承诺，由 [#8](https://github.com/jacktea/kdoc/issues/8) 落地） | 当前仓库现状（本 ADR 合入时） |
+| 运行时 | 目标最低支持版本（政策承诺，由 [#8](https://github.com/jacktea/kdoc/issues/8) 落地） | 当前仓库现状（M1.1 合入后同步） |
 | --- | --- | --- |
-| Node.js | `>=20.19.0`（覆盖 Node 20 / 22 / 24 LTS） | 根 `package.json` `engines.node` 为 `>=24 <25`，`.node-version` 固定为 `24.12.0` |
-| Go | `go 1.24`（与直接依赖 `golang.org/x/image v0.34.0` 的 `go 1.24.0` 对齐） | `go.mod` 为 `go 1.27.0`，`.go-version` 固定为 `1.27.5` |
+| Node.js | `>=20.19.0`（覆盖 Node 20 / 22 / 24 LTS） | 根 `package.json` 及 5 个 SDK 包 `engines.node` 已更新为 `>=20.19.0`，`.node-version` 固定为 `24.12.0` |
+| Go | `go 1.24`（与直接依赖 `golang.org/x/image v0.34.0` 的 `go 1.24.0` 对齐） | `go.mod` 已更新为 `go 1.24.0`，`.go-version` 固定为 `1.27.5` |
 
-> 本 ADR 仅固化策略口径，实际修改 `go.mod`、`package.json` 的 `engines` 与 CI 版本矩阵属于 M1.1（[#8](https://github.com/jacktea/kdoc/issues/8)）范围。
+> M1.1（[#8](https://github.com/jacktea/kdoc/issues/8)）已将 `go.mod`、`engines.node` 与跨平台 CI 矩阵同步对齐至上述最低支持版本策略。
 
 ### 3. 多包 Lockstep 发版治理（方案 3A）
 
@@ -96,13 +96,14 @@
 | --- | --- | --- | --- | --- |
 | `@jacktea/kdoc-workspace`（根） | `devDependencies` | `@types/node` (`24.19.2`), `@vitejs/plugin-react` (`6.3.0`), `ajv` (`8.17.1`), `prettier` (`3.10.1`), `react` (`19.3.1`), `react-dom` (`19.3.1`), `vite` (`8.3.8`) | `MIT` | 兼容（仅开发期） |
 | `@jacktea/kdoc-workspace`（根） | `devDependencies` | `typescript` (`5.9.3`) | `Apache-2.0` | 兼容（仅开发期） |
-| `@jacktea/kdoc-markdown` | `dependencies` | 无 | — | — |
+| `@jacktea/kdoc-markdown` | `dependencies` | `markdown-it` (`15.2.2`, 声明 `^15.2.2`) | `MIT` | 兼容 |
+| `@jacktea/kdoc-markdown` | `dependencies` | `yaml` (`2.9.1`, 声明 `^2.9.1`) | `ISC` | 兼容 |
 | `@jacktea/kdoc-markdown` | `devDependencies` | `@types/node` (`24.19.2`), `prettier` (`3.10.1`), `typescript` (`5.9.3`) | `MIT` / `Apache-2.0` | 兼容（仅开发期） |
 | `@jacktea/kdoc-tiptap` | 全部 | 无外部依赖 | — | — |
 | `@jacktea/kdoc-renderer` | `dependencies` | `@jacktea/kdoc-markdown` (`workspace:*`) | `AGPL-3.0-only` | 内部包 |
 | `@jacktea/kdoc-renderer` | `dependencies` | `beautiful-mermaid` (`1.1.3`) | `MIT` | 直接许可兼容；**但其传递依赖 `elkjs@0.11.1` 见下节风险** |
 | `@jacktea/kdoc-renderer` | `dependencies` | `katex` (`0.19.4`, 声明 `^0.19.1`) | `MIT` | 兼容 |
-| `@jacktea/kdoc-renderer` | `dependencies` | `mermaid` (`12.4.0`) | `MIT` | 直接许可兼容；传递依赖见下节 |
+| `@jacktea/kdoc-renderer` | `peerDependencies`（可选） | `mermaid`（声明 `>=11 <13`，原核查基线 `12.4.0`） | `MIT` | 直接许可兼容；传递依赖见下节 |
 | `@jacktea/kdoc-renderer` | `dependencies` | `prismjs` (`1.30.0`) | `MIT` | 兼容 |
 | `@jacktea/kdoc-renderer` | `devDependencies` | `@types/katex` (`0.16.8`), `happy-dom` (`21.0.4`) | `MIT` | 兼容（仅开发期） |
 | `@jacktea/kdoc-diff` | `dependencies` | `@jacktea/kdoc-markdown`, `@jacktea/kdoc-renderer`, `@jacktea/kdoc-tiptap` (`workspace:*`) | `AGPL-3.0-only` | 内部包 |
@@ -122,7 +123,7 @@
 | 传递依赖 | 引入路径 | 许可证（实测） | 评估与后续动作 |
 | --- | --- | --- | --- |
 | `elkjs@0.11.1` | `@jacktea/kdoc-renderer` → `beautiful-mermaid@1.1.3`（运行时 `dependencies`） | `EPL-2.0` | **潜在不兼容风险**：纯 `EPL-2.0`（无 GPL Secondary License）通常被 FSF 视为与 `GPL-3.0` / `AGPL-3.0` 不兼容。须在后续依赖治理（可结合 [#8](https://github.com/jacktea/kdoc/issues/8)）评估升级/覆盖至 `elkjs@0.12.2+` 或替换为兼容替代方案 |
-| `elkjs@0.12.2` | `@jacktea/kdoc-renderer` → `mermaid@12.4.0`（运行时 `dependencies`） | `EPL-2.0 OR GPL-3.0-or-later` | 选用 `GPL-3.0-or-later` 分支可依据 `AGPL-3.0` §13 组合分发；若后续开展商业双授权或将 `mermaid` 变为可选依赖（[#8](https://github.com/jacktea/kdoc/issues/8)），需同步确认法务口径与 GPL 告知义务 |
+| `elkjs@0.12.2` | `@jacktea/kdoc-renderer` → `mermaid@12.4.0`（已移至可选 `peerDependencies`: `>=11 <13`） | `EPL-2.0 OR GPL-3.0-or-later` | 选用 `GPL-3.0-or-later` 分支可依据 `AGPL-3.0` §13 组合分发；`mermaid` 已移为可选 `peerDependencies`（默认不随包安装），若宿主自行安装或开展商业双授权，需同步确认法务口径与 GPL 告知义务 |
 | `khroma@2.1.0` | `@jacktea/kdoc-renderer` → `mermaid@12.4.0`（运行时 `dependencies`） | `package.json` 缺失字段；包内 `license` 文件实测为 `MIT` | 兼容；保留版权声明 |
 | `dompurify@3.5.2` | `@jacktea/kdoc-renderer` → `mermaid@12.4.0`（运行时 `dependencies`） | `(MPL-2.0 OR Apache-2.0)` | 兼容（可选用 `Apache-2.0` 分支） |
 | `lightningcss@1.33.0` / `lightningcss-darwin-arm64@1.33.0` | 根工作区与 `playground` → `vite@8.3.8`（`devDependencies`） | `MPL-2.0` | 仅构建/开发期依赖，不随发布 SDK tarball 分发，兼容 |
@@ -131,5 +132,5 @@
 
 1. **当前合入效果**：确立单一、可引用的许可证与发布治理基线；`pnpm run lint` 与 CI 自动阻断任何 SDK 包的版本漂移或 `license` 偏离 `AGPL-3.0-only`。
 2. **后续跟进（不在本 ADR 本次改动范围内）**：
-   - **M1.1（[#8](https://github.com/jacktea/kdoc/issues/8)）**：落地 Node `>=20.19.0` / Go `1.24` 最低支持版本及跨平台 CI 矩阵；评估将 `mermaid` 调整为可选依赖并跟进 `elkjs@0.11.1`（`EPL-2.0`）兼容性整改。
+   - **M1.1（[#8](https://github.com/jacktea/kdoc/issues/8)）**：已落地 Node `>=20.19.0` / Go `1.24.0` 最低支持版本、跨平台 LTS CI 矩阵，以及将 `mermaid` 调整为可选 `peerDependencies`（`>=11 <13`）；`elkjs@0.11.1`（`EPL-2.0`）兼容性整改继续跟进。
    - **未来商业双许可启用前**：补齐 CLA 流程、法务复核 `elkjs` / `AGPL-3.0` §13 组合条款，并在正式使用前补充 `NOTICE` / 第三方许可证汇总。

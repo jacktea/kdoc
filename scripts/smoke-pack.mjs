@@ -2,11 +2,11 @@
 // Isolated consumer smoke test: packs the 5 @jacktea/kdoc-* tarballs, installs
 // them into a fresh tmpdir React 19 + Vite 8 + TypeScript project with zero
 // workspace links, and verifies tsc, vite build, subpath exports, and fonts.
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { runCommand } from "./sdk-pack/common.mjs";
 
 const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -19,17 +19,7 @@ const repoRoot = path.resolve(
  * @param {string} cwd
  */
 function run(cmd, args, cwd) {
-  const isWinCmd =
-    process.platform === "win32" && (cmd === "pnpm" || cmd === "npm");
-  const actualCmd = isWinCmd ? `${cmd}.cmd` : cmd;
-  const res = spawnSync(actualCmd, args, {
-    cwd,
-    stdio: "inherit",
-    ...(isWinCmd ? { shell: true } : {}),
-  });
-  if (res.status !== 0) {
-    throw new Error(`Command failed (${cmd} ${args.join(" ")}) in ${cwd}`);
-  }
+  runCommand(cmd, args, cwd, { stdio: "inherit" });
 }
 
 const workRoot = fs.mkdtempSync(path.join(os.tmpdir(), "kdoc-smoke-pack-"));

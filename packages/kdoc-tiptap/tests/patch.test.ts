@@ -301,3 +301,65 @@ test("applyBlockOps reports all 10 PatchErrorCodes with enclosing block hints", 
     "validation_failed",
   );
 });
+
+test("applyBlockOps rejects cyclic or excessively deep documents and op blocks with KdocPatchError", () => {
+  const cyclicDoc = sampleDoc() as unknown as Record<string, unknown>;
+  cyclicDoc.content = [cyclicDoc];
+  assert.throws(
+    () => applyBlockOps(cyclicDoc, []),
+    (err: unknown) =>
+      err instanceof KdocPatchError && err.code === "invalid_document",
+  );
+
+  const cyclicBlock: Record<string, unknown> = {
+    type: "paragraph",
+    id: "cyc_1",
+    content: [],
+  };
+  cyclicBlock.content = [cyclicBlock];
+  assert.throws(
+    () =>
+      applyBlockOps(sampleDoc(), [
+        {
+          op: "insert_after",
+          targetBlockId: "p1",
+          blocks: [cyclicBlock as never],
+        },
+      ]),
+    (err: unknown) =>
+      err instanceof KdocPatchError && err.code === "invalid_payload",
+  );
+
+  let deepDoc: Record<string, unknown> = {
+    type: "paragraph",
+    id: "leaf",
+    content: [],
+  };
+  for (let i = 0; i < 130; i += 1) {
+    deepDoc = { type: "blockquote", id: `d_${i}`, content: [deepDoc] };
+  }
+  const wrappedDoc = {
+    schema: "kdoc",
+    version: 1,
+    type: "document",
+    content: [deepDoc],
+  };
+  assert.throws(
+    () => applyBlockOps(wrappedDoc, []),
+    (err: unknown) =>
+      err instanceof KdocPatchError && err.code === "invalid_document",
+  );
+
+  assert.throws(
+    () =>
+      applyBlockOps(sampleDoc(), [
+        {
+          op: "insert_after",
+          targetBlockId: "p1",
+          blocks: [deepDoc as never],
+        },
+      ]),
+    (err: unknown) =>
+      err instanceof KdocPatchError && err.code === "invalid_payload",
+  );
+});

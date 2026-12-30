@@ -7,27 +7,26 @@ import (
 )
 
 func runValidate(env ioEnv, args []string) int {
+	jsonHint := hasJSONFlag(args)
 	fs := newFlagSet("validate", env.stderr)
-	layer := fs.String("layer", "all", "validation layer: all|formal|integrity|structure")
+	layer := fs.String("layer", "all", "validation layer: all|authoring|formal|integrity|structure")
 	jsonMode := fs.Bool("json", false, "output JSON")
 	pos, err := parseArgsInterspersed(fs, args)
 	if err != nil {
-		return handleFlagError(err)
+		return handleFlagError(env, jsonHint, err)
 	}
 	if len(pos) > 1 {
-		fmt.Fprintf(env.stderr, "kdoc validate: expected at most 1 input file, got %d\n", len(pos))
-		return exitUsage
+		return emitError(env, *jsonMode, "USAGE_ERROR", fmt.Sprintf("expected at most 1 input file, got %d", len(pos)), "", exitUsage)
 	}
 
 	normalizedLayer := *layer
-	if normalizedLayer == "all" {
+	if normalizedLayer == "all" || normalizedLayer == "authoring" {
 		normalizedLayer = "formal"
 	}
 	switch normalizedLayer {
 	case "formal", "integrity", "structure":
 	default:
-		fmt.Fprintf(env.stderr, "kdoc validate: invalid --layer %q (expected all|formal|integrity|structure)\n", *layer)
-		return exitUsage
+		return emitError(env, *jsonMode, "USAGE_ERROR", fmt.Sprintf("invalid --layer %q (expected all|authoring|formal|integrity|structure)", *layer), "", exitUsage)
 	}
 
 	inputPath := "-"

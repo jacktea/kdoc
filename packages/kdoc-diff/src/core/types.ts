@@ -1,11 +1,27 @@
+import type { ImportWarning } from "@jacktea/kdoc-markdown";
 import type {
   KDocDocument,
   KdocHtmlImportWarning,
+  KdocHtmlImportWarningCode,
   KdocImageSourceMode,
   KdocImageSrcPolicy,
   KdocResourceAdapter,
 } from "@jacktea/kdoc-renderer";
 import type { TiptapDocument } from "@jacktea/kdoc-tiptap";
+
+export type KdocMarkdownImportWarningCode = ImportWarning["code"];
+
+export type KdocDiffImportWarningCode =
+  KdocHtmlImportWarningCode | KdocMarkdownImportWarningCode;
+
+export interface KdocDiffImportWarning {
+  code: KdocDiffImportWarningCode;
+  tag?: string;
+  detail?: string;
+  count: number;
+}
+
+export type { KdocHtmlImportWarning };
 
 /**
  * 与 Tiptap JSONContent 结构兼容的只读/对比节点类型，
@@ -65,13 +81,13 @@ export interface NormalizeDiffInputOptions extends KdocImageSrcPolicy {
   maxInlineImageBytes?: number;
   onImportWarnings?: (
     side: "left" | "right",
-    warnings: readonly KdocHtmlImportWarning[],
+    warnings: readonly KdocDiffImportWarning[],
   ) => void;
 }
 
 export interface NormalizedDiffSide {
   label: string;
   blocks: JSONContent[];
-  warnings: KdocHtmlImportWarning[];
+  warnings: KdocDiffImportWarning[];
   format: "kdoc" | "tiptap" | "html" | "markdown" | "blocks";
 }

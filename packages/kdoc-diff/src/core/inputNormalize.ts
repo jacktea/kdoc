@@ -6,14 +6,13 @@ import {
 } from "@jacktea/kdoc-markdown";
 import {
   htmlToKdoc,
-  type KdocHtmlImportWarning,
-  type KdocHtmlImportWarningCode,
   type KdocImageSourceMode,
   type KDocNode,
 } from "@jacktea/kdoc-renderer";
 import { kdocToTiptap } from "@jacktea/kdoc-tiptap";
 import type {
   JSONContent,
+  KdocDiffImportWarning,
   KdocDiffSideInput,
   NormalizedDiffSide,
   NormalizeDiffInputOptions,
@@ -54,31 +53,12 @@ function isKdocDocumentLike(
   );
 }
 
-function mapMarkdownWarningCode(
-  code: ImportWarning["code"],
-): KdocHtmlImportWarningCode {
-  switch (code) {
-    case "html_stripped":
-      return "unsafe_element_stripped";
-    case "front_matter_removed":
-      return "unsupported_element_unwrapped";
-    case "link_target_unresolved":
-      return "unsafe_href_stripped";
-    case "table_merged_cells_flattened":
-      return "nested_table_flattened";
-    case "style_ignored":
-      return "max_nesting_depth_flattened";
-    case "image_unavailable":
-      return "image_src_rejected";
-  }
-}
-
 function mapMarkdownWarnings(
   warnings: readonly ImportWarning[],
-): KdocHtmlImportWarning[] {
-  const grouped = new Map<string, KdocHtmlImportWarning>();
+): KdocDiffImportWarning[] {
+  const grouped = new Map<string, KdocDiffImportWarning>();
   for (const w of warnings) {
-    const code = mapMarkdownWarningCode(w.code);
+    const code = w.code;
     const detail = w.path ? `${w.path}: ${w.message}` : w.message;
     const key = `${code}\0${detail}`;
     const existing = grouped.get(key);
@@ -95,7 +75,7 @@ function applyMarkdownImagePolicy(
   nodes: readonly KDocNodeLike[],
   imageByPlaceholder: ReadonlyMap<string, ImportImageRef>,
   imageSourceMode: KdocImageSourceMode,
-  warnings: KdocHtmlImportWarning[],
+  warnings: KdocDiffImportWarning[],
 ): KDocNodeLike[] {
   const out: KDocNodeLike[] = [];
   for (const node of nodes) {
@@ -236,7 +216,7 @@ export function normalizeDiffInput(
         allowedImageSchemes: options.allowedImageSchemes,
       },
     );
-    const warnings: KdocHtmlImportWarning[] = result.warnings;
+    const warnings: KdocDiffImportWarning[] = result.warnings;
     if (warnings.length > 0 && options.onImportWarnings) {
       options.onImportWarnings(options.side ?? "left", warnings);
     }

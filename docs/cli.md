@@ -48,7 +48,7 @@ CGO_ENABLED=0 go build -o kdoc ./cmd/kdoc
 
 | 命令 | 用法与说明 |
 | --- | --- |
-| `validate` | `kdoc validate [file\|-] [--layer all\|formal\|integrity\|structure] [--json]`<br>`all` 等价于 **Authoring Validation**（`formal`）；`integrity` 对应 **Integrity Validation**；`structure` 对应 **Structural Validation**。省略文件或传入 `-` 时从 stdin 读取。 |
+| `validate` | `kdoc validate [file\|-] [--layer all\|authoring\|formal\|integrity\|structure] [--json]`<br>`all` 与 `authoring` 均等价于 **Authoring Validation**（`formal`）；`integrity` 对应 **Integrity Validation**；`structure` 对应 **Structural Validation**。省略文件或传入 `-` 时从 stdin 读取。 |
 | `migrate` | `kdoc migrate [file\|-] [--output\|-o path] [--json]`<br>执行 **Migration** 版本分发校验，仅当 `status == "current"` 时输出目标文档；否则不写入 `-o` 文件并以退出码 `3` 失败。 |
 | `extract` | `kdoc extract [file\|-] [--only all\|plain\|blocks\|headings\|links\|assets\|drawings] [--drawing-texts path.json] [--json]`<br>提取 **Document Index**（纯文本、顶层块分块文本、标题大纲、**Document Link**、**Asset** 与 **Drawing** 引用）。 |
 | `patch` | `kdoc patch [file\|-] --ops <ops.json\|-> [--output\|-o path] [--in-place] [--json]`<br>按原子 **Block Patch** 序列修改文档副本（禁止文档与 `--ops` 同时从 stdin 读取，且 `--in-place` 不能与 `-o` 或 stdin 混用）。失败时输出包含 `code`、`op_index`、`op`、`target_block_id`、`enclosing_block_id`、`enclosing_block_type`、`path`、`issues` 的自愈诊断并返回退出码 `3`。 |

@@ -1,8 +1,12 @@
 package main
 
 import (
+	"archive/zip"
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +15,176 @@ import (
 
 	"github.com/jacktea/kdoc/transfer/nativepkg"
 )
+
+func assertJSONErrorEnvelope(t *testing.T, raw, wantCode string) {
+	t.Helper()
+	var env struct {
+		OK    *bool `json:"ok"`
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(raw), &env); err != nil {
+		t.Fatalf("expected JSON error envelope on stdout, got parse error %v: %q", err, raw)
+	}
+	if env.OK == nil || *env.OK {
+		t.Fatalf("expected ok=false in JSON error envelope, got %q", raw)
+	}
+	if wantCode != "" && env.Error.Code != wantCode {
+		t.Fatalf("expected error.code=%q, got %q (raw=%q)", wantCode, env.Error.Code, raw)
+	}
+	if env.Error.Message == "" {
+		t.Fatalf("expected non-empty error.message in JSON error envelope, got %q", raw)
+	}
+}
+
+// 1x1 transparent PNG bytes.
+var samplePNGBytes = []byte{
+	0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+	0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+	0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+	0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
+	0x89, 0x00, 0x00, 0x00, 0x0a, 0x49, 0x44, 0x41,
+	0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00,
+	0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00,
+	0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae,
+	0x42, 0x60, 0x82,
+}
+
+func buildSingleDocWithAssetDfpkg(t *testing.T, path string) {
+	t.Helper()
+	imgSum := sha256.Sum256(samplePNGBytes)
+	imgSHA := hex.EncodeToString(imgSum[:])
+	coverSum := sha256.Sum256(append(append([]byte{}, samplePNGBytes...), []byte("cover")...))
+	coverBytes := append(append([]byte{}, samplePNGBytes...), []byte("cover")...)
+	coverSHA := hex.EncodeToString(coverSum[:])
+
+	var doc1 map[string]any
+	if err := json.Unmarshal([]byte(`{
+		"schema":"kdoc","version":1,"type":"document",
+		"content":[
+			{"type":"heading","id":"h-1","attrs":{"level":1},"content":[{"type":"text","text":"Single Doc Heading"}]},
+			{"type":"paragraph","id":"p-1","content":[{"type":"text","text":"Hello single dfpkg"}]},
+			{"type":"image","id":"img-1","attrs":{"assetId":"asset-1","altText":"Embedded Diagram"}}
+		]
+	}`), &doc1); err != nil {
+		t.Fatal(err)
+	}
+
+	parentNull := (*string)(nil)
+	doc1ID := "doc-1"
+	slug1 := "single-doc"
+	defaultLoc := "en"
+	coverID := "cover-1"
+	altText := "Embedded Diagram"
+
+	input := nativepkg.PackageInput{
+		Config: nativepkg.WriterConfig{
+			Kind:        nativepkg.KindSpace,
+			Scope:       nativepkg.ScopeFull,
+			ContentMode: nativepkg.ContentModeWorkingCopy,
+			ExportedAt:  time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC),
+			Locales:     []string{"en"},
+		},
+		Space: &nativepkg.SpaceSnapshot{
+			Space: nativepkg.SpaceMetadata{
+				OriginalID:        "space-single",
+				Name:              "Single Space Title",
+				Slug:              "single-space",
+				Description:       "Single-doc space metadata test",
+				DefaultAudience:   "Internal",
+				DefaultLocale:     &defaultLoc,
+				CoverImageAssetID: &coverID,
+			},
+			Nodes: []nativepkg.SpaceNode{
+				{
+					OriginalID:       doc1ID,
+					Kind:             nativepkg.NodeKindDocument,
+					DocumentKind:     nativepkg.DocumentKindKDoc,
+					ParentOriginalID: parentNull,
+					Position:         1,
+					DocumentID:       &doc1ID,
+				},
+			},
+		},
+		Documents: []nativepkg.DocumentBundle{
+			{
+				Document: nativepkg.DocumentMetadata{
+					OriginalID:   doc1ID,
+					DocumentKind: nativepkg.DocumentKindKDoc,
+					Slug:         &slug1,
+				},
+				Variants: []nativepkg.Variant{
+					{
+						Locale:      "en",
+						Title:       "Single Doc Title",
+						Audience:    "Internal",
+						SourceState: nativepkg.ContentModeWorkingCopy,
+						Body:        doc1,
+					},
+				},
+			},
+		},
+		Assets: []nativepkg.AssetEntry{
+			{
+				OriginalID:     "asset-1",
+				Name:           "diagram.png",
+				MediaType:      "image/png",
+				ByteSize:       int64(len(samplePNGBytes)),
+				SHA256:         imgSHA,
+				DefaultAltText: &altText,
+				BlobPath:       "blobs/" + imgSHA,
+			},
+			{
+				OriginalID: coverID,
+				Name:       "cover.png",
+				MediaType:  "image/png",
+				ByteSize:   int64(len(coverBytes)),
+				SHA256:     coverSHA,
+				BlobPath:   "blobs/" + coverSHA,
+			},
+		},
+		BlobStreams: map[string]func() (io.ReadCloser, error){
+			imgSHA: func() (io.ReadCloser, error) {
+				return io.NopCloser(bytes.NewReader(samplePNGBytes)), nil
+			},
+			coverSHA: func() (io.ReadCloser, error) {
+				return io.NopCloser(bytes.NewReader(coverBytes)), nil
+			},
+		},
+	}
+
+	var buf bytes.Buffer
+	if _, err := nativepkg.WritePackage(&buf, input); err != nil {
+		t.Fatalf("WritePackage: %v", err)
+	}
+	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readZipEntries(t *testing.T, data []byte) map[string][]byte {
+	t.Helper()
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatalf("zip.NewReader: %v", err)
+	}
+	entries := make(map[string][]byte, len(zr.File))
+	for _, f := range zr.File {
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := io.ReadAll(rc)
+		_ = rc.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		entries[f.Name] = b
+	}
+	return entries
+}
 
 func buildSampleDfpkgFile(t *testing.T, path string, multiDoc bool) {
 	t.Helper()
@@ -180,9 +354,11 @@ func TestExportCommand(t *testing.T) {
 			t.Fatalf("expected valid docx zip file, err=%v len=%d", err, len(data))
 		}
 
-		// Binary without -o and with --json must exit 2.
-		if code, _, _ := execCLI(t, []string{"export", "-", "--to", "docx", "--json"}, sampleValidDoc); code != exitUsage {
+		// Binary without -o and with --json must exit 2 with JSON error envelope.
+		if code, out, _ := execCLI(t, []string{"export", "-", "--to", "docx", "--json"}, sampleValidDoc); code != exitUsage {
 			t.Fatalf("expected exit 2 when binary export combines --json without -o, got %d", code)
+		} else {
+			assertJSONErrorEnvelope(t, out, "USAGE_ERROR")
 		}
 		// Binary without -o without --json writes raw bytes to stdout.
 		code, rawOut, errOut := execCLI(t, []string{"export", "-", "--to", "epub"}, sampleValidDoc)
@@ -225,19 +401,120 @@ func TestExportCommand(t *testing.T) {
 		}
 	})
 
+	t.Run("single-document dfpkg preserves space metadata and assets across formats", func(t *testing.T) {
+		singlePkg := filepath.Join(dir, "single-space.dfpkg")
+		buildSingleDocWithAssetDfpkg(t, singlePkg)
+
+		// markdown produces Space zip containing the doc and embedded asset.
+		mdZipPath := filepath.Join(dir, "single-md.zip")
+		code, _, errOut := execCLI(t, []string{"export", singlePkg, "--to", "markdown", "-o", mdZipPath, "--json"}, "")
+		if code != exitOK {
+			t.Fatalf("single dfpkg markdown failed %d: %s", code, errOut)
+		}
+		mdBytes, err := os.ReadFile(mdZipPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mdEntries := readZipEntries(t, mdBytes)
+		var hasDocMD, hasAssetPNG bool
+		for name, content := range mdEntries {
+			if strings.HasSuffix(name, ".md") && strings.Contains(string(content), "Hello single dfpkg") {
+				hasDocMD = true
+			}
+			if strings.Contains(name, "assets/") && bytes.Equal(content, samplePNGBytes) {
+				hasAssetPNG = true
+			}
+		}
+		if !hasDocMD || !hasAssetPNG {
+			t.Fatalf("expected markdown zip to contain doc and asset, entries=%v", len(mdEntries))
+		}
+
+		// docx preserves Space title on cover page.
+		docxPath := filepath.Join(dir, "single.docx")
+		code, _, errOut = execCLI(t, []string{"export", singlePkg, "--to", "docx", "-o", docxPath}, "")
+		if code != exitOK {
+			t.Fatalf("single dfpkg docx failed %d: %s", code, errOut)
+		}
+		docxBytes, _ := os.ReadFile(docxPath)
+		docxEntries := readZipEntries(t, docxBytes)
+		if !strings.Contains(string(docxEntries["word/document.xml"]), "Single Space Title") {
+			t.Fatalf("expected single-doc dfpkg docx to preserve space name on cover")
+		}
+
+		// typst directory preserves Space title and stages cover image asset.
+		typDir := filepath.Join(dir, "single-typst")
+		code, _, errOut = execCLI(t, []string{"export", singlePkg, "--to", "typst", "-o", typDir + "/", "--json"}, "")
+		if code != exitOK {
+			t.Fatalf("single dfpkg typst failed %d: %s", code, errOut)
+		}
+		mainTyp, err := os.ReadFile(filepath.Join(typDir, "main.typ"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(mainTyp), "Single Space Title") {
+			t.Fatalf("expected single-doc dfpkg typst to preserve space name, got %q", string(mainTyp))
+		}
+		if !strings.Contains(string(mainTyp), "cover-image") {
+			t.Fatalf("expected single-doc dfpkg typst to include space cover image reference")
+		}
+
+		// epub preserves Space title and cover image asset.
+		epubPath := filepath.Join(dir, "single.epub")
+		code, _, errOut = execCLI(t, []string{"export", singlePkg, "--to", "epub", "-o", epubPath}, "")
+		if code != exitOK {
+			t.Fatalf("single dfpkg epub failed %d: %s", code, errOut)
+		}
+		epubBytes, _ := os.ReadFile(epubPath)
+		epubEntries := readZipEntries(t, epubBytes)
+		if !strings.Contains(string(epubEntries["OEBPS/content.opf"]), "Single Space Title") {
+			t.Fatalf("expected single-doc dfpkg epub to preserve space title")
+		}
+		var hasCoverAsset bool
+		for name, content := range epubEntries {
+			if strings.Contains(name, "cover") && bytes.Contains(content, []byte("cover")) {
+				hasCoverAsset = true
+			}
+		}
+		if !hasCoverAsset {
+			t.Fatalf("expected single-doc dfpkg epub to embed space cover asset")
+		}
+
+		// reqifz preserves embedded image asset bytes via ResolveAsset.
+		reqifzPath := filepath.Join(dir, "single.reqifz")
+		code, _, errOut = execCLI(t, []string{"export", singlePkg, "--to", "reqif", "-o", reqifzPath}, "")
+		if code != exitOK {
+			t.Fatalf("single dfpkg reqifz failed %d: %s", code, errOut)
+		}
+		rzBytes, _ := os.ReadFile(reqifzPath)
+		rzEntries := readZipEntries(t, rzBytes)
+		var foundEmbedded bool
+		for name, content := range rzEntries {
+			if strings.HasPrefix(name, "files/") && bytes.Equal(content, samplePNGBytes) {
+				foundEmbedded = true
+			}
+		}
+		if !foundEmbedded {
+			t.Fatalf("expected reqifz to contain embedded PNG asset under files/, got keys=%d", len(rzEntries))
+		}
+	})
+
 	t.Run("errors", func(t *testing.T) {
 		if code, _, _ := execCLI(t, []string{"export", "-"}, sampleValidDoc); code != exitUsage {
 			t.Fatalf("missing --to expected exit 2, got %d", code)
 		}
-		if code, _, _ := execCLI(t, []string{"export", "-", "--to", "html"}, sampleValidDoc); code != exitUsage {
+		if code, out, _ := execCLI(t, []string{"export", "-", "--to", "html", "--json"}, sampleValidDoc); code != exitUsage {
 			t.Fatalf("bad --to expected exit 2, got %d", code)
+		} else {
+			assertJSONErrorEnvelope(t, out, "USAGE_ERROR")
 		}
 		badPkg := filepath.Join(dir, "bad.dfpkg")
 		if err := os.WriteFile(badPkg, []byte("not a dfpkg"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if code, _, _ := execCLI(t, []string{"export", badPkg, "--to", "markdown"}, ""); code != exitValidation {
+		if code, out, _ := execCLI(t, []string{"export", badPkg, "--to", "markdown", "--json"}, ""); code != exitValidation {
 			t.Fatalf("corrupt .dfpkg expected exit 3, got %d", code)
+		} else {
+			assertJSONErrorEnvelope(t, out, "")
 		}
 	})
 }
