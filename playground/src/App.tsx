@@ -90,7 +90,7 @@ export function App() {
           >
             KDoc Docs &amp; Playground
           </button>
-          <span className="pg-version-chip">v0.0.3</span>
+          <span className="pg-version-chip">v0.1.1</span>
         </div>
 
         <button
@@ -196,7 +196,7 @@ export function App() {
       </main>
 
       <footer className="pg-footer">
-        <span>KDoc SDK v0.0.3 · AGPL-3.0-only</span>
+        <span>KDoc SDK v0.1.1 · AGPL-3.0-only</span>
         <span>纯静态离线可托管 · Node &gt;= 20.19.0 · Go 1.24+</span>
       </footer>
     </div>
