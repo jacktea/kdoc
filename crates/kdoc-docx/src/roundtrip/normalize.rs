@@ -95,22 +95,35 @@ pub fn normalize_section_for_compare(sec: Option<&Value>, opts: &NormalizeOption
     let Some(obj) = cloned.as_object_mut() else {
         return Some(cloned);
     };
-    let raw_children = obj
-        .get("content")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let mut norm_children = Vec::with_capacity(raw_children.len());
-    for blk in raw_children {
-        if blk.is_object() {
-            norm_children.push(normalize_block_for_compare(blk, opts, true));
+    let trimmed_markers: Vec<&str> = opts
+        .readonly_markers
+        .iter()
+        .map(|m| m.trim())
+        .filter(|m| !m.is_empty())
+        .collect();
+
+    match obj.get_mut("content").and_then(Value::as_array_mut) {
+        Some(children) => {
+            children.retain_mut(|blk| {
+                if blk.is_object() {
+                    normalize_block_in_place(blk, opts, &trimmed_markers, true);
+                    true
+                } else {
+                    false
+                }
+            });
+            collapse_empty_paragraphs(children);
+            if children.is_empty() {
+                children.push(empty_paragraph_node("blk-norm-empty"));
+            }
+        }
+        None => {
+            obj.insert(
+                "content".to_string(),
+                Value::Array(vec![empty_paragraph_node("blk-norm-empty")]),
+            );
         }
     }
-    norm_children = collapse_empty_paragraphs(norm_children);
-    if norm_children.is_empty() {
-        norm_children.push(empty_paragraph_node("blk-norm-empty"));
-    }
-    obj.insert("content".to_string(), Value::Array(norm_children));
     Some(cloned)
 }
 
@@ -144,39 +157,50 @@ pub fn canonical_section_content_signature(sec: Option<&Value>, opts: &Normalize
     serde_json::to_string(&sigs).unwrap_or_default()
 }
 
-fn normalize_block_for_compare(
-    mut blk: Value,
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BlockKind {
+    CodeBlock,
+    ParagraphOrHeading,
+    Image,
+    Other,
+}
+
+fn classify_block_kind(typ: &str) -> BlockKind {
+    match typ {
+        "codeBlock" => BlockKind::CodeBlock,
+        "paragraph" | "heading" => BlockKind::ParagraphOrHeading,
+        "image" => BlockKind::Image,
+        _ => BlockKind::Other,
+    }
+}
+
+fn normalize_block_in_place(
+    blk: &mut Value,
     opts: &NormalizeOptions,
+    trimmed_markers: &[&str],
     is_top_child: bool,
-) -> Value {
+) {
     let Some(obj) = blk.as_object_mut() else {
-        return blk;
+        return;
     };
-    let typ = obj
-        .get("type")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string();
-    if typ == "codeBlock" {
+    let kind = classify_block_kind(obj.get("type").and_then(Value::as_str).unwrap_or(""));
+    if kind == BlockKind::CodeBlock {
         if let Some(ch) = obj.get_mut("content").and_then(Value::as_array_mut) {
             for raw in ch {
                 if let Some(m) = raw.as_object_mut()
                     && m.get("type").and_then(Value::as_str) == Some("text")
-                    && let Some(t) = m.get("text").and_then(Value::as_str).map(normalize_line_endings)
+                    && let Some(Value::String(s)) = m.get_mut("text")
                 {
-                    m.insert("text".to_string(), Value::String(t));
+                    normalize_line_endings_in_place(s);
                 }
             }
         }
-        return blk;
+        return;
     }
 
     let mut drop_attrs = false;
     if let Some(attrs) = obj.get_mut("attrs").and_then(Value::as_object_mut) {
-        if is_top_child
-            && opts.req_nesting_level > 0
-            && (typ == "paragraph" || typ == "heading")
-        {
+        if is_top_child && opts.req_nesting_level > 0 && kind == BlockKind::ParagraphOrHeading {
             let ind = int_val(attrs.get("indent"));
             if ind > 0 {
                 let next = ind - opts.req_nesting_level;
@@ -187,7 +211,7 @@ fn normalize_block_for_compare(
                 }
             }
         }
-        if typ == "image"
+        if kind == BlockKind::Image
             && !opts.asset_dims_by_id.is_empty()
             && let Some(aid) = attrs.get("assetId").and_then(Value::as_str)
             && let Some(&[dw, dh]) = opts.asset_dims_by_id.get(aid)
@@ -210,94 +234,101 @@ fn normalize_block_for_compare(
     }
 
     if let Some(children) = obj.get_mut("content").and_then(Value::as_array_mut) {
-        let taken = std::mem::take(children);
-        if typ == "paragraph" || typ == "heading" {
-            *children = normalize_inline_runs(taken, &opts.readonly_markers);
+        if kind == BlockKind::ParagraphOrHeading {
+            normalize_inline_runs_in_place(children, trimmed_markers);
         } else {
-            *children = taken
-                .into_iter()
-                .filter(Value::is_object)
-                .map(|c| normalize_block_for_compare(c, opts, false))
-                .collect();
+            children.retain_mut(|c| {
+                if c.is_object() {
+                    normalize_block_in_place(c, opts, trimmed_markers, false);
+                    true
+                } else {
+                    false
+                }
+            });
         }
     }
-    blk
 }
 
-fn normalize_inline_runs(runs: Vec<Value>, markers: &[String]) -> Vec<Value> {
-    let mut out = Vec::with_capacity(runs.len());
-    for mut item in runs {
-        if !item.is_object() {
-            continue;
+fn normalize_inline_runs_in_place(runs: &mut Vec<Value>, trimmed_markers: &[&str]) {
+    runs.retain_mut(|item| {
+        let Some(m) = item.as_object_mut() else {
+            return false;
+        };
+        if m.get("type").and_then(Value::as_str) != Some("text") {
+            return true;
         }
-        if item.get("type").and_then(Value::as_str) != Some("text") {
-            out.push(item);
-            continue;
+        let Some(Value::String(s)) = m.get_mut("text") else {
+            return false;
+        };
+        normalize_line_endings_in_place(s);
+        if s.contains('\u{00A0}') {
+            *s = s.replace('\u{00A0}', " ");
         }
-        let mut txt = normalize_line_endings(
-            item.get("text").and_then(Value::as_str).unwrap_or_default(),
-        )
-        .replace('\u{00A0}', " ");
-        for mk in markers {
-            let trimmed = mk.trim();
-            if !trimmed.is_empty() {
-                txt = txt.replace(trimmed, "");
+        for &mk in trimmed_markers {
+            if s.contains(mk) {
+                *s = s.replace(mk, "");
             }
         }
-        if txt.is_empty() {
-            continue;
-        }
-        if let Some(m) = item.as_object_mut() {
-            m.insert("text".to_string(), Value::String(txt));
-        }
-        out.push(item);
-    }
+        !s.is_empty()
+    });
 
-    if let Some(first) = out.first_mut()
+    if let Some(first) = runs.first_mut().and_then(Value::as_object_mut)
         && first.get("type").and_then(Value::as_str) == Some("text")
-        && let Some(t) = first.get("text").and_then(Value::as_str).map(|s| {
-            s.trim_start_matches([' ', '\t', '\n']).to_string()
-        })
-        && let Some(m) = first.as_object_mut()
+        && let Some(Value::String(s)) = first.get_mut("text")
     {
-        m.insert("text".to_string(), Value::String(t));
+        let trimmed = s.trim_start_matches([' ', '\t', '\n']);
+        let lead = s.len() - trimmed.len();
+        if lead > 0 {
+            s.drain(..lead);
+        }
     }
-    if let Some(last) = out.last_mut()
+    if let Some(last) = runs.last_mut().and_then(Value::as_object_mut)
         && last.get("type").and_then(Value::as_str) == Some("text")
-        && let Some(t) = last.get("text").and_then(Value::as_str).map(|s| {
-            s.trim_end_matches([' ', '\t', '\n']).to_string()
-        })
-        && let Some(m) = last.as_object_mut()
+        && let Some(Value::String(s)) = last.get_mut("text")
     {
-        m.insert("text".to_string(), Value::String(t));
+        let new_len = s.trim_end_matches([' ', '\t', '\n']).len();
+        if new_len < s.len() {
+            s.truncate(new_len);
+        }
     }
 
-    out.into_iter()
-        .filter(|item| {
-            !(item.get("type").and_then(Value::as_str) == Some("text")
-                && item.get("text").and_then(Value::as_str).unwrap_or("").is_empty())
-        })
-        .collect()
+    runs.retain(|item| {
+        !(item.get("type").and_then(Value::as_str) == Some("text")
+            && item
+                .get("text")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .is_empty())
+    });
 }
 
-fn collapse_empty_paragraphs(mut blocks: Vec<Value>) -> Vec<Value> {
-    let mut out = Vec::with_capacity(blocks.len());
+fn collapse_empty_paragraphs(blocks: &mut Vec<Value>) {
     let mut prev_empty = false;
-    for blk in blocks.drain(..) {
-        let empty = is_empty_paragraph_block(&blk);
+    blocks.retain(|blk| {
+        let empty = is_empty_paragraph_block(blk);
         if empty && prev_empty {
-            continue;
+            return false;
         }
-        out.push(blk);
         prev_empty = empty;
+        true
+    });
+    if blocks.len() <= 1 {
+        return;
     }
-    while out.len() > 1 && is_empty_paragraph_block(&out[0]) {
-        out.remove(0);
+    let mut start = 0usize;
+    let mut end = blocks.len();
+    while end - start > 1 && is_empty_paragraph_block(&blocks[start]) {
+        start += 1;
     }
-    while out.len() > 1 && is_empty_paragraph_block(out.last().unwrap()) {
-        out.pop();
+    while end - start > 1 && is_empty_paragraph_block(&blocks[end - 1]) {
+        end -= 1;
     }
-    out
+    if end < blocks.len() {
+        blocks.truncate(end);
+    }
+    if start > 0 {
+        blocks.drain(..start);
+    }
 }
 
 fn is_empty_paragraph_block(blk: &Value) -> bool {
@@ -325,6 +356,33 @@ fn is_empty_paragraph_block(blk: &Value) -> bool {
         }
     }
     true
+}
+
+fn normalize_line_endings_in_place(s: &mut String) {
+    if !s.as_bytes().contains(&b'\r') {
+        return;
+    }
+    let mut out = String::with_capacity(s.len());
+    let bytes = s.as_bytes();
+    let mut start = 0usize;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'\r' {
+            if start < i {
+                out.push_str(&s[start..i]);
+            }
+            out.push('\n');
+            if i + 1 < bytes.len() && bytes[i + 1] == b'\n' {
+                i += 1;
+            }
+            start = i + 1;
+        }
+        i += 1;
+    }
+    if start < bytes.len() {
+        out.push_str(&s[start..]);
+    }
+    *s = out;
 }
 
 pub(crate) fn normalize_line_endings(s: &str) -> String {

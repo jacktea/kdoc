@@ -2,6 +2,7 @@
 //! and 4-stage Block ID inheritance mirroring `transfer/id_inherit.go`.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fmt::Write as _;
 
 use serde_json::{Map, Number, Value};
 
@@ -102,7 +103,7 @@ fn inherit_image_asset_id(node: &Map<String, Value>) -> &str {
 /// `transfer.CanonicalBlockSignature` byte-for-byte including HTML escaping
 /// and Go `encoding/json` float formatting).
 pub fn canonical_block_signature(node: &Map<String, Value>) -> String {
-    let mut enc = CanonicalEncoder::default();
+    let mut enc = CanonicalEncoder::with_capacity(256);
     enc.write_node_map(node);
     enc.buf
 }
@@ -832,81 +833,111 @@ struct CanonicalEncoder {
 }
 
 impl CanonicalEncoder {
+    fn with_capacity(cap: usize) -> Self {
+        Self {
+            buf: String::with_capacity(cap),
+        }
+    }
+
+    fn write_node_entry(&mut self, typ: &str, k: &str, val: &Value) -> bool {
+        let saved_len = self.buf.len();
+        if !self.buf.ends_with('{') {
+            self.buf.push(',');
+        }
+        match k {
+            "type" => {
+                self.buf.push_str(r#""type":"#);
+                write_json_string(&mut self.buf, typ);
+            }
+            "attrs" => {
+                let Some(am) = val.as_object() else {
+                    self.buf.truncate(saved_len);
+                    return false;
+                };
+                self.buf.push_str(r#""attrs":"#);
+                if !write_canonical_attrs(&mut self.buf, typ, am) {
+                    self.buf.truncate(saved_len);
+                    return false;
+                }
+            }
+            "marks" if typ == "text" => {
+                let Some(raw_marks) = val.as_array() else {
+                    self.buf.truncate(saved_len);
+                    return false;
+                };
+                self.buf.push_str(r#""marks":"#);
+                let marks_start = self.buf.len();
+                self.write_marks(raw_marks);
+                if self.buf.len() == marks_start {
+                    self.buf.truncate(saved_len);
+                    return false;
+                }
+            }
+            _ => {
+                write_json_string(&mut self.buf, k);
+                self.buf.push(':');
+                self.write_node(val);
+            }
+        }
+        true
+    }
+
     fn write_node_map(&mut self, v: &Map<String, Value>) {
         let typ = canonical_block_type(v);
-        let need_empty_content = is_inline_host_type(typ);
-        let has_valid_content = v.get("content").is_some_and(Value::is_array);
+        let need_empty_content = is_inline_host_type(typ) && !v.get("content").is_some_and(Value::is_array);
 
-        let mut keys: Vec<&str> = Vec::with_capacity(v.len() + 1);
-        for (k, val) in v {
-            if k == "id" || val.is_null() {
-                continue;
+        self.buf.push('{');
+        if is_map_sorted(v) {
+            let mut inserted_content = !need_empty_content;
+            for (k, val) in v {
+                let ks = k.as_str();
+                if ks == "id" || val.is_null() {
+                    continue;
+                }
+                if !inserted_content && ks == "content" {
+                    continue;
+                }
+                if !inserted_content && ks > "content" {
+                    if !self.buf.ends_with('{') {
+                        self.buf.push(',');
+                    }
+                    self.buf.push_str(r#""content":[]"#);
+                    inserted_content = true;
+                }
+                let _ = self.write_node_entry(typ, ks, val);
             }
-            if k == "content" && need_empty_content && !has_valid_content {
-                continue;
+            if !inserted_content {
+                if !self.buf.ends_with('{') {
+                    self.buf.push(',');
+                }
+                self.buf.push_str(r#""content":[]"#);
             }
-            keys.push(k.as_str());
+            self.buf.push('}');
+            return;
         }
-        if need_empty_content && !has_valid_content {
+
+        let mut keys: Vec<&str> = Vec::with_capacity(v.len() + usize::from(need_empty_content));
+        for (k, val) in v {
+            let ks = k.as_str();
+            if ks == "id" || val.is_null() || (need_empty_content && ks == "content") {
+                continue;
+            }
+            keys.push(ks);
+        }
+        if need_empty_content {
             keys.push("content");
         }
         keys.sort_unstable();
 
-        self.buf.push('{');
-        let mut wrote_any = false;
         for k in keys {
-            if k == "content" && need_empty_content && !has_valid_content {
-                if wrote_any {
+            if need_empty_content && k == "content" {
+                if !self.buf.ends_with('{') {
                     self.buf.push(',');
                 }
                 self.buf.push_str(r#""content":[]"#);
-                wrote_any = true;
                 continue;
             }
-            let val = &v[k];
-            let saved_len = self.buf.len();
-            if wrote_any {
-                self.buf.push(',');
-            }
-            match k {
-                "type" => {
-                    write_json_string(&mut self.buf, "type");
-                    self.buf.push(':');
-                    write_json_string(&mut self.buf, typ);
-                }
-                "attrs" => {
-                    let Some(am) = val.as_object() else {
-                        self.buf.truncate(saved_len);
-                        continue;
-                    };
-                    write_json_string(&mut self.buf, "attrs");
-                    self.buf.push(':');
-                    if !write_canonical_attrs(&mut self.buf, typ, am) {
-                        self.buf.truncate(saved_len);
-                        continue;
-                    }
-                }
-                "marks" if typ == "text" => {
-                    let Some(raw_marks) = val.as_array() else {
-                        self.buf.truncate(saved_len);
-                        continue;
-                    };
-                    write_json_string(&mut self.buf, "marks");
-                    self.buf.push(':');
-                    let marks_start = self.buf.len();
-                    self.write_marks(raw_marks);
-                    if self.buf.len() == marks_start {
-                        self.buf.truncate(saved_len);
-                        continue;
-                    }
-                }
-                _ => {
-                    write_json_string(&mut self.buf, k);
-                    self.buf.push(':');
-                    self.write_node(val);
-                }
-            }
-            wrote_any = true;
+            let _ = self.write_node_entry(typ, k, &v[k]);
         }
         self.buf.push('}');
     }
@@ -926,14 +957,18 @@ impl CanonicalEncoder {
         self.buf.push('[');
         let mut wrote_any = false;
         let mut pending_node: Option<&Map<String, Value>> = None;
-        let mut pending_text = String::new();
+        let mut pending_text_ref: &str = "";
+        let mut pending_text_buf = String::new();
+        let mut pending_text_is_owned = false;
         let mut pending_marks = String::new();
         let mut tmp_marks = String::new();
 
         let flush = |out: &mut String,
                      wrote_any: &mut bool,
                      pending_node: &mut Option<&Map<String, Value>>,
-                     pending_text: &mut String,
+                     pending_text_ref: &mut &str,
+                     pending_text_buf: &mut String,
+                     pending_text_is_owned: &mut bool,
                      pending_marks: &mut String| {
             let Some(node) = pending_node.take() else {
                 return;
@@ -941,9 +976,16 @@ impl CanonicalEncoder {
             if *wrote_any {
                 out.push(',');
             }
-            write_canonical_text_node(out, node, pending_text, pending_marks);
+            let text = if *pending_text_is_owned {
+                pending_text_buf.as_str()
+            } else {
+                *pending_text_ref
+            };
+            write_canonical_text_node(out, node, text, pending_marks);
             *wrote_any = true;
-            pending_text.clear();
+            *pending_text_ref = "";
+            pending_text_buf.clear();
+            *pending_text_is_owned = false;
             pending_marks.clear();
         };
 
@@ -956,11 +998,18 @@ impl CanonicalEncoder {
                     continue;
                 }
                 tmp_marks.clear();
-                if let Some(raw_marks) = m.get("marks").and_then(Value::as_array) {
+                if let Some(raw_marks) = m.get("marks").and_then(Value::as_array)
+                    && !raw_marks.is_empty()
+                {
                     write_canonical_marks(&mut tmp_marks, raw_marks);
                 }
                 if pending_node.is_some() && pending_marks == tmp_marks {
-                    pending_text.push_str(txt);
+                    if !pending_text_is_owned {
+                        pending_text_buf.reserve(pending_text_ref.len() + txt.len());
+                        pending_text_buf.push_str(pending_text_ref);
+                        pending_text_is_owned = true;
+                    }
+                    pending_text_buf.push_str(txt);
                     continue;
                 }
                 if pending_node.is_some() {
@@ -968,12 +1017,15 @@ impl CanonicalEncoder {
                         &mut self.buf,
                         &mut wrote_any,
                         &mut pending_node,
-                        &mut pending_text,
+                        &mut pending_text_ref,
+                        &mut pending_text_buf,
+                        &mut pending_text_is_owned,
                         &mut pending_marks,
                     );
                 }
                 pending_node = Some(m);
-                pending_text.push_str(txt);
+                pending_text_ref = txt;
+                pending_text_is_owned = false;
                 std::mem::swap(&mut pending_marks, &mut tmp_marks);
                 continue;
             }
@@ -981,7 +1033,9 @@ impl CanonicalEncoder {
                 &mut self.buf,
                 &mut wrote_any,
                 &mut pending_node,
-                &mut pending_text,
+                &mut pending_text_ref,
+                &mut pending_text_buf,
+                &mut pending_text_is_owned,
                 &mut pending_marks,
             );
             if wrote_any {
@@ -994,7 +1048,9 @@ impl CanonicalEncoder {
             &mut self.buf,
             &mut wrote_any,
             &mut pending_node,
-            &mut pending_text,
+            &mut pending_text_ref,
+            &mut pending_text_buf,
+            &mut pending_text_is_owned,
             &mut pending_marks,
         );
         self.buf.push(']');
@@ -1003,6 +1059,20 @@ impl CanonicalEncoder {
     fn write_marks(&mut self, marks: &[Value]) {
         write_canonical_marks(&mut self.buf, marks);
     }
+}
+
+fn is_map_sorted(map: &Map<String, Value>) -> bool {
+    let mut prev: Option<&str> = None;
+    for k in map.keys() {
+        let ks = k.as_str();
+        if let Some(p) = prev
+            && ks < p
+        {
+            return false;
+        }
+        prev = Some(ks);
+    }
+    true
 }
 
 fn write_canonical_text_node(
@@ -1027,20 +1097,9 @@ fn write_canonical_text_node(
         return;
     }
 
-    let mut keys: Vec<&str> = node
-        .iter()
-        .filter(|(k, v)| {
-            k.as_str() != "id" && !v.is_null() && !(k.as_str() == "marks" && marks_str.is_empty())
-        })
-        .map(|(k, _)| k.as_str())
-        .collect();
-    keys.sort_unstable();
-
-    out.push('{');
-    let mut wrote_any = false;
-    for k in keys {
+    let write_entry = |out: &mut String, k: &str, val: &Value| {
         let saved_len = out.len();
-        if wrote_any {
+        if !out.ends_with('{') {
             out.push(',');
         }
         match k {
@@ -1054,26 +1113,46 @@ fn write_canonical_text_node(
                 out.push_str(marks_str);
             }
             "attrs" => {
-                if let Some(am) = node["attrs"].as_object() {
+                if let Some(am) = val.as_object() {
                     out.push_str(r#""attrs":"#);
                     if !write_canonical_attrs(out, "text", am) {
                         out.truncate(saved_len);
-                        continue;
                     }
                 } else {
                     out.truncate(saved_len);
-                    continue;
                 }
             }
             _ => {
                 write_json_string(out, k);
                 out.push(':');
                 let mut enc = CanonicalEncoder::default();
-                enc.write_node(&node[k]);
+                enc.write_node(val);
                 out.push_str(&enc.buf);
             }
         }
-        wrote_any = true;
+    };
+
+    out.push('{');
+    if is_map_sorted(node) {
+        for (k, val) in node {
+            let ks = k.as_str();
+            if ks == "id" || val.is_null() || (ks == "marks" && marks_str.is_empty()) {
+                continue;
+            }
+            write_entry(out, ks, val);
+        }
+    } else {
+        let mut keys: Vec<&str> = node
+            .iter()
+            .filter(|(k, v)| {
+                k.as_str() != "id" && !v.is_null() && !(k.as_str() == "marks" && marks_str.is_empty())
+            })
+            .map(|(k, _)| k.as_str())
+            .collect();
+        keys.sort_unstable();
+        for k in keys {
+            write_entry(out, k, &node[k]);
+        }
     }
     out.push('}');
 }
@@ -1129,6 +1208,32 @@ fn write_canonical_attrs(dst: &mut String, typ: &str, attrs: &Map<String, Value>
         .get("numbering")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    if is_map_sorted(attrs) {
+        let start = dst.len();
+        let mut wrote_any = false;
+        for (k, v) in attrs {
+            let ks = k.as_str();
+            if ks == "id" || v.is_null() || is_default_attr(typ, ks, v, numbering_enabled) {
+                continue;
+            }
+            if wrote_any {
+                dst.push(',');
+            } else {
+                dst.push('{');
+                wrote_any = true;
+            }
+            write_json_string(dst, ks);
+            dst.push(':');
+            write_normalized_value(dst, v, ks);
+        }
+        if !wrote_any {
+            dst.truncate(start);
+            return false;
+        }
+        dst.push('}');
+        return true;
+    }
+
     let mut keys: Vec<&str> = attrs
         .iter()
         .filter(|(k, v)| k.as_str() != "id" && !v.is_null() && !is_default_attr(typ, k, v, numbering_enabled))
@@ -1158,7 +1263,18 @@ fn write_normalized_value(dst: &mut String, value: &Value, key: &str) {
         Value::Number(n) => write_json_number(dst, n),
         Value::String(s) => {
             if !key.is_empty() && is_hex_color_attr(key) && is_valid_kdoc_hex6(s) {
-                write_json_string(dst, &s.to_ascii_uppercase());
+                let b = s.as_bytes();
+                let upper = [
+                    b[0],
+                    b[1].to_ascii_uppercase(),
+                    b[2].to_ascii_uppercase(),
+                    b[3].to_ascii_uppercase(),
+                    b[4].to_ascii_uppercase(),
+                    b[5].to_ascii_uppercase(),
+                    b[6].to_ascii_uppercase(),
+                ];
+                let hex = std::str::from_utf8(&upper).expect("valid ASCII hex6");
+                write_json_string(dst, hex);
             } else {
                 write_json_string(dst, s);
             }
@@ -1174,61 +1290,98 @@ fn write_normalized_value(dst: &mut String, value: &Value, key: &str) {
             dst.push(']');
         }
         Value::Object(map) => {
-            let mut keys: Vec<&str> = map
-                .iter()
-                .filter(|(_, v)| !v.is_null())
-                .map(|(k, _)| k.as_str())
-                .collect();
-            keys.sort_unstable();
             dst.push('{');
-            for (i, k) in keys.iter().enumerate() {
-                if i > 0 {
-                    dst.push(',');
+            if is_map_sorted(map) {
+                let mut wrote_any = false;
+                for (k, v) in map {
+                    if v.is_null() {
+                        continue;
+                    }
+                    if wrote_any {
+                        dst.push(',');
+                    }
+                    write_json_string(dst, k);
+                    dst.push(':');
+                    write_normalized_value(dst, v, k);
+                    wrote_any = true;
                 }
-                write_json_string(dst, k);
-                dst.push(':');
-                write_normalized_value(dst, &map[*k], k);
+            } else {
+                let mut keys: Vec<&str> = map
+                    .iter()
+                    .filter(|(_, v)| !v.is_null())
+                    .map(|(k, _)| k.as_str())
+                    .collect();
+                keys.sort_unstable();
+                for (i, k) in keys.iter().enumerate() {
+                    if i > 0 {
+                        dst.push(',');
+                    }
+                    write_json_string(dst, k);
+                    dst.push(':');
+                    write_normalized_value(dst, &map[*k], k);
+                }
             }
             dst.push('}');
         }
     }
 }
 
+fn write_single_canonical_mark(buf: &mut String, m: &Map<String, Value>) -> bool {
+    let mut typ = m.get("type").and_then(Value::as_str).unwrap_or("");
+    if typ.is_empty() {
+        return false;
+    }
+    if typ == "strong" {
+        typ = "bold";
+    } else if typ == "em" {
+        typ = "italic";
+    }
+    let start = buf.len();
+    buf.push('{');
+    let mut wrote_attrs = false;
+    if let Some(am) = m.get("attrs").and_then(Value::as_object) {
+        let saved = buf.len();
+        buf.push_str(r#""attrs":"#);
+        wrote_attrs = write_canonical_attrs(buf, typ, am);
+        if wrote_attrs {
+            buf.push(',');
+        } else {
+            buf.truncate(saved);
+        }
+    }
+    if typ == "textStyle" && !wrote_attrs {
+        buf.truncate(start);
+        return false;
+    }
+    buf.push_str(r#""type":"#);
+    write_json_string(buf, typ);
+    buf.push('}');
+    true
+}
+
 fn write_canonical_marks(dst: &mut String, marks: &[Value]) {
     if marks.is_empty() {
         return;
     }
+    if marks.len() == 1 {
+        let Some(m) = marks[0].as_object() else {
+            return;
+        };
+        let saved = dst.len();
+        dst.push('[');
+        if write_single_canonical_mark(dst, m) {
+            dst.push(']');
+        } else {
+            dst.truncate(saved);
+        }
+        return;
+    }
     let mut rendered: Vec<String> = Vec::with_capacity(marks.len());
     for m in marks.iter().filter_map(Value::as_object) {
-        let mut typ = m.get("type").and_then(Value::as_str).unwrap_or("");
-        if typ.is_empty() {
-            continue;
-        }
-        if typ == "strong" {
-            typ = "bold";
-        } else if typ == "em" {
-            typ = "italic";
-        }
-        let mut buf = String::new();
-        buf.push('{');
-        let mut wrote_attrs = false;
-        if let Some(am) = m.get("attrs").and_then(Value::as_object) {
-            let saved = buf.len();
-            buf.push_str(r#""attrs":"#);
-            wrote_attrs = write_canonical_attrs(&mut buf, typ, am);
-            if wrote_attrs {
-                buf.push(',');
-            } else {
-                buf.truncate(saved);
-            }
-        }
-        if typ == "textStyle" && !wrote_attrs {
-            continue;
-        }
-        buf.push_str(r#""type":"#);
-        write_json_string(&mut buf, typ);
-        buf.push('}');
-        if !rendered.iter().any(|existing| existing == &buf) {
+        let mut buf = String::with_capacity(32);
+        if write_single_canonical_mark(&mut buf, m)
+            && !rendered.iter().any(|existing| existing == &buf)
+        {
             rendered.push(buf);
         }
     }
@@ -1320,32 +1473,64 @@ fn canonicalize_marks(marks: &[Value]) -> Vec<Value> {
 }
 
 /// JSON string escaping matching Go `encoding/json` (`<`, `>`, `&`, `\u2028`,
-/// `\u2029`, control chars).
+/// `\u2029`, control chars) using chunked byte scanning.
 fn write_json_string(dst: &mut String, s: &str) {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let bytes = s.as_bytes();
+    dst.reserve(bytes.len() + 2);
     dst.push('"');
-    for ch in s.chars() {
-        match ch {
-            '"' => dst.push_str(r#"\""#),
-            '\\' => dst.push_str(r#"\\"#),
-            '\u{0008}' => dst.push_str(r#"\b"#),
-            '\u{000c}' => dst.push_str(r#"\f"#),
-            '\n' => dst.push_str(r#"\n"#),
-            '\r' => dst.push_str(r#"\r"#),
-            '\t' => dst.push_str(r#"\t"#),
-            '<' => dst.push_str(r#"\u003c"#),
-            '>' => dst.push_str(r#"\u003e"#),
-            '&' => dst.push_str(r#"\u0026"#),
-            '\u{2028}' => dst.push_str(r#"\u2028"#),
-            '\u{2029}' => dst.push_str(r#"\u2029"#),
-            c if (c as u32) < 0x20 => {
-                let code = c as u32;
-                let hex = b"0123456789abcdef";
-                dst.push_str(r#"\u00"#);
-                dst.push(hex[(code >> 4) as usize] as char);
-                dst.push(hex[(code & 0x0f) as usize] as char);
+    let mut start = 0usize;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let b = bytes[i];
+        let esc: Option<&str> = match b {
+            b'"' => Some(r#"\""#),
+            b'\\' => Some(r#"\\"#),
+            0x08 => Some(r#"\b"#),
+            0x0c => Some(r#"\f"#),
+            b'\n' => Some(r#"\n"#),
+            b'\r' => Some(r#"\r"#),
+            b'\t' => Some(r#"\t"#),
+            b'<' => Some(r#"\u003c"#),
+            b'>' => Some(r#"\u003e"#),
+            b'&' => Some(r#"\u0026"#),
+            0xE2 if i + 2 < bytes.len() && bytes[i + 1] == 0x80 && (bytes[i + 2] == 0xA8 || bytes[i + 2] == 0xA9) => {
+                if start < i {
+                    dst.push_str(&s[start..i]);
+                }
+                if bytes[i + 2] == 0xA8 {
+                    dst.push_str(r#"\u2028"#);
+                } else {
+                    dst.push_str(r#"\u2029"#);
+                }
+                i += 3;
+                start = i;
+                continue;
             }
-            c => dst.push(c),
+            0..=0x1f => {
+                if start < i {
+                    dst.push_str(&s[start..i]);
+                }
+                dst.push_str(r#"\u00"#);
+                dst.push(HEX[(b >> 4) as usize] as char);
+                dst.push(HEX[(b & 0x0f) as usize] as char);
+                i += 1;
+                start = i;
+                continue;
+            }
+            _ => None,
+        };
+        if let Some(rep) = esc {
+            if start < i {
+                dst.push_str(&s[start..i]);
+            }
+            dst.push_str(rep);
+            start = i + 1;
         }
+        i += 1;
+    }
+    if start < bytes.len() {
+        dst.push_str(&s[start..]);
     }
     dst.push('"');
 }
@@ -1355,9 +1540,9 @@ fn write_json_string(dst: &mut String, s: &str) {
 /// stripped of leading zero).
 fn write_json_number(dst: &mut String, n: &Number) {
     if let Some(i) = n.as_i64() {
-        dst.push_str(&i.to_string());
+        let _ = write!(dst, "{i}");
     } else if let Some(u) = n.as_u64() {
-        dst.push_str(&u.to_string());
+        let _ = write!(dst, "{u}");
     } else if let Some(f) = n.as_f64() {
         write_json_f64(dst, f);
     }
