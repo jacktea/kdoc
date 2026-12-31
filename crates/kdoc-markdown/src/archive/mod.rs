@@ -12,4 +12,5 @@ pub use parse::{
     ArchiveParseOptions, DEFAULT_MAX_ZIP_DOCUMENTS, DEFAULT_MAX_ZIP_EXPANSION_RATIO,
     DEFAULT_MAX_ZIP_FILES, DEFAULT_MAX_ZIP_MARKDOWN_ENTRY_BYTES, ParsedArchive,
     ParsedArchiveDocument, ParsedArchiveNode, parse_archive, parse_archive_reader,
+    parse_archive_shared,
 };

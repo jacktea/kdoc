@@ -14,7 +14,7 @@ pub mod types;
 pub use archive::{
     ArchiveParseOptions, ExportResult, ParsedArchive, ParsedArchiveDocument, ParsedArchiveNode,
     SpaceZipOptions, export_single_document, export_space_zip, export_space_zip_to_writer,
-    parse_archive, parse_archive_reader,
+    parse_archive, parse_archive_reader, parse_archive_shared,
 };
 pub use heading_numbering::{HeadingTracker, heading_numbering_config, normalize_heading_level};
 pub use nesting_normalize::{NestingNormalizeStats, normalize_kdoc_arrays, normalize_kdoc_nesting};

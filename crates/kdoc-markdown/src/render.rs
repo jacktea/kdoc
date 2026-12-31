@@ -43,7 +43,7 @@ pub(crate) fn mark_order(mark_type: &str) -> u8 {
     }
 }
 
-fn callout_alert_tag(kind: &str) -> &'static str {
+pub(crate) fn callout_alert_tag(kind: &str) -> &'static str {
     match kind {
         "info" => "NOTE",
         "tip" => "TIP",

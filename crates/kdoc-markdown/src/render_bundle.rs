@@ -14,21 +14,11 @@ use kdoc_transfer::{
 };
 
 use crate::render::{
-    RenderOptions, code_fence_for, escape_bracket_text, escape_html_tags_in_text,
-    escape_inline_code_text, escape_inline_plain, escape_link_dest, escape_table_cell_pipes,
-    indent_list_item_body, int_attr, int_attr_ok, is_safe_href, mark_order,
-    normalize_table_cell_text, prefix_lines, sanitize_fence_lang, wrap_inline_code,
+    RenderOptions, callout_alert_tag, code_fence_for, escape_bracket_text,
+    escape_html_tags_in_text, escape_inline_code_text, escape_inline_plain, escape_link_dest,
+    escape_table_cell_pipes, indent_list_item_body, int_attr, int_attr_ok, is_safe_href,
+    mark_order, normalize_table_cell_text, prefix_lines, sanitize_fence_lang, wrap_inline_code,
 };
-
-fn callout_alert_tag(kind: &str) -> &'static str {
-    match kind {
-        "info" => "NOTE",
-        "tip" => "TIP",
-        "warning" => "WARNING",
-        "danger" => "CAUTION",
-        _ => "NOTE",
-    }
-}
 
 /// Serializes one resolved document inside `bundle` into deterministic GFM Markdown.
 pub fn render_document(

@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::io::{Cursor, Read, Seek, SeekFrom, Write};
+use std::sync::{Arc, Mutex};
 
 use percent_encoding::percent_decode_str;
 use serde_json::{Map, Value};
@@ -114,6 +115,20 @@ pub struct ParsedArchiveNode {
     pub children: Vec<ParsedArchiveNode>,
 }
 
+trait ReadSeek: Read + Seek + Send {}
+impl<T: Read + Seek + Send> ReadSeek for T {}
+
+#[derive(Clone)]
+struct LazyZipHandle {
+    archive: Arc<Mutex<ZipArchive<Box<dyn ReadSeek>>>>,
+}
+
+impl std::fmt::Debug for LazyZipHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("LazyZipHandle(..)")
+    }
+}
+
 /// Complete output of parsing a Markdown ZIP archive.
 #[derive(Debug, Clone)]
 pub struct ParsedArchive {
@@ -134,12 +149,14 @@ pub struct ParsedArchive {
     pub source_sha256: String,
     pub byte_size: usize,
     pub byte_size64: u64,
-    archive_bytes: Option<Vec<u8>>,
+    zip_handle: Option<LazyZipHandle>,
+    image_zip_indices: HashMap<String, usize>,
     max_expansion_ratio: usize,
 }
 
 impl ParsedArchive {
-    /// Lazily loads raw bytes of one archive-local image entry.
+    /// Lazily loads raw bytes of one archive-local image entry using the shared
+    /// streaming ZIP handle and cached entry index (`O(1)` lookup).
     pub fn read_image_bytes(
         &self,
         placeholder_asset_id: &str,
@@ -160,16 +177,24 @@ impl ParsedArchive {
                 "archive entry path missing for image {placeholder_asset_id:?}"
             )));
         };
-        let Some(raw_zip) = &self.archive_bytes else {
+        let Some(handle) = &self.zip_handle else {
             return Err(MarkdownError::InvalidArchive(format!(
                 "zip handle unavailable for image {entry_path:?}"
             )));
         };
-        let mut archive = ZipArchive::new(Cursor::new(raw_zip.as_slice()))
-            .map_err(|e| MarkdownError::InvalidArchive(e.to_string()))?;
-        let mut file = archive
-            .by_name(entry_path)
-            .map_err(|e| MarkdownError::InvalidArchive(e.to_string()))?;
+        let mut archive = handle
+            .archive
+            .lock()
+            .map_err(|_| MarkdownError::InvalidArchive("zip handle mutex poisoned".to_string()))?;
+        let mut file = if let Some(&idx) = self.image_zip_indices.get(placeholder_asset_id) {
+            archive
+                .by_index(idx)
+                .map_err(|e| MarkdownError::InvalidArchive(e.to_string()))?
+        } else {
+            archive
+                .by_name(entry_path)
+                .map_err(|e| MarkdownError::InvalidArchive(e.to_string()))?
+        };
         let ratio = if self.max_expansion_ratio == 0 {
             DEFAULT_MAX_ZIP_EXPANSION_RATIO
         } else {
@@ -245,24 +270,46 @@ fn to_domain_tree_node(n: &ParsedArchiveNode) -> ImportTreeNode {
 }
 
 /// Validates and parses an in-memory Markdown ZIP archive.
+///
+/// When `opts.skip_image_bytes` is `false`, the archive is parsed directly from
+/// the borrowed slice with zero copy. When `true`, ownership is promoted once
+/// into an `Arc<[u8]>` so `ParsedArchive::read_image_bytes` can lazily read
+/// entries without duplicating the buffer.
 pub fn parse_archive(
     zip_bytes: &[u8],
     opts: &ArchiveParseOptions,
 ) -> Result<ParsedArchive, MarkdownError> {
+    if opts.skip_image_bytes {
+        return parse_archive_shared(Arc::<[u8]>::from(zip_bytes), opts);
+    }
     let sha = sha256_hex(zip_bytes);
-    parse_archive_reader(
-        Cursor::new(zip_bytes),
-        zip_bytes.len() as u64,
-        Some(&sha),
-        opts,
-    )
+    let opts_eff = opts.with_defaults();
+    let size = zip_bytes.len() as u64;
+    let mut archive = new_parsed_archive(sha, size, opts_eff.max_expansion_ratio);
+    if check_compressed_limit(&mut archive, size, opts_eff.max_compressed_bytes) {
+        return Ok(archive);
+    }
+    let mut zr = ZipArchive::new(Cursor::new(zip_bytes))
+        .map_err(|e| MarkdownError::InvalidArchive(format!("corrupt zip archive: {e}")))?;
+    let _ = parse_archive_from_zip(&mut zr, &mut archive, size, &opts_eff)?;
+    Ok(archive)
 }
 
-/// Streams and validates a Markdown ZIP archive from a `Read + Seek` reader.
-/// When `opts.skip_image_bytes` is true, image blobs are sniffed from their
-/// first 64 KiB; note that `read_image_bytes` works when backed by `parse_archive`
-/// or when callers supply raw archive bytes.
-pub fn parse_archive_reader<R: Read + Seek>(
+/// Zero-copy shared-buffer entry point for in-memory archives (ideal for WASM
+/// or pre-loaded byte buffers with `skip_image_bytes = true`).
+pub fn parse_archive_shared(
+    zip_bytes: Arc<[u8]>,
+    opts: &ArchiveParseOptions,
+) -> Result<ParsedArchive, MarkdownError> {
+    let sha = sha256_hex(&zip_bytes);
+    let size = zip_bytes.len() as u64;
+    parse_archive_reader(Cursor::new(zip_bytes), size, Some(&sha), opts)
+}
+
+/// Streams and validates a Markdown ZIP archive from a `Read + Seek + Send + 'static`
+/// reader (such as a `std::fs::File` or `Cursor<Arc<[u8]>>`) without buffering
+/// the archive or (when `opts.skip_image_bytes` is true) its image blobs in memory.
+pub fn parse_archive_reader<R: Read + Seek + Send + 'static>(
     mut reader: R,
     size: u64,
     source_sha256: Option<&str>,
@@ -293,7 +340,30 @@ pub fn parse_archive_reader<R: Read + Seek>(
         }
     };
 
-    let mut archive = ParsedArchive {
+    let mut archive = new_parsed_archive(sha, size, opts.max_expansion_ratio);
+    if check_compressed_limit(&mut archive, size, opts.max_compressed_bytes) {
+        return Ok(archive);
+    }
+
+    let boxed: Box<dyn ReadSeek> = Box::new(reader);
+    let mut zr = ZipArchive::new(boxed)
+        .map_err(|e| MarkdownError::InvalidArchive(format!("corrupt zip archive: {e}")))?;
+    let image_zip_indices = parse_archive_from_zip(&mut zr, &mut archive, size, &opts)?;
+
+    if opts.skip_image_bytes
+        && archive.state == ImportArchiveState::Ready
+        && !archive.image_entry_paths.is_empty()
+    {
+        archive.image_zip_indices = image_zip_indices;
+        archive.zip_handle = Some(LazyZipHandle {
+            archive: Arc::new(Mutex::new(zr)),
+        });
+    }
+    Ok(archive)
+}
+
+fn new_parsed_archive(source_sha256: String, size: u64, max_expansion_ratio: usize) -> ParsedArchive {
+    ParsedArchive {
         state: ImportArchiveState::Ready,
         tree: Vec::new(),
         documents: HashMap::new(),
@@ -308,38 +378,35 @@ pub fn parse_archive_reader<R: Read + Seek>(
         link_stats: ImportLinkStats::default(),
         warnings: Vec::new(),
         blocking_errors: Vec::new(),
-        source_sha256: sha,
+        source_sha256,
         byte_size: size.min(usize::MAX as u64) as usize,
         byte_size64: size,
-        archive_bytes: None,
-        max_expansion_ratio: opts.max_expansion_ratio,
-    };
+        zip_handle: None,
+        image_zip_indices: HashMap::new(),
+        max_expansion_ratio,
+    }
+}
 
-    if opts.max_compressed_bytes > 0 && size > opts.max_compressed_bytes {
+fn check_compressed_limit(archive: &mut ParsedArchive, size: u64, max_compressed_bytes: u64) -> bool {
+    if max_compressed_bytes > 0 && size > max_compressed_bytes {
         archive.add_blocking(
             ImportBlockingCode::ImportPayloadTooLarge,
             &format!(
-                "compressed archive size {size} exceeds limit {} bytes",
-                opts.max_compressed_bytes
+                "compressed archive size {size} exceeds limit {max_compressed_bytes} bytes"
             ),
             "",
         );
-        return Ok(archive);
+        return true;
     }
+    false
+}
 
-    let mut raw_zip_for_lazy: Option<Vec<u8>> = None;
-    if opts.skip_image_bytes && size <= (128 << 20) {
-        let mut bytes = Vec::new();
-        if reader.seek(SeekFrom::Start(0)).is_ok() && reader.read_to_end(&mut bytes).is_ok() {
-            raw_zip_for_lazy = Some(bytes);
-        }
-        reader
-            .seek(SeekFrom::Start(0))
-            .map_err(|e| MarkdownError::InvalidArchive(e.to_string()))?;
-    }
-
-    let mut zr = ZipArchive::new(reader)
-        .map_err(|e| MarkdownError::InvalidArchive(format!("corrupt zip archive: {e}")))?;
+fn parse_archive_from_zip<R: Read + Seek>(
+    zr: &mut ZipArchive<R>,
+    archive: &mut ParsedArchive,
+    size: u64,
+    opts: &ArchiveParseOptions,
+) -> Result<HashMap<String, usize>, MarkdownError> {
 
     struct ZipImageEntry {
         path: String,
@@ -404,7 +471,7 @@ pub fn parse_archive_reader<R: Read + Seek>(
                 &format!("archive file count exceeds limit {}", opts.max_files),
                 &clean_path,
             );
-            return Ok(archive);
+            return Ok(HashMap::new());
         }
 
         let remaining = if opts.max_uncompressed_bytes > 0 {
@@ -422,7 +489,7 @@ pub fn parse_archive_reader<R: Read + Seek>(
                     &format!("archive document count exceeds limit {}", opts.max_documents),
                     &clean_path,
                 );
-                return Ok(archive);
+                return Ok(HashMap::new());
             }
             let mut md_budget = opts.max_markdown_entry_bytes;
             let mut size_msg = format!(
@@ -451,8 +518,8 @@ pub fn parse_archive_reader<R: Read + Seek>(
                     md_entries.insert(clean_path, data);
                 }
                 Err(err) => {
-                    if record_read_failure(&mut archive, &clean_path, err, &size_msg, opts.max_expansion_ratio) {
-                        return Ok(archive);
+                    if record_read_failure(archive, &clean_path, err, &size_msg, opts.max_expansion_ratio) {
+                        return Ok(HashMap::new());
                     }
                 }
             }
@@ -486,8 +553,8 @@ pub fn parse_archive_reader<R: Read + Seek>(
                     }
                 }
                 Err(err) => {
-                    if record_read_failure(&mut archive, &clean_path, err, &size_msg, opts.max_expansion_ratio) {
-                        return Ok(archive);
+                    if record_read_failure(archive, &clean_path, err, &size_msg, opts.max_expansion_ratio) {
+                        return Ok(HashMap::new());
                     }
                 }
             }
@@ -522,8 +589,8 @@ pub fn parse_archive_reader<R: Read + Seek>(
                     }
                 }
                 Err(err) => {
-                    if record_read_failure(&mut archive, &clean_path, err, &size_msg, opts.max_expansion_ratio) {
-                        return Ok(archive);
+                    if record_read_failure(archive, &clean_path, err, &size_msg, opts.max_expansion_ratio) {
+                        return Ok(HashMap::new());
                     }
                 }
             }
@@ -557,8 +624,8 @@ pub fn parse_archive_reader<R: Read + Seek>(
                     }
                 }
                 Err(err) => {
-                    if record_read_failure(&mut archive, &clean_path, err, &size_msg, opts.max_expansion_ratio) {
-                        return Ok(archive);
+                    if record_read_failure(archive, &clean_path, err, &size_msg, opts.max_expansion_ratio) {
+                        return Ok(HashMap::new());
                     }
                 }
             }
@@ -578,11 +645,11 @@ pub fn parse_archive_reader<R: Read + Seek>(
             ),
             "",
         );
-        return Ok(archive);
+        return Ok(HashMap::new());
     }
 
     if !archive.blocking_errors.is_empty() {
-        return Ok(archive);
+        return Ok(HashMap::new());
     }
     if md_entries.is_empty() {
         archive.add_blocking(
@@ -590,7 +657,7 @@ pub fn parse_archive_reader<R: Read + Seek>(
             "archive contains no Markdown (.md) documents",
             "",
         );
-        return Ok(archive);
+        return Ok(HashMap::new());
     }
 
     // Preload paired drawing SVGs even when skip_image_bytes=true so validation runs.
@@ -1024,7 +1091,7 @@ pub fn parse_archive_reader<R: Read + Seek>(
         opts.parent_depth,
         "",
         opts.max_tree_depth,
-        &mut archive,
+        archive,
         &mut parsed_by_entry,
         &mut doc_seq,
         &mut doc_by_entry_path,
@@ -1035,6 +1102,7 @@ pub fn parse_archive_reader<R: Read + Seek>(
     // Aggregate images, drawings, and Phase-1 warnings.
     let mut seen_img = HashSet::new();
     let mut seen_drawing = HashSet::new();
+    let mut image_zip_indices = HashMap::new();
     let doc_count = archive.ordered_docs.len();
     for i in 0..doc_count {
         let external = archive.ordered_docs[i].parsed.link_stats.external;
@@ -1052,6 +1120,9 @@ pub fn parse_archive_reader<R: Read + Seek>(
                 break;
             }
             if img.kind == ImportImageKind::Local && !img.source_ref.is_empty() {
+                if let Some(entry) = image_entries.get(&img.source_ref) {
+                    image_zip_indices.insert(img.placeholder_asset_id.clone(), entry.zip_index);
+                }
                 archive
                     .image_entry_paths
                     .insert(img.placeholder_asset_id.clone(), img.source_ref.clone());
@@ -1186,11 +1257,7 @@ pub fn parse_archive_reader<R: Read + Seek>(
         archive.add_warning(code, &msg, &p);
     }
 
-    if raw_zip_for_lazy.is_some() {
-        archive.archive_bytes = raw_zip_for_lazy;
-    }
-
-    Ok(archive)
+    Ok(image_zip_indices)
 }
 
 fn record_read_failure(

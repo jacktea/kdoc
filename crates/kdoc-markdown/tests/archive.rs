@@ -1,8 +1,9 @@
 #![cfg(feature = "archive")]
 
-use std::io::{Cursor, Read, Write};
+use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::json;
 use zip::write::SimpleFileOptions;
@@ -10,12 +11,12 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use kdoc_markdown::{
     ArchiveParseOptions, RenderOptions, SpaceZipOptions, export_single_document, export_space_zip,
-    parse_archive,
+    parse_archive, parse_archive_reader, parse_archive_shared,
 };
 use kdoc_transfer::{
     ContentMode, DocumentContent, ExportAsset, ExportDrawing, ImportArchiveState,
     ImportBlockingCode, ImportWarningCode, MemoryResolver, NodeKind, NoopResolver,
-    SpaceBundleInput, TreeNodeInput, build_single_document_bundle, build_space_bundle,
+    SpaceBundleInput, TreeNodeInput, build_single_document_bundle, build_space_bundle, sha256_hex,
 };
 
 fn sample_png() -> Vec<u8> {
@@ -390,4 +391,132 @@ fn archive_five_layer_defenses_order_preservation_and_malicious_svg() {
     assert_eq!(res.state, ImportArchiveState::Ready);
     assert_eq!(res.ordered_docs.len(), 1);
     assert_eq!(res.ordered_docs[0].entry_path, "a..b.md");
+}
+
+struct CountingReader {
+    inner: Cursor<Vec<u8>>,
+    bytes_read: Arc<AtomicU64>,
+}
+
+impl Read for CountingReader {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.bytes_read.fetch_add(n as u64, Ordering::Relaxed);
+        Ok(n)
+    }
+}
+
+impl Seek for CountingReader {
+    fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
+        self.inner.seek(pos)
+    }
+}
+
+fn build_multi_image_zip(img1: &[u8], img2: &[u8]) -> Vec<u8> {
+    let mut buf = Cursor::new(Vec::new());
+    {
+        let mut zw = ZipWriter::new(&mut buf);
+        let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+        zw.start_file("doc.md", opts).unwrap();
+        zw.write_all(b"# Gallery\n\n![One](./assets/one.png)\n\n![Two](./assets/two.png)\n")
+            .unwrap();
+        zw.start_file("assets/one.png", opts).unwrap();
+        zw.write_all(img1).unwrap();
+        zw.start_file("assets/two.png", opts).unwrap();
+        zw.write_all(img2).unwrap();
+        zw.finish().unwrap();
+    }
+    buf.into_inner()
+}
+
+#[test]
+fn parse_archive_reader_streams_file_and_shared_arc_lazily() {
+    let png1 = sample_png();
+    let mut png2 = sample_png();
+    png2.extend(vec![0u8; 4096]);
+    let raw_zip = build_multi_image_zip(&png1, &png2);
+    let tmp_path = std::env::temp_dir().join(format!(
+        "kdoc-md-lazy-stream-{}.zip",
+        std::process::id()
+    ));
+    std::fs::write(&tmp_path, &raw_zip).unwrap();
+
+    let file = std::fs::File::open(&tmp_path).unwrap();
+    let parsed = parse_archive_reader(
+        file,
+        raw_zip.len() as u64,
+        None,
+        &ArchiveParseOptions {
+            skip_image_bytes: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let _ = std::fs::remove_file(&tmp_path);
+
+    assert_eq!(parsed.state, ImportArchiveState::Ready);
+    assert_eq!(parsed.image_count, 2);
+    assert!(parsed.image_bytes.is_empty());
+    assert_eq!(parsed.source_sha256, sha256_hex(&raw_zip));
+
+    // Verify cloning ParsedArchive shares the streaming ZIP handle cleanly and reads O(1).
+    let cloned = parsed.clone();
+    let id1 = &parsed.images[0].placeholder_asset_id;
+    let id2 = &parsed.images[1].placeholder_asset_id;
+    assert_eq!(parsed.read_image_bytes(id1, 1 << 20).unwrap(), png1);
+    assert_eq!(cloned.read_image_bytes(id2, 1 << 20).unwrap(), png2);
+    assert!(parsed.read_image_bytes(id2, 128).is_err());
+
+    // Zero-copy Arc<[u8]> entry point.
+    let shared = parse_archive_shared(
+        Arc::<[u8]>::from(raw_zip.as_slice()),
+        &ArchiveParseOptions {
+            skip_image_bytes: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(shared.state, ImportArchiveState::Ready);
+    assert!(shared.image_bytes.is_empty());
+    assert_eq!(shared.read_image_bytes(id1, 1 << 20).unwrap(), png1);
+    assert_eq!(shared.read_image_bytes(id2, 1 << 20).unwrap(), png2);
+}
+
+#[test]
+fn parse_archive_reader_does_not_buffer_full_zip_in_memory() {
+    let mut big_png1 = sample_png();
+    big_png1.extend(vec![0x5Au8; 128 << 10]);
+    let mut big_png2 = sample_png();
+    big_png2.extend(vec![0xA5u8; 128 << 10]);
+    let raw_zip = build_multi_image_zip(&big_png1, &big_png2);
+    let zip_len = raw_zip.len() as u64;
+    let sha = sha256_hex(&raw_zip);
+
+    let counter = Arc::new(AtomicU64::new(0));
+    let reader = CountingReader {
+        inner: Cursor::new(raw_zip),
+        bytes_read: Arc::clone(&counter),
+    };
+    let parsed = parse_archive_reader(
+        reader,
+        zip_len,
+        Some(&sha),
+        &ArchiveParseOptions {
+            skip_image_bytes: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    // Old implementation did an extra full `read_to_end` pass before opening ZipArchive
+    // (causing >2x zip_len reads). Streaming reads only ~1x during validation/sniffing.
+    let read_during_parse = counter.load(Ordering::Relaxed);
+    assert!(
+        read_during_parse < (zip_len * 3) / 2,
+        "expected streaming parse without full-zip buffering, read {read_during_parse} bytes for {zip_len}-byte zip"
+    );
+    assert_eq!(parsed.state, ImportArchiveState::Ready);
+    assert!(parsed.image_bytes.is_empty());
+    let id1 = &parsed.images[0].placeholder_asset_id;
+    assert_eq!(parsed.read_image_bytes(id1, 1 << 20).unwrap(), big_png1);
 }
