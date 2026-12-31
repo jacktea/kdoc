@@ -5,8 +5,8 @@ use serde_json::Value;
 
 use crate::error::{Issue, SchemaError};
 use crate::json_util::{
-    compile_json_schema_regex, escape_token, exceeds_max_length, exceeds_min_length, format_limit,
-    json_canonical_key, json_equal, json_type_is, lookup_pointer,
+    PathStack, compile_json_schema_regex, escape_token, exceeds_max_length, exceeds_min_length,
+    format_limit, format_usize, json_canonical_key, json_equal, json_type_is, lookup_pointer,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -979,49 +979,4 @@ fn has_duplicate_items(array: &[Value]) -> bool {
         }
     }
     false
-}
-
-/// Zero-allocation-per-push JSON Pointer buffer storing full `/seg1/seg2` string.
-struct PathStack {
-    buf: String,
-    lens: Vec<usize>,
-}
-
-impl PathStack {
-    fn new() -> Self {
-        Self {
-            buf: String::with_capacity(64),
-            lens: Vec::with_capacity(16),
-        }
-    }
-
-    fn push(&mut self, seg: &str) {
-        self.lens.push(self.buf.len());
-        self.buf.push('/');
-        self.buf.push_str(seg);
-    }
-
-    fn pop(&mut self) {
-        if let Some(prev) = self.lens.pop() {
-            self.buf.truncate(prev);
-        }
-    }
-
-    fn render(&self) -> String {
-        self.buf.clone()
-    }
-}
-
-fn format_usize(mut n: usize, buf: &mut [u8; 20]) -> &str {
-    if n == 0 {
-        return "0";
-    }
-    let mut pos = buf.len();
-    while n > 0 {
-        pos -= 1;
-        buf[pos] = b'0' + (n % 10) as u8;
-        n /= 10;
-    }
-    // Safe because only ASCII digits were written.
-    std::str::from_utf8(&buf[pos..]).unwrap_or("0")
 }

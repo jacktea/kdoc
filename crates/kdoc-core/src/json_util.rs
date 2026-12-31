@@ -359,3 +359,66 @@ pub fn lookup_pointer<'a>(root: &'a Value, pointer: &str) -> Option<&'a Value> {
     }
     Some(current)
 }
+
+/// Zero-allocation-per-push JSON Pointer buffer storing full `/seg1/seg2` string.
+pub(crate) struct PathStack {
+    buf: String,
+    lens: Vec<usize>,
+}
+
+impl PathStack {
+    pub(crate) fn new() -> Self {
+        Self {
+            buf: String::with_capacity(64),
+            lens: Vec::with_capacity(16),
+        }
+    }
+
+    pub(crate) fn push(&mut self, seg: &str) {
+        self.lens.push(self.buf.len());
+        self.buf.push('/');
+        self.buf.push_str(seg);
+    }
+
+    pub(crate) fn push_content_index(&mut self, index: usize) {
+        self.lens.push(self.buf.len());
+        self.buf.push_str("/content/");
+        let mut num_buf = [0u8; 20];
+        self.buf.push_str(format_usize(index, &mut num_buf));
+    }
+
+    pub(crate) fn pop(&mut self) {
+        if let Some(prev) = self.lens.pop() {
+            self.buf.truncate(prev);
+        }
+    }
+
+    pub(crate) fn as_str(&self) -> &str {
+        &self.buf
+    }
+
+    pub(crate) fn render(&self) -> String {
+        self.buf.clone()
+    }
+
+    pub(crate) fn render_with_suffix(&self, suffix: &str) -> String {
+        let mut out = String::with_capacity(self.buf.len() + suffix.len());
+        out.push_str(&self.buf);
+        out.push_str(suffix);
+        out
+    }
+}
+
+pub(crate) fn format_usize(mut n: usize, buf: &mut [u8; 20]) -> &str {
+    if n == 0 {
+        return "0";
+    }
+    let mut pos = buf.len();
+    while n > 0 {
+        pos -= 1;
+        buf[pos] = b'0' + (n % 10) as u8;
+        n /= 10;
+    }
+    // Safe because only ASCII digits were written.
+    std::str::from_utf8(&buf[pos..]).unwrap_or("0")
+}
