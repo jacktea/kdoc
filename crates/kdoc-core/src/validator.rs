@@ -53,33 +53,16 @@ impl Validator {
     /// Validates stored content: structural shape, duplicate block IDs, and
     /// `documentLink` occurrence consistency (excludes authoring-only rules).
     pub fn validate_integrity(&self, document: &Value) -> ValidationResult {
-        let mut structural = self.compiled.validate(document);
-        if !structural.is_empty() {
-            sort_issues(&mut structural);
-            return ValidationResult {
-                verdict: Verdict::Invalid,
-                issues: structural,
-            };
-        }
-        let (_, link_issues) = inspect_document_links(document);
-        let mut semantic = duplicate_block_issues(document);
-        semantic.extend(link_issues);
-        if !semantic.is_empty() {
-            sort_issues(&mut semantic);
-            return ValidationResult {
-                verdict: Verdict::Invalid,
-                issues: semantic,
-            };
-        }
-        ValidationResult {
-            verdict: Verdict::Valid,
-            issues: Vec::new(),
-        }
+        self.validate_with_mode(document, false)
     }
 
     /// Runs structural validation and, only when it passes, all semantic layers
     /// (duplicate block IDs, document links, `documentRef.blockId`, nesting rules).
     pub fn validate(&self, document: &Value) -> ValidationResult {
+        self.validate_with_mode(document, true)
+    }
+
+    fn validate_with_mode(&self, document: &Value, authoring: bool) -> ValidationResult {
         let mut structural = self.compiled.validate(document);
         if !structural.is_empty() {
             sort_issues(&mut structural);
@@ -91,8 +74,10 @@ impl Validator {
         let (_, link_issues) = inspect_document_links(document);
         let mut semantic = duplicate_block_issues(document);
         semantic.extend(link_issues);
-        semantic.extend(document_ref_issues(document));
-        semantic.extend(nesting_issues(document));
+        if authoring {
+            semantic.extend(document_ref_issues(document));
+            semantic.extend(nesting_issues(document));
+        }
         if !semantic.is_empty() {
             sort_issues(&mut semantic);
             return ValidationResult {

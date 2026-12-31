@@ -154,7 +154,7 @@ fn kdoc_id_pattern() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$").unwrap())
 }
 
-fn is_protected_shell(node_type: &str) -> bool {
+fn is_container_item(node_type: &str) -> bool {
     matches!(
         node_type,
         "tableRow"
@@ -282,7 +282,7 @@ fn content_mut<'a>(root: &'a mut Value, parent_indices: &[usize]) -> Option<&'a 
 
 fn enclosing_replaceable(ancestors: &[(String, String)]) -> (String, String) {
     for (id, node_type) in ancestors.iter().rev() {
-        if node_type.is_empty() || node_type == "document" || is_protected_shell(node_type) {
+        if node_type.is_empty() || node_type == "document" || is_container_item(node_type) {
             continue;
         }
         return (id.clone(), node_type.clone());
@@ -546,7 +546,7 @@ fn resolve_editable_target(
             issues: Vec::new(),
         });
     };
-    if is_protected_shell(&loc.node_type) {
+    if is_container_item(&loc.node_type) {
         return Err(protected_node_error(op_index, op, &loc));
     }
     Ok(loc)
@@ -774,7 +774,7 @@ where
                             issues: Vec::new(),
                         });
                     };
-                    if is_protected_shell(&dst.node_type) {
+                    if is_container_item(&dst.node_type) {
                         return Err(protected_node_error(op_index, op, &dst));
                     }
                     if let Some(src_node) = node_at(&cloned, &src.path_indices) {

@@ -1,4 +1,4 @@
-//! Zero-IO, WASM-compatible Rust validator for DocFabric `.dfpkg` V1/V2 package schemas.
+//! Zero-IO, WASM-compatible Rust validator for DocFabric Native Package (`.dfpkg`) V1/V2 schemas.
 
 pub mod validator;
 

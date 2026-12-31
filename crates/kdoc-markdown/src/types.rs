@@ -275,26 +275,28 @@ pub fn sha256_hex(data: &[u8]) -> String {
     out
 }
 
-pub fn deterministic_placeholder_asset_id(kind: ImportImageKind, source_ref: &str) -> String {
-    let input = format!("{}:{source_ref}", kind.as_str());
+fn sha256_prefix_hex(input: &str, byte_len: usize) -> String {
     let digest = Sha256::digest(input.as_bytes());
-    let mut out = String::from("imp_img_");
-    for byte in &digest[..10] {
+    let mut out = String::with_capacity(byte_len * 2);
+    for byte in &digest[..byte_len] {
         use std::fmt::Write;
         let _ = write!(&mut out, "{byte:02x}");
     }
     out
 }
 
+pub fn deterministic_placeholder_asset_id(kind: ImportImageKind, source_ref: &str) -> String {
+    format!(
+        "imp_img_{}",
+        sha256_prefix_hex(&format!("{}:{source_ref}", kind.as_str()), 10)
+    )
+}
+
 pub fn deterministic_placeholder_drawing_id(source_svg_path: &str) -> String {
-    let input = format!("drawing:{source_svg_path}");
-    let digest = Sha256::digest(input.as_bytes());
-    let mut out = String::from("imp_drw_");
-    for byte in &digest[..10] {
-        use std::fmt::Write;
-        let _ = write!(&mut out, "{byte:02x}");
-    }
-    out
+    format!(
+        "imp_drw_{}",
+        sha256_prefix_hex(&format!("drawing:{source_svg_path}"), 10)
+    )
 }
 
 pub fn is_supported_import_image_media_type(media_type: &str) -> bool {

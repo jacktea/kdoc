@@ -95,6 +95,59 @@ fn locale_pattern_re() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$").unwrap())
 }
 
+fn check_vector_artifact_blobs(
+    idx: usize,
+    item: &serde_json::Map<String, Value>,
+    add: &mut impl FnMut(String, &str, String),
+) {
+    let schema_sha = item.get("schemaSha256").and_then(Value::as_str).unwrap_or("");
+    let schema_path = item
+        .get("schemaBlobPath")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    if schema_path != format!("blobs/{schema_sha}") {
+        add(
+            format!("/{idx}/schemaBlobPath"),
+            "blob_path_mismatch",
+            "schemaBlobPath must equal blobs/<schemaSha256>".to_string(),
+        );
+    }
+    let svg_sha = item.get("svgSha256").and_then(Value::as_str).unwrap_or("");
+    let svg_path = item
+        .get("svgBlobPath")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    if svg_path != format!("blobs/{svg_sha}") {
+        add(
+            format!("/{idx}/svgBlobPath"),
+            "blob_path_mismatch",
+            "svgBlobPath must equal blobs/<svgSha256>".to_string(),
+        );
+    }
+    let png_sha = item.get("pngSha256").and_then(Value::as_str);
+    let has_png_bytes = item.get("pngBytes").is_some_and(Value::is_number);
+    let png_path = item.get("pngBlobPath").and_then(Value::as_str);
+    if png_sha.is_some() || has_png_bytes || png_path.is_some() {
+        match (png_sha, has_png_bytes, png_path) {
+            (Some(sha), true, Some(path)) => {
+                if path != format!("blobs/{sha}") {
+                    add(
+                        format!("/{idx}/pngBlobPath"),
+                        "blob_path_mismatch",
+                        "pngBlobPath must equal blobs/<pngSha256>".to_string(),
+                    );
+                }
+            }
+            _ => add(
+                format!("/{idx}"),
+                "incomplete_png_triple",
+                "pngSha256, pngBytes and pngBlobPath must all be present or all omitted/null"
+                    .to_string(),
+            ),
+        }
+    }
+}
+
 fn validate_package_rel_path(p: &str) -> &'static str {
     if p.is_empty() || p.starts_with('/') || p.contains('\\') || p.ends_with('/') {
         return "unsafe_path";
@@ -398,48 +451,7 @@ pub fn validate(target: &str, input: &Value) -> Result<ValidationResult, String>
                         format!("duplicate drawing '{key}'"),
                     );
                 }
-                let schema_sha = d.get("schemaSha256").and_then(Value::as_str).unwrap_or("");
-                let schema_path = d
-                    .get("schemaBlobPath")
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
-                if schema_path != format!("blobs/{schema_sha}") {
-                    add(
-                        format!("/{idx}/schemaBlobPath"),
-                        "blob_path_mismatch",
-                        "schemaBlobPath must equal blobs/<schemaSha256>".to_string(),
-                    );
-                }
-                let svg_sha = d.get("svgSha256").and_then(Value::as_str).unwrap_or("");
-                let svg_path = d.get("svgBlobPath").and_then(Value::as_str).unwrap_or("");
-                if svg_path != format!("blobs/{svg_sha}") {
-                    add(
-                        format!("/{idx}/svgBlobPath"),
-                        "blob_path_mismatch",
-                        "svgBlobPath must equal blobs/<svgSha256>".to_string(),
-                    );
-                }
-                let png_sha = d.get("pngSha256").and_then(Value::as_str);
-                let has_png_bytes = d.get("pngBytes").is_some_and(Value::is_number);
-                let png_path = d.get("pngBlobPath").and_then(Value::as_str);
-                if png_sha.is_some() || has_png_bytes || png_path.is_some() {
-                    match (png_sha, has_png_bytes, png_path) {
-                        (Some(sha), true, Some(path)) => {
-                            if path != format!("blobs/{sha}") {
-                                add(
-                                    format!("/{idx}/pngBlobPath"),
-                                    "blob_path_mismatch",
-                                    "pngBlobPath must equal blobs/<pngSha256>".to_string(),
-                                );
-                            }
-                        }
-                        _ => add(
-                            format!("/{idx}"),
-                            "incomplete_png_triple",
-                            "pngSha256, pngBytes and pngBlobPath must all be present or all omitted/null".to_string(),
-                        ),
-                    }
-                }
+                check_vector_artifact_blobs(idx, d, &mut add);
             }
         }
         "snippets" => {
@@ -533,48 +545,7 @@ pub fn validate(target: &str, input: &Value) -> Result<ValidationResult, String>
                         "approved board requires sourceVersion".to_string(),
                     );
                 }
-                let schema_sha = b.get("schemaSha256").and_then(Value::as_str).unwrap_or("");
-                let schema_path = b
-                    .get("schemaBlobPath")
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
-                if schema_path != format!("blobs/{schema_sha}") {
-                    add(
-                        format!("/{idx}/schemaBlobPath"),
-                        "blob_path_mismatch",
-                        "schemaBlobPath must equal blobs/<schemaSha256>".to_string(),
-                    );
-                }
-                let svg_sha = b.get("svgSha256").and_then(Value::as_str).unwrap_or("");
-                let svg_path = b.get("svgBlobPath").and_then(Value::as_str).unwrap_or("");
-                if svg_path != format!("blobs/{svg_sha}") {
-                    add(
-                        format!("/{idx}/svgBlobPath"),
-                        "blob_path_mismatch",
-                        "svgBlobPath must equal blobs/<svgSha256>".to_string(),
-                    );
-                }
-                let png_sha = b.get("pngSha256").and_then(Value::as_str);
-                let has_png_bytes = b.get("pngBytes").is_some_and(Value::is_number);
-                let png_path = b.get("pngBlobPath").and_then(Value::as_str);
-                if png_sha.is_some() || has_png_bytes || png_path.is_some() {
-                    match (png_sha, has_png_bytes, png_path) {
-                        (Some(sha), true, Some(path)) => {
-                            if path != format!("blobs/{sha}") {
-                                add(
-                                    format!("/{idx}/pngBlobPath"),
-                                    "blob_path_mismatch",
-                                    "pngBlobPath must equal blobs/<pngSha256>".to_string(),
-                                );
-                            }
-                        }
-                        _ => add(
-                            format!("/{idx}"),
-                            "incomplete_png_triple",
-                            "pngSha256, pngBytes and pngBlobPath must all be present or all omitted/null".to_string(),
-                        ),
-                    }
-                }
+                check_vector_artifact_blobs(idx, b, &mut add);
             }
         }
         _ => {}
