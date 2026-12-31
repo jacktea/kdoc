@@ -1831,6 +1831,7 @@ impl KDocBuilder<'_, '_> {
             alt_text: clamp_trimmed_string(alt_text, 2000),
             media_type: clamp_trimmed_string(media_type, 255),
             byte_size: byte_size.filter(|&s| s > 0),
+            resolved_asset_id: String::new(),
         };
         self.doc.images.push(img_ref);
         if let Some(bytes) = data
@@ -1855,6 +1856,7 @@ impl KDocBuilder<'_, '_> {
             alt_text: clamp_trimmed_string(alt_text, 2000),
             media_type: String::new(),
             byte_size: None,
+            resolved_asset_id: String::new(),
         });
     }
 
@@ -2363,7 +2365,7 @@ fn resolve_single_doc_links(doc: &mut ParsedDocument, entry_path: &str) {
     let mut rel_total = 0usize;
     let mut unresolved = 0usize;
 
-    walk_pending_links(&mut doc.document, &mut |raw_href| {
+    walk_pending_links(&mut doc.document, &mut |raw_href, _occ_id| {
         if let Some(frag) = raw_href.strip_prefix('#') {
             if let Some(target_id) = resolve_anchor_slug(slug_map, frag) {
                 return Some(make_link_mark(format!("#{target_id}")));
@@ -2393,7 +2395,10 @@ fn resolve_single_doc_links(doc: &mut ParsedDocument, entry_path: &str) {
     }
 }
 
-fn walk_pending_links(node: &mut Value, resolve: &mut impl FnMut(&str) -> Option<Value>) {
+pub(crate) fn walk_pending_links(
+    node: &mut Value,
+    resolve: &mut impl FnMut(&str, &str) -> Option<Value>,
+) {
     let Some(content) = node
         .as_object_mut()
         .and_then(|m| m.get_mut("content"))
@@ -2413,13 +2418,16 @@ fn walk_pending_links(node: &mut Value, resolve: &mut impl FnMut(&str) -> Option
             let mut new_marks = Vec::with_capacity(taken.len());
             for rm in taken {
                 if rm.get("type").and_then(Value::as_str) == Some("__pendingLink") {
-                    let raw_href = rm
-                        .get("attrs")
-                        .and_then(Value::as_object)
+                    let attrs = rm.get("attrs").and_then(Value::as_object);
+                    let raw_href = attrs
                         .and_then(|a| a.get("rawHref"))
                         .and_then(Value::as_str)
                         .unwrap_or("");
-                    if let Some(replacement) = resolve(raw_href) {
+                    let occ_id = attrs
+                        .and_then(|a| a.get("occurrenceId"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    if let Some(replacement) = resolve(raw_href, occ_id) {
                         new_marks.push(replacement);
                     }
                     continue;
@@ -2437,7 +2445,10 @@ fn walk_pending_links(node: &mut Value, resolve: &mut impl FnMut(&str) -> Option
     }
 }
 
-fn resolve_anchor_slug<'a>(slug_map: &'a BTreeMap<String, String>, raw_frag: &str) -> Option<&'a str> {
+pub(crate) fn resolve_anchor_slug<'a>(
+    slug_map: &'a BTreeMap<String, String>,
+    raw_frag: &str,
+) -> Option<&'a str> {
     if raw_frag.is_empty() || slug_map.is_empty() {
         return None;
     }

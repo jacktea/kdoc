@@ -254,6 +254,7 @@ version = "0.1.2"
 dependencies = [
  "html-escape",
  "kdoc-core",
+ "kdoc-transfer",
  "percent-encoding",
  "pulldown-cmark",
  "regex",
@@ -261,6 +262,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "yaml-rust2",
+ "zip",
 ]
 
 [[package]]

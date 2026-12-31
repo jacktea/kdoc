@@ -7,9 +7,14 @@ license.workspace = true
 repository.workspace = true
 description = "Zero-IO, WASM-compatible bidirectional Markdown codec for KDoc V1 documents."
 
+[features]
+default = []
+archive = ["kdoc-transfer/zip", "dep:zip"]
+
 [dependencies]
 html-escape.workspace = true
 kdoc-core = { path = "../kdoc-core" }
+kdoc-transfer = { path = "../kdoc-transfer" }
 percent-encoding.workspace = true
 pulldown-cmark.workspace = true
 regex.workspace = true
@@ -17,3 +22,4 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 yaml-rust2.workspace = true
+zip = { workspace = true, optional = true }

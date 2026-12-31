@@ -19,6 +19,7 @@ pub struct RenderOptions {
     pub block_id_filter: Vec<String>,
     pub use_kdoc_uris: bool,
     pub prepend_title_if_missing: bool,
+    pub include_drawing_metadata: bool,
     pub title: Option<String>,
 }
 
@@ -27,7 +28,7 @@ fn html_tag_like_re() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"<([A-Za-z!/][^\s>]*)").unwrap())
 }
 
-fn mark_order(mark_type: &str) -> u8 {
+pub(crate) fn mark_order(mark_type: &str) -> u8 {
     match mark_type {
         "code" => 1,
         "bold" | "strong" => 2,
@@ -948,7 +949,7 @@ fn block_content(blk: &Map<String, Value>) -> &[Value] {
         .unwrap_or(&[])
 }
 
-fn int_attr_ok(attrs: Option<&Map<String, Value>>, key: &str) -> Option<i64> {
+pub(crate) fn int_attr_ok(attrs: Option<&Map<String, Value>>, key: &str) -> Option<i64> {
     let val = attrs?.get(key)?;
     if let Some(i) = val.as_i64() {
         Some(i)
@@ -962,7 +963,7 @@ fn int_attr_ok(attrs: Option<&Map<String, Value>>, key: &str) -> Option<i64> {
     }
 }
 
-fn int_attr(attrs: Option<&Map<String, Value>>, key: &str, def: i64) -> i64 {
+pub(crate) fn int_attr(attrs: Option<&Map<String, Value>>, key: &str, def: i64) -> i64 {
     let Some(val) = attrs.and_then(|a| a.get(key)) else {
         return def;
     };
@@ -977,7 +978,7 @@ fn int_attr(attrs: Option<&Map<String, Value>>, key: &str, def: i64) -> i64 {
     }
 }
 
-fn normalize_table_cell_text(s: &str, escape_pipes: bool) -> String {
+pub(crate) fn normalize_table_cell_text(s: &str, escape_pipes: bool) -> String {
     let norm = s.replace("\r\n", "\n").replace('\r', "\n").replace('\n', "<br>");
     if escape_pipes {
         escape_table_cell_pipes(&norm)
@@ -986,7 +987,7 @@ fn normalize_table_cell_text(s: &str, escape_pipes: bool) -> String {
     }
 }
 
-fn escape_table_cell_pipes(s: &str) -> String {
+pub(crate) fn escape_table_cell_pipes(s: &str) -> String {
     if !s.contains('|') {
         return s.to_string();
     }
@@ -1002,7 +1003,7 @@ fn escape_table_cell_pipes(s: &str) -> String {
     out
 }
 
-fn wrap_inline_code(text: &str) -> String {
+pub(crate) fn wrap_inline_code(text: &str) -> String {
     let mut max_run = 0usize;
     let mut cur = 0usize;
     for ch in text.chars() {
@@ -1021,7 +1022,7 @@ fn wrap_inline_code(text: &str) -> String {
     }
 }
 
-fn code_fence_for(code: &str) -> String {
+pub(crate) fn code_fence_for(code: &str) -> String {
     let mut max_run = 2usize;
     let mut cur = 0usize;
     for ch in code.chars() {
@@ -1035,11 +1036,11 @@ fn code_fence_for(code: &str) -> String {
     "`".repeat(max_run + 1)
 }
 
-fn sanitize_fence_lang(lang: &str) -> String {
+pub(crate) fn sanitize_fence_lang(lang: &str) -> String {
     lang.trim().replace(['`', '\n', '\r'], "")
 }
 
-fn prefix_lines(text: &str, prefix: &str) -> String {
+pub(crate) fn prefix_lines(text: &str, prefix: &str) -> String {
     let trimmed_prefix = prefix.trim_end_matches(' ');
     text.split('\n')
         .map(|l| {
@@ -1069,7 +1070,7 @@ fn indent_continuation_lines(text: &str, first_prefix: &str, cont_indent: &str) 
         .join("\n")
 }
 
-fn indent_list_item_body(text: &str, first_prefix: &str, cont_indent: &str) -> String {
+pub(crate) fn indent_list_item_body(text: &str, first_prefix: &str, cont_indent: &str) -> String {
     let trimmed = text.trim_start_matches(' ');
     if trimmed.starts_with('|')
         || trimmed.starts_with("```")
@@ -1092,23 +1093,23 @@ fn indent_list_item_body(text: &str, first_prefix: &str, cont_indent: &str) -> S
     indent_continuation_lines(text, first_prefix, cont_indent)
 }
 
-fn escape_bracket_text(s: &str) -> String {
+pub(crate) fn escape_bracket_text(s: &str) -> String {
     s.replace('[', r"\[").replace(']', r"\]")
 }
 
-fn escape_inline_code_text(s: &str) -> String {
+pub(crate) fn escape_inline_code_text(s: &str) -> String {
     s.replace('`', "'")
 }
 
-fn escape_inline_plain(s: &str) -> String {
+pub(crate) fn escape_inline_plain(s: &str) -> String {
     escape_html_tags_in_text(s)
 }
 
-fn escape_html_tags_in_text(s: &str) -> String {
+pub(crate) fn escape_html_tags_in_text(s: &str) -> String {
     html_tag_like_re().replace_all(s, r"\<$1").into_owned()
 }
 
-fn is_safe_href(href: &str) -> bool {
+pub(crate) fn is_safe_href(href: &str) -> bool {
     if href.is_empty() {
         return false;
     }
@@ -1119,7 +1120,7 @@ fn is_safe_href(href: &str) -> bool {
         || lower.starts_with('#')
 }
 
-fn escape_link_dest(href: &str) -> String {
+pub(crate) fn escape_link_dest(href: &str) -> String {
     href.replace(' ', "%20")
         .replace('(', "%28")
         .replace(')', "%29")
