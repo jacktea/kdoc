@@ -1,0 +1,24 @@
+[package]
+name = "kdoc-docx"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Zero-IO, WASM-compatible OOXML (.docx) bidirectional codec and round-trip three-way diff engine for KDoc V1 documents (built on zip + quick-xml, zero docx-rs)."
+
+[features]
+default = ["raster-image"]
+raster-image = ["kdoc-transfer/raster-image"]
+
+[dependencies]
+imagesize.workspace = true
+kdoc-core = { path = "../kdoc-core" }
+kdoc-transfer = { path = "../kdoc-transfer", features = ["zip"] }
+percent-encoding.workspace = true
+quick-xml.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+zip.workspace = true
