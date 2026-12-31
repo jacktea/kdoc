@@ -2492,7 +2492,10 @@ fn render_degraded_block_typst(
         .take(12)
     {
         card_body.push_str("\n#v(3pt)\n");
-        card_body.push_str(&format!("#text({})", typst_string(&truncate_chars(&line, 500))));
+        card_body.push_str(&format!(
+            "#text({})",
+            typst_string(&truncate_with_ellipsis(&line, 500))
+        ));
     }
     out.push_str(&format!("#df-card({}, ", typst_string(title)));
     write_bracket_block(&mut out, &card_body, "");
@@ -2739,7 +2742,7 @@ fn str_attr<'a>(attrs: &'a serde_json::Map<String, Value>, key: &str, def: &'a s
         .unwrap_or(def)
 }
 
-fn truncate_chars(s: &str, max_len: usize) -> String {
+fn truncate_with_ellipsis(s: &str, max_len: usize) -> String {
     if max_len == 0 || s.is_empty() {
         return String::new();
     }

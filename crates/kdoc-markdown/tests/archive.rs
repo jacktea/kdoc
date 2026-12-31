@@ -359,4 +359,35 @@ fn archive_five_layer_defenses_order_preservation_and_malicious_svg() {
             .iter()
             .any(|w| w.code == ImportWarningCode::ImageUnavailable)
     );
+
+    // 6. `.hidden/../evil.md` must be blocked as unsafe rather than silently ignored.
+    let mut buf = Cursor::new(Vec::new());
+    {
+        let mut zw = ZipWriter::new(&mut buf);
+        let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        zw.start_file(".hidden/../evil.md", opts).unwrap();
+        zw.write_all(b"# evil").unwrap();
+        zw.finish().unwrap();
+    }
+    let res = parse_archive(buf.get_ref(), &ArchiveParseOptions::default()).unwrap();
+    assert_eq!(res.state, ImportArchiveState::Blocked);
+    assert!(
+        res.blocking_errors
+            .iter()
+            .any(|e| e.code == ImportBlockingCode::ImportArchiveUnsafe)
+    );
+
+    // 7. Legitimate filenames containing consecutive dots (`a..b.md`) are accepted.
+    let mut buf = Cursor::new(Vec::new());
+    {
+        let mut zw = ZipWriter::new(&mut buf);
+        let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        zw.start_file("a..b.md", opts).unwrap();
+        zw.write_all(b"# Double Dot\n").unwrap();
+        zw.finish().unwrap();
+    }
+    let res = parse_archive(buf.get_ref(), &ArchiveParseOptions::default()).unwrap();
+    assert_eq!(res.state, ImportArchiveState::Ready);
+    assert_eq!(res.ordered_docs.len(), 1);
+    assert_eq!(res.ordered_docs[0].entry_path, "a..b.md");
 }

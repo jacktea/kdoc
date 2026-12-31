@@ -5,6 +5,8 @@
 use std::io::{Read, Write};
 
 use zip::read::ZipFile;
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, DateTime};
 
 use crate::types::TransferError;
 
@@ -12,6 +14,46 @@ use crate::types::TransferError;
 /// metadata inflates a few hundred bytes.
 pub const ZIP_BOMB_RATIO_THRESHOLD: u64 = 64 << 10;
 const ZIP_ENTRY_COPY_CHUNK: usize = 32 << 10;
+
+/// Returns deterministic `Deflated` ZIP entry options with fixed DOS timestamp
+/// (`2026-01-01 00:00:00`) for byte-reproducible archive output.
+pub fn deterministic_zip_options() -> SimpleFileOptions {
+    let dt = DateTime::from_date_and_time(2026, 1, 1, 0, 0, 0).expect("valid DOS datetime");
+    SimpleFileOptions::default()
+        .compression_method(CompressionMethod::Deflated)
+        .last_modified_time(dt)
+}
+
+/// Reports whether a ZIP entry carries POSIX symlink mode bits (`S_IFLNK`).
+pub fn is_zip_symlink<R: Read>(file: &ZipFile<'_, R>) -> bool {
+    file.unix_mode()
+        .is_some_and(|mode| (mode & 0o170000) == 0o120000)
+}
+
+fn effective_zip_allowance(
+    max_bytes: Option<u64>,
+    compressed: u64,
+    max_ratio: usize,
+    ratio_threshold: u64,
+) -> (Option<u64>, bool) {
+    let threshold = if ratio_threshold == 0 {
+        ZIP_BOMB_RATIO_THRESHOLD
+    } else {
+        ratio_threshold
+    };
+    let mut allowance = max_bytes;
+    let mut ratio_bound = false;
+    if max_ratio > 0 && compressed > 0 {
+        let ratio_cap_u128 = u128::from(threshold)
+            .saturating_add((max_ratio as u128).saturating_mul(u128::from(compressed)));
+        let ratio_cap = ratio_cap_u128.min(u128::from(u64::MAX)) as u64;
+        if allowance.is_none_or(|a| ratio_cap < a) {
+            allowance = Some(ratio_cap);
+            ratio_bound = true;
+        }
+    }
+    (allowance, ratio_bound)
+}
 
 /// Streams one ZIP entry into memory, aborting as soon as the effective
 /// allowance (`min(max_bytes, ratio_threshold + max_ratio * compressed_size)`)
@@ -23,24 +65,11 @@ pub fn read_zip_entry_bounded<R: Read>(
     ratio_threshold: u64,
 ) -> Result<Vec<u8>, TransferError> {
     let entry_name = file.name().to_string();
-    let threshold = if ratio_threshold == 0 {
-        ZIP_BOMB_RATIO_THRESHOLD
-    } else {
-        ratio_threshold
-    };
-    let compressed = file.compressed_size();
-    let mut allowance = max_bytes;
-    let mut ratio_bound = false;
-    if max_ratio > 0 && compressed > 0 {
-        let ratio_cap = u128::from(threshold)
-            .saturating_add((max_ratio as u128).saturating_mul(u128::from(compressed)));
-        if ratio_cap < u128::from(allowance) {
-            allowance = ratio_cap as u64;
-            ratio_bound = true;
-        }
-    }
+    let (allowance, ratio_bound) =
+        effective_zip_allowance(Some(max_bytes), file.compressed_size(), max_ratio, ratio_threshold);
+    let cap = allowance.unwrap_or(max_bytes);
 
-    match read_stream_bounded(file, allowance) {
+    match read_stream_bounded(file, cap) {
         Ok(bytes) => Ok(bytes),
         Err(StreamBoundError::LimitExceeded) => {
             if ratio_bound {
@@ -64,24 +93,8 @@ pub fn copy_zip_entry_bounded<R: Read, W: Write>(
     ratio_threshold: u64,
 ) -> Result<u64, TransferError> {
     let entry_name = file.name().to_string();
-    let threshold = if ratio_threshold == 0 {
-        ZIP_BOMB_RATIO_THRESHOLD
-    } else {
-        ratio_threshold
-    };
-    let compressed = file.compressed_size();
-
-    let mut allowance = max_bytes;
-    let mut ratio_bound = false;
-    if max_ratio > 0 && compressed > 0 {
-        let ratio_cap_u128 = u128::from(threshold)
-            .saturating_add((max_ratio as u128).saturating_mul(u128::from(compressed)));
-        let ratio_cap = ratio_cap_u128.min(u128::from(u64::MAX)) as u64;
-        if allowance.is_none_or(|a| ratio_cap < a) {
-            allowance = Some(ratio_cap);
-            ratio_bound = true;
-        }
-    }
+    let (allowance, ratio_bound) =
+        effective_zip_allowance(max_bytes, file.compressed_size(), max_ratio, ratio_threshold);
 
     let mut buf = [0u8; ZIP_ENTRY_COPY_CHUNK];
     let Some(cap) = allowance else {

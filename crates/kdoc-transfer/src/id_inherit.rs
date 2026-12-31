@@ -467,7 +467,7 @@ fn align_list(
                 continue;
             }
             let target_id = pinned[&r_idx].as_str();
-            if target_id.is_empty() || claimed.contains(target_id) {
+            if target_id.is_empty() || !is_valid_kdoc_id(target_id) || claimed.contains(target_id) {
                 continue;
             }
             let Some(&l_idx) = left_idx_by_id.get(target_id) else {

@@ -3,10 +3,9 @@
 
 use std::io::{Cursor, Seek, Write};
 
-use zip::write::SimpleFileOptions;
-use zip::{CompressionMethod, DateTime, ZipWriter};
+use zip::ZipWriter;
 
-use kdoc_transfer::{ExportAsset, ExportBundle, sanitize_filename};
+use kdoc_transfer::{ExportAsset, ExportBundle, deterministic_zip_options, sanitize_filename};
 
 use crate::render::RenderOptions;
 use crate::render_bundle::render_document;
@@ -26,13 +25,6 @@ pub struct ExportResult {
 pub struct SpaceZipOptions<'a> {
     pub render: RenderOptions,
     pub on_progress: Option<&'a mut dyn FnMut(usize, usize)>,
-}
-
-fn deterministic_zip_options() -> SimpleFileOptions {
-    let dt = DateTime::from_date_and_time(2026, 1, 1, 0, 0, 0).expect("valid DOS datetime");
-    SimpleFileOptions::default()
-        .compression_method(CompressionMethod::Deflated)
-        .last_modified_time(dt)
 }
 
 /// Serializes a single-document `ExportBundle`. Returns raw UTF-8 `.md` when
@@ -151,7 +143,7 @@ pub fn export_space_zip_to_writer<W: Write + Seek>(
 
 fn sanitize_export_zip_path(name: &str) -> Result<&str, MarkdownError> {
     let clean = name.trim_start_matches('/');
-    if clean.is_empty() || clean.contains("..") {
+    if clean.is_empty() || clean.split('/').any(|seg| seg == "..") {
         return Err(MarkdownError::InvalidArchive(format!(
             "unsafe zip entry path {name:?}"
         )));

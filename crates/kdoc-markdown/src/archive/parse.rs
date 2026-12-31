@@ -15,9 +15,9 @@ use kdoc_transfer::{
     ImportWarningCode, MAX_DRAWING_SCHEMA_BYTES, MAX_DRAWING_SVG_BYTES, MAX_IMPORT_IMAGES,
     MAX_IMPORT_WARNINGS, MAX_SPACE_TREE_DEPTH, NodeKind, TransferError, ZIP_BOMB_RATIO_THRESHOLD,
     clamp_title, copy_zip_entry_bounded, deterministic_doc_placeholder_id, extract_svg_dimensions,
-    is_safe_kdoc_link_href, is_valid_tree_node_path, new_import_blocking_error, new_import_warning,
-    posix_path_base, posix_path_ext, read_zip_entry_bounded, sanitize_filename, sha256_hex,
-    sniff_import_image_media_type, validate_drawing_schema, validate_drawing_svg,
+    is_safe_kdoc_link_href, is_valid_tree_node_path, is_zip_symlink, new_import_blocking_error,
+    new_import_warning, posix_path_base, posix_path_ext, read_zip_entry_bounded, sanitize_filename,
+    sha256_hex, sniff_import_image_media_type, validate_drawing_schema, validate_drawing_svg,
     validate_kdoc_body,
 };
 
@@ -367,10 +367,7 @@ pub fn parse_archive_reader<R: Read + Seek>(
             .by_index(i)
             .map_err(|e| MarkdownError::InvalidArchive(e.to_string()))?;
         let raw_name = file.name().to_string();
-        if file
-            .unix_mode()
-            .is_some_and(|mode| (mode & 0o170000) == 0o120000)
-        {
+        if is_zip_symlink(&file) {
             archive.add_blocking(
                 ImportBlockingCode::ImportArchiveUnsafe,
                 &format!("symlink entry {raw_name:?} is not allowed in archive"),
@@ -1396,6 +1393,7 @@ fn inspect_zip_entry_path(raw: &str, is_dir: bool) -> (String, bool, bool, Optio
         return (String::new(), true, true, None);
     }
 
+    let mut ignored = false;
     for seg in trimmed.split('/') {
         if seg.is_empty() || seg == "." || seg == ".." {
             return (
@@ -1411,10 +1409,10 @@ fn inspect_zip_entry_path(raw: &str, is_dir: bool) -> (String, bool, bool, Optio
             || seg.eq_ignore_ascii_case("desktop.ini")
             || seg.starts_with('.')
         {
-            return (trimmed.to_string(), out_is_dir, true, None);
+            ignored = true;
         }
     }
-    (trimmed.to_string(), out_is_dir, false, None)
+    (trimmed.to_string(), out_is_dir, ignored, None)
 }
 
 fn resolve_relative_zip_path(from_dir: &str, raw_target: &str) -> (String, bool) {

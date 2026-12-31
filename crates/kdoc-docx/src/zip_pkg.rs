@@ -4,19 +4,14 @@
 use std::collections::HashMap;
 use std::io::{Cursor, Seek, Write};
 
-use zip::write::SimpleFileOptions;
-use zip::{CompressionMethod, DateTime, ZipArchive, ZipWriter};
+use zip::{ZipArchive, ZipWriter};
 
-use kdoc_transfer::{TransferError, ZIP_BOMB_RATIO_THRESHOLD, read_zip_entry_bounded};
+use kdoc_transfer::{
+    TransferError, ZIP_BOMB_RATIO_THRESHOLD, is_zip_symlink, read_zip_entry_bounded,
+};
+pub use kdoc_transfer::deterministic_zip_options;
 
 use crate::DocxError;
-
-pub fn deterministic_zip_options() -> SimpleFileOptions {
-    let dt = DateTime::from_date_and_time(2026, 1, 1, 0, 0, 0).expect("valid DOS datetime");
-    SimpleFileOptions::default()
-        .compression_method(CompressionMethod::Deflated)
-        .last_modified_time(dt)
-}
 
 pub fn write_zip_entry<W: Write + Seek>(
     zw: &mut ZipWriter<W>,
@@ -60,10 +55,7 @@ pub fn read_docx_entries(
         let mut file = zr
             .by_index(i)
             .map_err(|e| DocxError::InvalidDocx(e.to_string()))?;
-        if file
-            .unix_mode()
-            .is_some_and(|mode| (mode & 0o170000) == 0o120000)
-        {
+        if is_zip_symlink(&file) {
             return Err(DocxError::InvalidDocx(format!(
                 "symlink entry {:?} forbidden",
                 file.name()
@@ -77,7 +69,7 @@ pub fn read_docx_entries(
             )));
         }
         let clean = normalized.trim_start_matches('/');
-        if clean.is_empty() || clean.contains("..") {
+        if clean.is_empty() || clean.split('/').any(|seg| seg == "..") {
             return Err(DocxError::InvalidDocx(format!(
                 "unsafe entry path {raw_name:?}"
             )));

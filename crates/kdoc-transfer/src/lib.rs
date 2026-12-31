@@ -71,5 +71,6 @@ pub use types::{
 };
 #[cfg(feature = "zip")]
 pub use zipbomb::{
-    ZIP_BOMB_RATIO_THRESHOLD, copy_zip_entry_bounded, read_zip_entry_bounded,
+    ZIP_BOMB_RATIO_THRESHOLD, copy_zip_entry_bounded, deterministic_zip_options, is_zip_symlink,
+    read_zip_entry_bounded,
 };
