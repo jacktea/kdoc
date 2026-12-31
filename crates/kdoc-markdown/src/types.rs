@@ -226,6 +226,7 @@ impl ParsedDocument {
 pub struct BlockIdAllocator {
     block_seq: usize,
     occ_seq: usize,
+    has_claimed_generated_prefix: bool,
     used: std::collections::HashSet<String>,
 }
 
@@ -237,8 +238,8 @@ impl BlockIdAllocator {
     pub fn next_block_id(&mut self) -> String {
         loop {
             self.block_seq += 1;
-            let cand = format!("b_imp_{}", self.block_seq);
-            if self.used.insert(cand.clone()) {
+            let cand = append_prefixed_usize("b_imp_", self.block_seq);
+            if !self.has_claimed_generated_prefix || !self.used.contains(&cand) {
                 return cand;
             }
         }
@@ -247,42 +248,82 @@ impl BlockIdAllocator {
     pub fn next_occurrence_id(&mut self) -> String {
         loop {
             self.occ_seq += 1;
-            let cand = format!("occ_imp_{}", self.occ_seq);
-            if self.used.insert(cand.clone()) {
+            let cand = append_prefixed_usize("occ_imp_", self.occ_seq);
+            if !self.has_claimed_generated_prefix || !self.used.contains(&cand) {
                 return cand;
             }
         }
     }
 
     pub fn claim_block_id(&mut self, preferred: &str) -> String {
-        if !preferred.is_empty()
-            && is_valid_kdoc_id(preferred)
-            && self.used.insert(preferred.to_string())
-        {
-            return preferred.to_string();
+        if !preferred.is_empty() && is_valid_kdoc_id(preferred) {
+            let collides_generated = preferred
+                .strip_prefix("b_imp_")
+                .and_then(parse_strict_positive_usize)
+                .is_some_and(|n| n <= self.block_seq)
+                || preferred
+                    .strip_prefix("occ_imp_")
+                    .and_then(parse_strict_positive_usize)
+                    .is_some_and(|n| n <= self.occ_seq);
+            if !collides_generated && self.used.insert(preferred.to_string()) {
+                if preferred.starts_with("b_imp_") || preferred.starts_with("occ_imp_") {
+                    self.has_claimed_generated_prefix = true;
+                }
+                return preferred.to_string();
+            }
         }
         self.next_block_id()
     }
 }
 
+fn append_prefixed_usize(prefix: &str, mut n: usize) -> String {
+    let mut digits = [0u8; 20];
+    let mut pos = digits.len();
+    if n == 0 {
+        pos -= 1;
+        digits[pos] = b'0';
+    } else {
+        while n > 0 {
+            pos -= 1;
+            digits[pos] = b'0' + (n % 10) as u8;
+            n /= 10;
+        }
+    }
+    let num_slice = &digits[pos..];
+    let mut out = String::with_capacity(prefix.len() + num_slice.len());
+    out.push_str(prefix);
+    // Safe because only ASCII digits were written.
+    out.push_str(std::str::from_utf8(num_slice).unwrap_or("0"));
+    out
+}
+
+fn parse_strict_positive_usize(s: &str) -> Option<usize> {
+    let bytes = s.as_bytes();
+    if bytes.is_empty() || bytes[0] == b'0' || !bytes.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    s.parse::<usize>().ok()
+}
+
+fn encode_hex_lower(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = Vec::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        out.push(HEX[(b >> 4) as usize]);
+        out.push(HEX[(b & 0x0f) as usize]);
+    }
+    // Safe because `HEX` contains only ASCII bytes.
+    String::from_utf8(out).unwrap_or_default()
+}
+
 pub fn sha256_hex(data: &[u8]) -> String {
     let digest = Sha256::digest(data);
-    let mut out = String::with_capacity(64);
-    for byte in digest {
-        use std::fmt::Write;
-        let _ = write!(&mut out, "{byte:02x}");
-    }
-    out
+    encode_hex_lower(&digest)
 }
 
 fn sha256_prefix_hex(input: &str, byte_len: usize) -> String {
     let digest = Sha256::digest(input.as_bytes());
-    let mut out = String::with_capacity(byte_len * 2);
-    for byte in &digest[..byte_len] {
-        use std::fmt::Write;
-        let _ = write!(&mut out, "{byte:02x}");
-    }
-    out
+    encode_hex_lower(&digest[..byte_len])
 }
 
 pub fn deterministic_placeholder_asset_id(kind: ImportImageKind, source_ref: &str) -> String {
@@ -417,4 +458,23 @@ pub fn title_from_filename(filename: &str) -> String {
     };
     let stem = if stem.is_empty() { base } else { stem };
     clamp_title(stem, "Untitled Document")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn block_id_allocator_handles_generated_and_claimed_collisions() {
+        let mut alloc = BlockIdAllocator::new();
+        assert_eq!(alloc.next_block_id(), "b_imp_1");
+        assert_eq!(alloc.claim_block_id("b_imp_1"), "b_imp_2");
+        assert_eq!(alloc.claim_block_id("b_imp_01"), "b_imp_01");
+        assert_eq!(alloc.claim_block_id("b_imp_3"), "b_imp_3");
+        assert_eq!(alloc.next_block_id(), "b_imp_4");
+        assert_eq!(alloc.next_occurrence_id(), "occ_imp_1");
+        assert_eq!(alloc.claim_block_id("occ_imp_1"), "b_imp_5");
+        assert_eq!(alloc.claim_block_id("occ_imp_2"), "occ_imp_2");
+        assert_eq!(alloc.next_occurrence_id(), "occ_imp_3");
+    }
 }

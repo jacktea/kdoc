@@ -8,7 +8,7 @@ use percent_encoding::percent_decode_str;
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, LinkType, Options, Parser, Tag, TagEnd};
 use regex::Regex;
 use serde::Deserialize;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use kdoc_core::{Validator, Verdict};
 
@@ -203,7 +203,7 @@ enum Frame {
 
 struct KDocBuilder<'a, 'b> {
     opts: &'a ParseOptions<'a>,
-    pre: &'b PreprocessedMarkdown,
+    pre: &'b PreprocessedMarkdown<'b>,
     doc: ParsedDocument,
     ids: BlockIdAllocator,
     seen_img_by_key: HashSet<String>,
@@ -219,6 +219,7 @@ struct KDocBuilder<'a, 'b> {
     stack: Vec<Frame>,
     mark_stack: Vec<Option<InlineMark>>,
     image_stack: Vec<(String, String)>,
+    table_cell_depth: usize,
 }
 
 /// Parses UTF-8 Markdown into a validated KDoc V1 document and import metadata.
@@ -248,7 +249,7 @@ pub fn parse_markdown(raw: &[u8], opts: &ParseOptions<'_>) -> Result<ParsedDocum
         );
     }
 
-    let preprocessed = preprocess_custom_blocks(&body_src);
+    let preprocessed = preprocess_custom_blocks(body_src);
     let md_opts = Options::ENABLE_TABLES
         | Options::ENABLE_STRIKETHROUGH
         | Options::ENABLE_TASKLISTS
@@ -273,6 +274,7 @@ pub fn parse_markdown(raw: &[u8], opts: &ParseOptions<'_>) -> Result<ParsedDocum
         stack: vec![Frame::Root { blocks: Vec::new() }],
         mark_stack: Vec::new(),
         image_stack: Vec::new(),
+        table_cell_depth: 0,
     };
 
     for event in parser {
@@ -291,12 +293,12 @@ pub fn parse_markdown(raw: &[u8], opts: &ParseOptions<'_>) -> Result<ParsedDocum
 
     let mut res = builder.doc;
     let mut ids = builder.ids;
-    res.document = json!({
-        "schema": "kdoc",
-        "version": 1,
-        "type": "document",
-        "content": blocks,
-    });
+    let mut root_map = Map::new();
+    root_map.insert("schema".to_string(), Value::String("kdoc".to_string()));
+    root_map.insert("version".to_string(), Value::Number(1.into()));
+    root_map.insert("type".to_string(), Value::String("document".to_string()));
+    root_map.insert("content".to_string(), Value::Array(blocks));
+    res.document = Value::Object(root_map);
 
     let norm_stats = normalize_kdoc_nesting(&mut res.document, &mut ids);
     if norm_stats.flattened_nested_tables > 0 {
@@ -368,7 +370,7 @@ pub fn parse_blocks(src: &str) -> Result<Vec<Value>, MarkdownError> {
 
 impl KDocBuilder<'_, '_> {
     fn in_table_cell(&self) -> bool {
-        self.stack.iter().any(|f| matches!(f, Frame::TableCell { .. }))
+        self.table_cell_depth > 0
     }
 
     fn current_marks(&self) -> Vec<InlineMark> {
@@ -410,11 +412,7 @@ impl KDocBuilder<'_, '_> {
     }
 
     fn empty_paragraph(&mut self) -> Value {
-        json!({
-            "type": "paragraph",
-            "id": self.ids.next_block_id(),
-            "content": []
-        })
+        make_block("paragraph", self.ids.next_block_id(), None, Some(Vec::new()))
     }
 
     fn push_blocks_to_parent(&mut self, blocks: Vec<Value>) {
@@ -471,13 +469,24 @@ impl KDocBuilder<'_, '_> {
         } else {
             raw
         };
-        let marks = self.current_marks();
+        let marks = if self.mark_stack.is_empty() {
+            Vec::new()
+        } else {
+            self.current_marks()
+        };
         let has_link = marks.iter().any(|m| {
             m.mark_type == "link"
                 || m.mark_type == "__pendingLink"
                 || m.mark_type == "documentLink"
         });
-        let pieces = self.expand_text_extensions(&text, &marks, !has_link);
+        let enable_autolink = !has_link;
+        if !text.contains("==")
+            && (!enable_autolink || (!text.contains("http://") && !text.contains("https://")))
+        {
+            self.push_inline_piece(FlowPiece::Inline(make_text_inline_owned(text, &marks)));
+            return;
+        }
+        let pieces = self.expand_text_extensions(&text, &marks, enable_autolink);
         for pc in pieces {
             self.push_inline_piece(pc);
         }
@@ -754,6 +763,7 @@ impl KDocBuilder<'_, '_> {
                             Some(Frame::TableRow { cells, .. }) => cells.len(),
                             _ => 0,
                         };
+                        self.table_cell_depth += 1;
                         self.stack.push(Frame::TableCell {
                             col_idx,
                             pieces: Vec::new(),
@@ -867,10 +877,12 @@ impl KDocBuilder<'_, '_> {
                     trimmed = trimmed.replace(r"\|", "|");
                 }
                 if !trimmed.is_empty() {
-                    self.push_inline_piece(FlowPiece::Inline(json!({
-                        "type": "inlineMath",
-                        "attrs": { "latex": trimmed }
-                    })));
+                    let mut attrs = Map::new();
+                    attrs.insert("latex".to_string(), Value::String(trimmed));
+                    let mut node = Map::new();
+                    node.insert("type".to_string(), Value::String("inlineMath".to_string()));
+                    node.insert("attrs".to_string(), Value::Object(attrs));
+                    self.push_inline_piece(FlowPiece::Inline(Value::Object(node)));
                 }
             }
             Event::DisplayMath(latex) => {
@@ -892,7 +904,7 @@ impl KDocBuilder<'_, '_> {
             }
             Event::HardBreak => {
                 self.flush_text_buf();
-                self.push_inline_piece(FlowPiece::Inline(json!({ "type": "hardBreak" })));
+                self.push_inline_piece(FlowPiece::Inline(make_hard_break()));
             }
             Event::Rule => {
                 self.flush_list_item_inline_pieces();
@@ -900,10 +912,7 @@ impl KDocBuilder<'_, '_> {
                 self.pending_heading_meta = None;
                 let prefix_id = self.take_pending_block_id();
                 let id = self.allocate_block_id(&[&prefix_id]);
-                self.push_blocks_to_parent(vec![json!({
-                    "type": "divider",
-                    "id": id
-                })]);
+                self.push_blocks_to_parent(vec![make_block("divider", id, None, None)]);
             }
             Event::TaskListMarker(checked) => {
                 if let Some(Frame::ListItem { task_checked, .. }) = self.stack.last_mut() {
@@ -1063,7 +1072,7 @@ impl KDocBuilder<'_, '_> {
             return;
         }
         if br_tag_re().is_match(raw.trim()) {
-            self.push_inline_piece(FlowPiece::Inline(json!({ "type": "hardBreak" })));
+            self.push_inline_piece(FlowPiece::Inline(make_hard_break()));
             return;
         }
         if let Some((src, mut alt)) = extract_whitelisted_html_image_inline(raw) {
@@ -1109,7 +1118,7 @@ impl KDocBuilder<'_, '_> {
                 blk.insert("content".to_string(), Value::Array(blocks));
                 if let Some(g) = gap {
                     let mut attrs = Map::new();
-                    attrs.insert("gap".to_string(), json!(g));
+                    attrs.insert("gap".to_string(), Value::Number(g.into()));
                     blk.insert("attrs".to_string(), Value::Object(attrs));
                 }
                 self.push_blocks_to_parent(vec![Value::Object(blk)]);
@@ -1129,7 +1138,7 @@ impl KDocBuilder<'_, '_> {
                 blk.insert("content".to_string(), Value::Array(blocks));
                 if let Some(w) = width {
                     let mut attrs = Map::new();
-                    attrs.insert("width".to_string(), json!(w));
+                    attrs.insert("width".to_string(), Value::Number(w.into()));
                     blk.insert("attrs".to_string(), Value::Object(attrs));
                 }
                 self.push_blocks_to_parent(vec![Value::Object(blk)]);
@@ -1152,13 +1161,16 @@ impl KDocBuilder<'_, '_> {
                 let inline_id = std::mem::take(&mut self.pending_inline_block_id);
                 let clamped_level = level.clamp(1, 6);
                 let mut attrs = Map::new();
-                attrs.insert("level".to_string(), json!(clamped_level));
+                attrs.insert("level".to_string(), Value::Number(clamped_level.into()));
                 if let Some(h_meta) = self.pending_heading_meta.take()
                     && h_meta.numbering
                 {
                     attrs.insert("numbering".to_string(), Value::Bool(true));
                     if h_meta.numbering_start >= 1 {
-                        attrs.insert("numberingStart".to_string(), json!(h_meta.numbering_start));
+                        attrs.insert(
+                            "numberingStart".to_string(),
+                            Value::Number(h_meta.numbering_start.into()),
+                        );
                     }
                     inlines = strip_leading_heading_number(inlines);
                 }
@@ -1178,12 +1190,7 @@ impl KDocBuilder<'_, '_> {
                 }
                 self.register_heading_anchor(&id, &plain);
                 let mut out = Vec::with_capacity(1 + trailing_imgs.len());
-                out.push(json!({
-                    "type": "heading",
-                    "id": id,
-                    "attrs": attrs,
-                    "content": inlines,
-                }));
+                out.push(make_block("heading", id, Some(attrs), Some(inlines)));
                 out.extend(trailing_imgs);
                 self.push_blocks_to_parent(out);
             }
@@ -1199,9 +1206,10 @@ impl KDocBuilder<'_, '_> {
                 prefix_id,
                 mut blocks,
             } => {
-                if let Some(first) = blocks.first().cloned()
-                    && first.get("type").and_then(Value::as_str) == Some("paragraph")
-                    && let Some((kind, updated)) = detect_and_strip_gfm_alert(&first)
+                if let Some((kind, updated)) = blocks
+                    .first()
+                    .filter(|first| first.get("type").and_then(Value::as_str) == Some("paragraph"))
+                    .and_then(detect_and_strip_gfm_alert)
                 {
                     match updated {
                         Some(p) => blocks[0] = p,
@@ -1213,23 +1221,21 @@ impl KDocBuilder<'_, '_> {
                         blocks.push(self.empty_paragraph());
                     }
                     let id = self.allocate_block_id(&[&prefix_id]);
-                    self.push_blocks_to_parent(vec![json!({
-                        "type": "callout",
-                        "id": id,
-                        "attrs": { "kind": kind },
-                        "content": blocks,
-                    })]);
+                    let mut attrs = Map::new();
+                    attrs.insert("kind".to_string(), Value::String(kind.to_string()));
+                    self.push_blocks_to_parent(vec![make_block(
+                        "callout",
+                        id,
+                        Some(attrs),
+                        Some(blocks),
+                    )]);
                     return;
                 }
                 if blocks.is_empty() {
                     blocks.push(self.empty_paragraph());
                 }
                 let id = self.allocate_block_id(&[&prefix_id]);
-                self.push_blocks_to_parent(vec![json!({
-                    "type": "blockquote",
-                    "id": id,
-                    "content": blocks,
-                })]);
+                self.push_blocks_to_parent(vec![make_block("blockquote", id, None, Some(blocks))]);
             }
             Frame::CodeBlock {
                 prefix_id,
@@ -1239,11 +1245,9 @@ impl KDocBuilder<'_, '_> {
                 let code = buf.strip_suffix('\n').unwrap_or(&buf);
                 let blk = if lang.eq_ignore_ascii_case("mermaid") {
                     let id = self.allocate_block_id(&[&prefix_id]);
-                    json!({
-                        "type": "mermaidBlock",
-                        "id": id,
-                        "attrs": { "code": code }
-                    })
+                    let mut attrs = Map::new();
+                    attrs.insert("code".to_string(), Value::String(code.to_string()));
+                    make_block("mermaidBlock", id, Some(attrs), None)
                 } else {
                     let mut attrs = Map::new();
                     if is_valid_kdoc_code_language(&lang) {
@@ -1252,15 +1256,10 @@ impl KDocBuilder<'_, '_> {
                     let content = if code.is_empty() {
                         Vec::new()
                     } else {
-                        vec![json!({ "type": "text", "text": code })]
+                        vec![make_simple_text(code.to_string())]
                     };
                     let id = self.allocate_block_id(&[&prefix_id]);
-                    json!({
-                        "type": "codeBlock",
-                        "id": id,
-                        "attrs": attrs,
-                        "content": content,
-                    })
+                    make_block("codeBlock", id, Some(attrs), Some(content))
                 };
                 self.push_blocks_to_parent(vec![blk]);
             }
@@ -1293,33 +1292,27 @@ impl KDocBuilder<'_, '_> {
                         if content.is_empty() {
                             content.push(self.empty_paragraph());
                         }
-                        task_items.push(json!({
-                            "type": "taskItem",
-                            "id": id,
-                            "attrs": { "checked": checked.unwrap_or(false) },
-                            "content": content,
-                        }));
+                        let mut attrs = Map::new();
+                        attrs.insert("checked".to_string(), Value::Bool(checked.unwrap_or(false)));
+                        task_items.push(make_block("taskItem", id, Some(attrs), Some(content)));
                     }
                     if task_items.is_empty() {
                         return;
                     }
                     let id = self.allocate_block_id(&[&prefix_id]);
-                    self.push_blocks_to_parent(vec![json!({
-                        "type": "taskList",
-                        "id": id,
-                        "content": task_items,
-                    })]);
+                    self.push_blocks_to_parent(vec![make_block(
+                        "taskList",
+                        id,
+                        None,
+                        Some(task_items),
+                    )]);
                 } else {
                     let mut list_items = Vec::with_capacity(items.len());
                     for (_, mut content, id) in items {
                         if content.is_empty() {
                             content.push(self.empty_paragraph());
                         }
-                        list_items.push(json!({
-                            "type": "listItem",
-                            "id": id,
-                            "content": content,
-                        }));
+                        list_items.push(make_block("listItem", id, None, Some(content)));
                     }
                     if list_items.is_empty() {
                         return;
@@ -1327,24 +1320,28 @@ impl KDocBuilder<'_, '_> {
                     let id = self.allocate_block_id(&[&prefix_id]);
                     if let Some(start) = ordered_start {
                         let start = start.max(1);
-                        self.push_blocks_to_parent(vec![json!({
-                            "type": "orderedList",
-                            "id": id,
-                            "attrs": { "start": start },
-                            "content": list_items,
-                        })]);
+                        let mut attrs = Map::new();
+                        attrs.insert("start".to_string(), Value::Number(start.into()));
+                        self.push_blocks_to_parent(vec![make_block(
+                            "orderedList",
+                            id,
+                            Some(attrs),
+                            Some(list_items),
+                        )]);
                     } else {
-                        self.push_blocks_to_parent(vec![json!({
-                            "type": "bulletList",
-                            "id": id,
-                            "content": list_items,
-                        })]);
+                        self.push_blocks_to_parent(vec![make_block(
+                            "bulletList",
+                            id,
+                            None,
+                            Some(list_items),
+                        )]);
                     }
                 }
             }
             Frame::TableCell {
                 col_idx, pieces, ..
             } => {
+                self.table_cell_depth = self.table_cell_depth.saturating_sub(1);
                 let mut cell_blocks = self.pieces_to_blocks(pieces, "", "");
                 if cell_blocks.is_empty() {
                     cell_blocks.push(self.empty_paragraph());
@@ -1401,35 +1398,26 @@ impl KDocBuilder<'_, '_> {
                         cell_obj.insert("type".to_string(), Value::String(cell_type.to_string()));
                         cell_obj.insert("id".to_string(), Value::String(cell_id));
                         cell_obj.insert("content".to_string(), Value::Array(cell_blocks));
-                        match align {
-                            Some(Alignment::Left) => {
-                                cell_obj.insert("attrs".to_string(), json!({ "align": "left" }));
-                            }
-                            Some(Alignment::Center) => {
-                                cell_obj.insert("attrs".to_string(), json!({ "align": "center" }));
-                            }
-                            Some(Alignment::Right) => {
-                                cell_obj.insert("attrs".to_string(), json!({ "align": "right" }));
-                            }
-                            _ => {}
+                        let align_str = match align {
+                            Some(Alignment::Left) => Some("left"),
+                            Some(Alignment::Center) => Some("center"),
+                            Some(Alignment::Right) => Some("right"),
+                            _ => None,
+                        };
+                        if let Some(a) = align_str {
+                            let mut attrs = Map::new();
+                            attrs.insert("align".to_string(), Value::String(a.to_string()));
+                            cell_obj.insert("attrs".to_string(), Value::Object(attrs));
                         }
                         out_cells.push(Value::Object(cell_obj));
                     }
-                    table_rows.push(json!({
-                        "type": "tableRow",
-                        "id": row_id,
-                        "content": out_cells,
-                    }));
+                    table_rows.push(make_block("tableRow", row_id, None, Some(out_cells)));
                 }
                 if table_rows.is_empty() {
                     return;
                 }
                 let id = self.allocate_block_id(&[&prefix_id]);
-                self.push_blocks_to_parent(vec![json!({
-                    "type": "table",
-                    "id": id,
-                    "content": table_rows,
-                })]);
+                self.push_blocks_to_parent(vec![make_block("table", id, None, Some(table_rows))]);
             }
         }
     }
@@ -1441,11 +1429,9 @@ impl KDocBuilder<'_, '_> {
                 self.pending_heading_meta = None;
                 let prefix_id = self.take_pending_block_id();
                 let id = self.allocate_block_id(&[&prefix_id]);
-                self.push_blocks_to_parent(vec![json!({
-                    "type": "mathBlock",
-                    "id": id,
-                    "attrs": { "latex": latex }
-                })]);
+                let mut attrs = Map::new();
+                attrs.insert("latex".to_string(), Value::String(latex));
+                self.push_blocks_to_parent(vec![make_block("mathBlock", id, Some(attrs), None)]);
             }
             CustomBlockToken::ColumnsOpen { gap } => {
                 self.pending_drawing_meta = None;
@@ -1522,11 +1508,7 @@ impl KDocBuilder<'_, '_> {
                     if !trimmed.is_empty() {
                         let pref = consume_preferred(&mut used_prefix);
                         let id = self.allocate_block_id(&[&pref]);
-                        out.push(json!({
-                            "type": "paragraph",
-                            "id": id,
-                            "content": trimmed,
-                        }));
+                        out.push(make_block("paragraph", id, None, Some(trimmed)));
                     }
                     if !used_prefix
                         && !prefix_id.is_empty()
@@ -1551,11 +1533,7 @@ impl KDocBuilder<'_, '_> {
         if !trimmed.is_empty() {
             let pref = consume_preferred(&mut used_prefix);
             let id = self.allocate_block_id(&[&pref]);
-            out.push(json!({
-                "type": "paragraph",
-                "id": id,
-                "content": trimmed,
-            }));
+            out.push(make_block("paragraph", id, None, Some(trimmed)));
         }
         out
     }
@@ -1600,11 +1578,12 @@ impl KDocBuilder<'_, '_> {
             return Vec::new();
         }
         let id = self.allocate_block_id(&[&prefix_id]);
-        vec![json!({
-            "type": "paragraph",
-            "id": id,
-            "content": [{ "type": "text", "text": plain }]
-        })]
+        vec![make_block(
+            "paragraph",
+            id,
+            None,
+            Some(vec![make_simple_text(plain)]),
+        )]
     }
 
     fn handle_image(&mut self, dest: &str, alt: &str) -> Value {
@@ -1775,11 +1754,12 @@ impl KDocBuilder<'_, '_> {
             } else {
                 format!("[画板不可用: {label}]")
             };
-            return json!({
-                "type": "paragraph",
-                "id": self.ids.next_block_id(),
-                "content": [{ "type": "text", "text": text }]
-            });
+            return make_block(
+                "paragraph",
+                self.ids.next_block_id(),
+                None,
+                Some(vec![make_simple_text(text)]),
+            );
         }
 
         let mut title = alt.trim().to_string();
@@ -1813,23 +1793,19 @@ impl KDocBuilder<'_, '_> {
 
         let mut attrs = Map::new();
         attrs.insert("drawingId".to_string(), Value::String(placeholder_id));
-        attrs.insert("version".to_string(), json!(1));
+        attrs.insert("version".to_string(), Value::Number(1.into()));
         if !title.is_empty() {
             attrs.insert("title".to_string(), Value::String(title));
         }
         if let Some(m) = meta {
             if (1..=2000).contains(&m.width) {
-                attrs.insert("width".to_string(), json!(m.width));
+                attrs.insert("width".to_string(), Value::Number(m.width.into()));
             }
             if matches!(m.align.as_str(), "left" | "center" | "right") {
                 attrs.insert("align".to_string(), Value::String(m.align.clone()));
             }
         }
-        json!({
-            "type": "drawingBlock",
-            "id": self.ids.next_block_id(),
-            "attrs": attrs,
-        })
+        make_block("drawingBlock", self.ids.next_block_id(), Some(attrs), None)
     }
 
     fn record_image_ref(
@@ -1891,11 +1867,7 @@ impl KDocBuilder<'_, '_> {
         if !alt_text.is_empty() {
             attrs.insert("altText".to_string(), Value::String(alt_text.to_string()));
         }
-        json!({
-            "type": "image",
-            "id": self.ids.next_block_id(),
-            "attrs": attrs,
-        })
+        make_block("image", self.ids.next_block_id(), Some(attrs), None)
     }
 
     fn unavailable_image_paragraph(&mut self, alt: &str) -> Value {
@@ -1905,11 +1877,12 @@ impl KDocBuilder<'_, '_> {
         } else {
             format!("[图片不可用: {label}]")
         };
-        json!({
-            "type": "paragraph",
-            "id": self.ids.next_block_id(),
-            "content": [{ "type": "text", "text": text }]
-        })
+        make_block(
+            "paragraph",
+            self.ids.next_block_id(),
+            None,
+            Some(vec![make_simple_text(text)]),
+        )
     }
 
     fn register_heading_anchor(&mut self, block_id: &str, plain: &str) {
@@ -2385,24 +2358,18 @@ fn ensure_contiguous_document_link_occurrences(body: &mut Value, ids: &mut Block
 }
 
 fn resolve_single_doc_links(doc: &mut ParsedDocument, entry_path: &str) {
-    let slug_map = doc.heading_slug_to_block.clone();
+    let slug_map = &doc.heading_slug_to_block;
     let mut warnings: Vec<(ImportWarningCode, String)> = Vec::new();
     let mut rel_total = 0usize;
     let mut unresolved = 0usize;
 
     walk_pending_links(&mut doc.document, &mut |raw_href| {
         if let Some(frag) = raw_href.strip_prefix('#') {
-            if let Some(target_id) = resolve_anchor_slug(&slug_map, frag) {
-                return Some(json!({
-                    "type": "link",
-                    "attrs": { "href": format!("#{target_id}") }
-                }));
+            if let Some(target_id) = resolve_anchor_slug(slug_map, frag) {
+                return Some(make_link_mark(format!("#{target_id}")));
             }
             if is_safe_kdoc_link_href(raw_href) {
-                return Some(json!({
-                    "type": "link",
-                    "attrs": { "href": raw_href }
-                }));
+                return Some(make_link_mark(raw_href.to_string()));
             }
             warnings.push((
                 ImportWarningCode::LinkTargetUnresolved,
@@ -2492,10 +2459,54 @@ fn resolve_anchor_slug<'a>(slug_map: &'a BTreeMap<String, String>, raw_frag: &st
     slug_map.get(&lower).map(String::as_str)
 }
 
+fn make_block(
+    block_type: &str,
+    id: String,
+    attrs: Option<Map<String, Value>>,
+    content: Option<Vec<Value>>,
+) -> Value {
+    let mut obj = Map::new();
+    obj.insert("type".to_string(), Value::String(block_type.to_string()));
+    obj.insert("id".to_string(), Value::String(id));
+    if let Some(a) = attrs {
+        obj.insert("attrs".to_string(), Value::Object(a));
+    }
+    if let Some(c) = content {
+        obj.insert("content".to_string(), Value::Array(c));
+    }
+    Value::Object(obj)
+}
+
+fn make_simple_text(text: String) -> Value {
+    let mut obj = Map::new();
+    obj.insert("type".to_string(), Value::String("text".to_string()));
+    obj.insert("text".to_string(), Value::String(text));
+    Value::Object(obj)
+}
+
+fn make_hard_break() -> Value {
+    let mut obj = Map::new();
+    obj.insert("type".to_string(), Value::String("hardBreak".to_string()));
+    Value::Object(obj)
+}
+
+fn make_link_mark(href: String) -> Value {
+    let mut attrs = Map::new();
+    attrs.insert("href".to_string(), Value::String(href));
+    let mut mark = Map::new();
+    mark.insert("type".to_string(), Value::String("link".to_string()));
+    mark.insert("attrs".to_string(), Value::Object(attrs));
+    Value::Object(mark)
+}
+
 fn make_text_inline(txt: &str, marks: &[InlineMark]) -> Value {
+    make_text_inline_owned(txt.to_string(), marks)
+}
+
+fn make_text_inline_owned(txt: String, marks: &[InlineMark]) -> Value {
     let mut m = Map::new();
     m.insert("type".to_string(), Value::String("text".to_string()));
-    m.insert("text".to_string(), Value::String(txt.to_string()));
+    m.insert("text".to_string(), Value::String(txt));
     if !marks.is_empty() {
         let arr: Vec<Value> = marks
             .iter()
@@ -2530,10 +2541,9 @@ fn trim_whitespace_inlines(inlines: Vec<Value>) -> Vec<Value> {
                 && prev.get("type").and_then(Value::as_str) == Some("text")
                 && marks_equal(prev.get("marks"), item.get("marks"))
                 && let Some(prev_obj) = prev.as_object_mut()
-                && let Some(prev_text) = prev_obj.get("text").and_then(Value::as_str)
+                && let Some(Value::String(prev_text)) = prev_obj.get_mut("text")
             {
-                let merged = format!("{prev_text}{t}");
-                prev_obj.insert("text".to_string(), Value::String(merged));
+                prev_text.push_str(t);
                 continue;
             }
         }

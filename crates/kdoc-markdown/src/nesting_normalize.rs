@@ -2,11 +2,47 @@
 //! `transfer/nesting_normalize.go` (no table-in-table, tabs-in-tabs,
 //! columns-in-columns, columns-in-table, structural depth <= 3, and 2..=6 columns).
 
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
-use kdoc_core::{MAX_STRUCTURAL_NESTING_DEPTH, is_structural_container};
+use kdoc_core::MAX_STRUCTURAL_NESTING_DEPTH;
 
 use crate::types::BlockIdAllocator;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BlockKind {
+    Section,
+    Column,
+    Table,
+    Tabs,
+    Columns,
+    Steps,
+    List,
+    Container,
+    Other,
+}
+
+impl BlockKind {
+    fn from_type(node_type: &str) -> Self {
+        match node_type {
+            "section" => Self::Section,
+            "column" => Self::Column,
+            "table" => Self::Table,
+            "tabs" => Self::Tabs,
+            "columns" => Self::Columns,
+            "steps" => Self::Steps,
+            "bulletList" | "orderedList" | "taskList" => Self::List,
+            "details" | "callout" | "blockquote" => Self::Container,
+            _ => Self::Other,
+        }
+    }
+
+    fn is_structural(self) -> bool {
+        matches!(
+            self,
+            Self::Table | Self::Tabs | Self::Columns | Self::Steps | Self::Container
+        )
+    }
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct NestingNormalizeStats {
@@ -50,20 +86,19 @@ fn normalize_block_list(
         let Some(blk_map) = blk.as_object_mut() else {
             continue;
         };
-        let blk_type = blk_map
+        let kind = blk_map
             .get("type")
             .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
+            .map_or(BlockKind::Other, BlockKind::from_type);
 
-        if blk_type == "column" {
+        if kind == BlockKind::Column {
             let inner = take_content_array(blk_map);
             out.extend(normalize_block_list(
                 inner, false, in_table, in_tabs, in_columns, depth, ids, stats,
             ));
             continue;
         }
-        if blk_type == "section" && !top_level {
+        if kind == BlockKind::Section && !top_level {
             let inner = take_content_array(blk_map);
             out.extend(normalize_block_list(
                 inner, false, in_table, in_tabs, in_columns, depth, ids, stats,
@@ -71,11 +106,11 @@ fn normalize_block_list(
             continue;
         }
 
-        let is_structural = is_structural_container(&blk_type);
-        let is_nested_table = blk_type == "table" && in_table;
-        let is_nested_tabs = blk_type == "tabs" && in_tabs;
-        let is_nested_columns = blk_type == "columns" && in_columns;
-        let is_columns_in_table = blk_type == "columns" && in_table;
+        let is_structural = kind.is_structural();
+        let is_nested_table = kind == BlockKind::Table && in_table;
+        let is_nested_tabs = kind == BlockKind::Tabs && in_tabs;
+        let is_nested_columns = kind == BlockKind::Columns && in_columns;
+        let is_columns_in_table = kind == BlockKind::Columns && in_table;
         let is_over_depth = is_structural && (depth + 1 > MAX_STRUCTURAL_NESTING_DEPTH);
 
         if is_nested_table
@@ -102,13 +137,13 @@ fn normalize_block_list(
             continue;
         }
 
-        let next_in_table = in_table || blk_type == "table";
-        let next_in_tabs = in_tabs || blk_type == "tabs";
-        let next_in_columns = in_columns || blk_type == "columns";
+        let next_in_table = in_table || kind == BlockKind::Table;
+        let next_in_tabs = in_tabs || kind == BlockKind::Tabs;
+        let next_in_columns = in_columns || kind == BlockKind::Columns;
         let next_depth = if is_structural { depth + 1 } else { depth };
 
-        match blk_type.as_str() {
-            "section" => {
+        match kind {
+            BlockKind::Section => {
                 let inner = take_content_array(blk_map);
                 let normalized = normalize_block_list(
                     inner, false, in_table, in_tabs, in_columns, depth, ids, stats,
@@ -118,7 +153,7 @@ fn normalize_block_list(
                     Value::Array(ensure_min_one_block(normalized, ids)),
                 );
             }
-            "table" => {
+            BlockKind::Table => {
                 if let Some(rows) = blk_map.get_mut("content").and_then(Value::as_array_mut) {
                     for row in rows {
                         let Some(row_map) = row.as_object_mut() else {
@@ -151,7 +186,7 @@ fn normalize_block_list(
                     }
                 }
             }
-            "tabs" => {
+            BlockKind::Tabs => {
                 if let Some(tabs) = blk_map.get_mut("content").and_then(Value::as_array_mut) {
                     for tab in tabs {
                         let Some(tab_map) = tab.as_object_mut() else {
@@ -175,7 +210,7 @@ fn normalize_block_list(
                     }
                 }
             }
-            "columns" => {
+            BlockKind::Columns => {
                 let raw_cols = take_content_array(blk_map);
                 let mut valid_cols = Vec::with_capacity(raw_cols.len());
                 for mut col in raw_cols {
@@ -228,7 +263,7 @@ fn normalize_block_list(
                 }
                 blk_map.insert("content".to_string(), Value::Array(valid_cols));
             }
-            "steps" => {
+            BlockKind::Steps => {
                 if let Some(steps) = blk_map.get_mut("content").and_then(Value::as_array_mut) {
                     for step in steps {
                         let Some(step_map) = step.as_object_mut() else {
@@ -252,7 +287,7 @@ fn normalize_block_list(
                     }
                 }
             }
-            "bulletList" | "orderedList" | "taskList" => {
+            BlockKind::List => {
                 if let Some(items) = blk_map.get_mut("content").and_then(Value::as_array_mut) {
                     for item in items {
                         let Some(item_map) = item.as_object_mut() else {
@@ -277,7 +312,7 @@ fn normalize_block_list(
                     }
                 }
             }
-            "details" | "callout" | "blockquote" => {
+            BlockKind::Container => {
                 let inner = take_content_array(blk_map);
                 let normalized = normalize_block_list(
                     inner,
@@ -294,7 +329,7 @@ fn normalize_block_list(
                     Value::Array(ensure_min_one_block(normalized, ids)),
                 );
             }
-            _ => {}
+            BlockKind::Other | BlockKind::Column => {}
         }
 
         out.push(blk);
@@ -403,15 +438,20 @@ fn take_content_array(map: &mut Map<String, Value>) -> Vec<Value> {
 }
 
 fn bold_text_paragraph(text: &str, ids: &mut BlockIdAllocator) -> Value {
-    json!({
-        "type": "paragraph",
-        "id": ids.next_block_id(),
-        "content": [{
-            "type": "text",
-            "text": text,
-            "marks": [{ "type": "bold" }]
-        }]
-    })
+    let mut bold = Map::new();
+    bold.insert("type".to_string(), Value::String("bold".to_string()));
+    let mut text_node = Map::new();
+    text_node.insert("type".to_string(), Value::String("text".to_string()));
+    text_node.insert("text".to_string(), Value::String(text.to_string()));
+    text_node.insert("marks".to_string(), Value::Array(vec![Value::Object(bold)]));
+    let mut para = Map::new();
+    para.insert("type".to_string(), Value::String("paragraph".to_string()));
+    para.insert("id".to_string(), Value::String(ids.next_block_id()));
+    para.insert(
+        "content".to_string(),
+        Value::Array(vec![Value::Object(text_node)]),
+    );
+    Value::Object(para)
 }
 
 fn is_empty_paragraph_block(blk: &Value) -> bool {
@@ -430,11 +470,11 @@ fn ensure_min_one_block(blocks: Vec<Value>, ids: &mut BlockIdAllocator) -> Vec<V
     if !blocks.is_empty() {
         return blocks;
     }
-    vec![json!({
-        "type": "paragraph",
-        "id": ids.next_block_id(),
-        "content": []
-    })]
+    let mut para = Map::new();
+    para.insert("type".to_string(), Value::String("paragraph".to_string()));
+    para.insert("id".to_string(), Value::String(ids.next_block_id()));
+    para.insert("content".to_string(), Value::Array(Vec::new()));
+    vec![Value::Object(para)]
 }
 
 /// Ensures any explicit `null` content/marks arrays are normalized to `[]`.

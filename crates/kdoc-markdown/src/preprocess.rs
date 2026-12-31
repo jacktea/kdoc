@@ -1,51 +1,87 @@
 //! Line-ending normalization, YAML frontmatter extraction, and custom block
 //! preprocessing for `$$...$$` display math and `:::columns`/`:::column` containers.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
+use std::fmt::Write;
 use std::sync::OnceLock;
 
 use regex::Regex;
 use yaml_rust2::{Yaml, YamlLoader};
 
-pub fn normalize_markdown_newlines(raw: &str) -> String {
+pub fn normalize_markdown_newlines(raw: &str) -> Cow<'_, str> {
     let stripped = raw.strip_prefix('\u{feff}').unwrap_or(raw);
-    stripped.replace("\r\n", "\n").replace('\r', "\n")
+    if !stripped.contains('\r') {
+        return Cow::Borrowed(stripped);
+    }
+    let mut out = String::with_capacity(stripped.len());
+    let bytes = stripped.as_bytes();
+    let mut start = 0usize;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'\r' {
+            out.push_str(&stripped[start..i]);
+            out.push('\n');
+            if i + 1 < bytes.len() && bytes[i + 1] == b'\n' {
+                i += 2;
+            } else {
+                i += 1;
+            }
+            start = i;
+        } else {
+            i += 1;
+        }
+    }
+    out.push_str(&stripped[start..]);
+    Cow::Owned(out)
 }
 
 /// Extracts optional YAML frontmatter mirroring `transfer/markdown/parse.go`.
-pub fn extract_yaml_frontmatter(src: &str) -> (String, String, bool) {
+pub fn extract_yaml_frontmatter(src: &str) -> (String, &str, bool) {
     if !src.starts_with("---\n") {
-        return (String::new(), src.to_string(), false);
+        return (String::new(), src, false);
     }
-    let lines: Vec<&str> = src.split('\n').collect();
-    let mut end_idx: Option<usize> = None;
-    for (i, line) in lines.iter().enumerate().skip(1) {
-        let trimmed = line.trim();
+    let mut pos = 4usize;
+    let mut line_idx = 1usize;
+    let mut end_info: Option<(usize, usize, usize)> = None;
+    while pos <= src.len() {
+        let line_end = src[pos..].find('\n').map_or(src.len(), |off| pos + off);
+        let trimmed = src[pos..line_end].trim();
         if trimmed == "---" || trimmed == "..." {
-            end_idx = Some(i);
+            let after_end = if line_end < src.len() {
+                line_end + 1
+            } else {
+                src.len()
+            };
+            end_info = Some((line_idx, pos - 1, after_end));
             break;
         }
+        if line_end == src.len() {
+            break;
+        }
+        pos = line_end + 1;
+        line_idx += 1;
     }
-    let Some(end_idx) = end_idx.filter(|&idx| idx > 1) else {
-        return (String::new(), src.to_string(), false);
+    let Some((end_idx, fm_end, after_end)) = end_info.filter(|&(idx, _, _)| idx > 1) else {
+        return (String::new(), src, false);
     };
-    let fm_raw = lines[1..end_idx].join("\n");
-    let Ok(docs) = YamlLoader::load_from_str(&fm_raw) else {
-        return (String::new(), src.to_string(), false);
+    let fm_raw = &src[4..fm_end];
+    let Ok(docs) = YamlLoader::load_from_str(fm_raw) else {
+        return (String::new(), src, false);
     };
     let Some(Yaml::Hash(map)) = docs.first() else {
-        return (String::new(), src.to_string(), false);
+        return (String::new(), src, false);
     };
     if map.is_empty() {
-        return (String::new(), src.to_string(), false);
+        return (String::new(), src, false);
     }
+    let _ = end_idx;
     let title = map
         .get(&Yaml::String("title".to_string()))
         .and_then(Yaml::as_str)
         .map(|s| s.trim().to_string())
         .unwrap_or_default();
-    let rest = lines[end_idx + 1..].join("\n");
-    let rest = rest.trim_start_matches('\n').to_string();
+    let rest = src[after_end..].trim_start_matches('\n');
     (title, rest, true)
 }
 
@@ -59,14 +95,17 @@ pub enum CustomBlockToken {
 }
 
 #[derive(Debug)]
-pub struct PreprocessedMarkdown {
+pub struct PreprocessedMarkdown<'a> {
     pub sentinel_prefix: String,
-    pub text: String,
+    pub text: Cow<'a, str>,
     pub tokens: Vec<CustomBlockToken>,
 }
 
-impl PreprocessedMarkdown {
+impl PreprocessedMarkdown<'_> {
     pub fn parse_sentinel(&self, raw: &str) -> Option<&CustomBlockToken> {
+        if self.tokens.is_empty() {
+            return None;
+        }
         let trimmed = raw.trim();
         let inner = trimmed.strip_prefix("<!--")?.strip_suffix("-->")?;
         let rest = inner.strip_prefix(&self.sentinel_prefix)?;
@@ -180,26 +219,50 @@ enum ContainerKind {
     Column,
 }
 
+fn push_line(out: &mut String, has_line: &mut bool, line: &str) {
+    if *has_line {
+        out.push('\n');
+    } else {
+        *has_line = true;
+    }
+    out.push_str(line);
+}
+
 fn push_sentinel(
-    out: &mut Vec<String>,
+    out: &mut String,
+    has_line: &mut bool,
     tokens: &mut Vec<CustomBlockToken>,
     sentinel_prefix: &str,
     prefix: &str,
     tag: &str,
     token: CustomBlockToken,
 ) {
+    if *has_line {
+        out.push('\n');
+    } else {
+        *has_line = true;
+    }
     let idx = tokens.len();
     tokens.push(token);
-    out.push(format!("{prefix}<!--{sentinel_prefix}{tag}:{idx}-->"));
+    let _ = write!(out, "{prefix}<!--{sentinel_prefix}{tag}:{idx}-->");
 }
 
 /// Replaces `$$...$$` display math blocks and `:::columns`/`:::column`/`:::`
 /// container directives with collision-free HTML comment sentinels so
 /// `pulldown-cmark` preserves exact CommonMark nesting around them.
-pub fn preprocess_custom_blocks(body: &str) -> PreprocessedMarkdown {
+pub fn preprocess_custom_blocks(body: &str) -> PreprocessedMarkdown<'_> {
+    if !body.contains("$$") && !body.contains(":::") {
+        return PreprocessedMarkdown {
+            sentinel_prefix: String::new(),
+            text: Cow::Borrowed(body),
+            tokens: Vec::new(),
+        };
+    }
+
     let sentinel_prefix = unique_sentinel_prefix(body);
     let lines: Vec<&str> = body.split('\n').collect();
-    let mut out: Vec<String> = Vec::with_capacity(lines.len());
+    let mut out = String::with_capacity(body.len() + 128);
+    let mut has_line = false;
     let mut tokens: Vec<CustomBlockToken> = Vec::new();
     let mut open_fence: Option<(u8, usize)> = None;
     let mut container_stack: Vec<ContainerKind> = Vec::new();
@@ -210,7 +273,7 @@ pub fn preprocess_custom_blocks(body: &str) -> PreprocessedMarkdown {
         let (prefix, rest) = split_container_prefix(line);
 
         if let Some((marker, min_len)) = open_fence {
-            out.push(line.to_string());
+            push_line(&mut out, &mut has_line, line);
             if is_fence_close(rest, marker, min_len) {
                 open_fence = None;
             }
@@ -220,7 +283,7 @@ pub fn preprocess_custom_blocks(body: &str) -> PreprocessedMarkdown {
 
         if let Some((marker, len)) = detect_fence_open(rest) {
             open_fence = Some((marker, len));
-            out.push(line.to_string());
+            push_line(&mut out, &mut has_line, line);
             i += 1;
             continue;
         }
@@ -234,6 +297,7 @@ pub fn preprocess_custom_blocks(body: &str) -> PreprocessedMarkdown {
                 let inner = after_open[..after_open.len() - 2].trim().to_string();
                 push_sentinel(
                     &mut out,
+                    &mut has_line,
                     &mut tokens,
                     &sentinel_prefix,
                     prefix,
@@ -242,7 +306,7 @@ pub fn preprocess_custom_blocks(body: &str) -> PreprocessedMarkdown {
                 );
                 // Blank line ensures an immediately following paragraph is never
                 // swallowed into the CommonMark type-2 HTML comment block.
-                out.push(prefix.trim_end().to_string());
+                push_line(&mut out, &mut has_line, prefix.trim_end());
                 i += 1;
                 continue;
             }
@@ -264,96 +328,104 @@ pub fn preprocess_custom_blocks(body: &str) -> PreprocessedMarkdown {
                     .to_string();
                 push_sentinel(
                     &mut out,
+                    &mut has_line,
                     &mut tokens,
                     &sentinel_prefix,
                     prefix,
                     "M",
                     CustomBlockToken::MathBlock { latex },
                 );
-                out.push(prefix.trim_end().to_string());
+                push_line(&mut out, &mut has_line, prefix.trim_end());
                 continue;
             }
         }
 
-        // :::columns{...}
-        if let Some(caps) = columns_open_re().captures(rest) {
-            let gap = caps
-                .get(1)
-                .map(|m| parse_directive_int_attrs(m.as_str()))
-                .and_then(|attrs| attrs.get("gap").copied())
-                .filter(|&g| (0..=64).contains(&g));
-            container_stack.push(ContainerKind::Columns);
-            push_sentinel(
-                &mut out,
-                &mut tokens,
-                &sentinel_prefix,
-                prefix,
-                "CO",
-                CustomBlockToken::ColumnsOpen { gap },
-            );
-            out.push(prefix.trim_end().to_string());
-            i += 1;
-            continue;
-        }
-
-        // :::column{...}
-        if let Some(caps) = column_open_re().captures(rest) {
-            let width = caps
-                .get(1)
-                .map(|m| parse_directive_int_attrs(m.as_str()))
-                .and_then(|attrs| attrs.get("width").copied())
-                .filter(|&w| (10..=90).contains(&w));
-            container_stack.push(ContainerKind::Column);
-            push_sentinel(
-                &mut out,
-                &mut tokens,
-                &sentinel_prefix,
-                prefix,
-                "LO",
-                CustomBlockToken::ColumnOpen { width },
-            );
-            out.push(prefix.trim_end().to_string());
-            i += 1;
-            continue;
-        }
-
-        // ::: closing matching columns/column container.
-        if rest.trim() == ":::"
-            && let Some(kind) = container_stack.pop()
-        {
-            match kind {
-                ContainerKind::Columns => push_sentinel(
+        if rest.trim_start().starts_with(":::") {
+            // :::columns{...}
+            if let Some(caps) = columns_open_re().captures(rest) {
+                let gap = caps
+                    .get(1)
+                    .map(|m| parse_directive_int_attrs(m.as_str()))
+                    .and_then(|attrs| attrs.get("gap").copied())
+                    .filter(|&g| (0..=64).contains(&g));
+                container_stack.push(ContainerKind::Columns);
+                push_sentinel(
                     &mut out,
+                    &mut has_line,
                     &mut tokens,
                     &sentinel_prefix,
                     prefix,
-                    "CC",
-                    CustomBlockToken::ColumnsClose,
-                ),
-                ContainerKind::Column => push_sentinel(
-                    &mut out,
-                    &mut tokens,
-                    &sentinel_prefix,
-                    prefix,
-                    "LC",
-                    CustomBlockToken::ColumnClose,
-                ),
+                    "CO",
+                    CustomBlockToken::ColumnsOpen { gap },
+                );
+                push_line(&mut out, &mut has_line, prefix.trim_end());
+                i += 1;
+                continue;
             }
-            out.push(prefix.trim_end().to_string());
-            i += 1;
-            continue;
+
+            // :::column{...}
+            if let Some(caps) = column_open_re().captures(rest) {
+                let width = caps
+                    .get(1)
+                    .map(|m| parse_directive_int_attrs(m.as_str()))
+                    .and_then(|attrs| attrs.get("width").copied())
+                    .filter(|&w| (10..=90).contains(&w));
+                container_stack.push(ContainerKind::Column);
+                push_sentinel(
+                    &mut out,
+                    &mut has_line,
+                    &mut tokens,
+                    &sentinel_prefix,
+                    prefix,
+                    "LO",
+                    CustomBlockToken::ColumnOpen { width },
+                );
+                push_line(&mut out, &mut has_line, prefix.trim_end());
+                i += 1;
+                continue;
+            }
+
+            // ::: closing matching columns/column container.
+            if rest.trim() == ":::"
+                && let Some(kind) = container_stack.pop()
+            {
+                match kind {
+                    ContainerKind::Columns => push_sentinel(
+                        &mut out,
+                        &mut has_line,
+                        &mut tokens,
+                        &sentinel_prefix,
+                        prefix,
+                        "CC",
+                        CustomBlockToken::ColumnsClose,
+                    ),
+                    ContainerKind::Column => push_sentinel(
+                        &mut out,
+                        &mut has_line,
+                        &mut tokens,
+                        &sentinel_prefix,
+                        prefix,
+                        "LC",
+                        CustomBlockToken::ColumnClose,
+                    ),
+                }
+                push_line(&mut out, &mut has_line, prefix.trim_end());
+                i += 1;
+                continue;
+            }
         }
 
-        out.push(line.to_string());
+        push_line(&mut out, &mut has_line, line);
         i += 1;
     }
 
     // Close any unclosed directive containers at EOF so the event stream stays balanced.
     while let Some(kind) = container_stack.pop() {
-        out.push(String::new());
+        push_line(&mut out, &mut has_line, "");
         match kind {
             ContainerKind::Columns => push_sentinel(
                 &mut out,
+                &mut has_line,
                 &mut tokens,
                 &sentinel_prefix,
                 "",
@@ -362,6 +434,7 @@ pub fn preprocess_custom_blocks(body: &str) -> PreprocessedMarkdown {
             ),
             ContainerKind::Column => push_sentinel(
                 &mut out,
+                &mut has_line,
                 &mut tokens,
                 &sentinel_prefix,
                 "",
@@ -373,7 +446,55 @@ pub fn preprocess_custom_blocks(body: &str) -> PreprocessedMarkdown {
 
     PreprocessedMarkdown {
         sentinel_prefix,
-        text: out.join("\n"),
+        text: Cow::Owned(out),
         tokens,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frontmatter_edge_cases() {
+        let plain = "# Heading\n\nBody";
+        let (title, rest, found) = extract_yaml_frontmatter(plain);
+        assert!(!found);
+        assert_eq!(title, "");
+        assert_eq!(rest, plain);
+
+        let dash_closed = "---\ntitle: Spec Doc\nauthor: test\n---\n\n# Body\n";
+        let (title, rest, found) = extract_yaml_frontmatter(dash_closed);
+        assert!(found);
+        assert_eq!(title, "Spec Doc");
+        assert_eq!(rest, "# Body\n");
+
+        let dots_closed_eof = "---\ntitle: Dots\n...";
+        let (title, rest, found) = extract_yaml_frontmatter(dots_closed_eof);
+        assert!(found);
+        assert_eq!(title, "Dots");
+        assert_eq!(rest, "");
+
+        let empty_fm = "---\n---\n# Title\n";
+        let (title, rest, found) = extract_yaml_frontmatter(empty_fm);
+        assert!(!found);
+        assert_eq!(title, "");
+        assert_eq!(rest, empty_fm);
+
+        let invalid_yaml = "---\n: [\n---\n# Title\n";
+        let (title, rest, found) = extract_yaml_frontmatter(invalid_yaml);
+        assert!(!found);
+        assert_eq!(title, "");
+        assert_eq!(rest, invalid_yaml);
+    }
+
+    #[test]
+    fn newline_and_preprocess_fast_paths() {
+        let lf = "# Hello\n\nWorld";
+        assert!(matches!(normalize_markdown_newlines(lf), Cow::Borrowed(_)));
+        assert!(matches!(preprocess_custom_blocks(lf).text, Cow::Borrowed(_)));
+
+        let crlf = "\u{feff}a\r\nb\rc\nd";
+        assert_eq!(normalize_markdown_newlines(crlf), "a\nb\nc\nd");
     }
 }
