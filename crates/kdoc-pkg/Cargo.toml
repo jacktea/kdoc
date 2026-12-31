@@ -1,0 +1,14 @@
+[package]
+name = "kdoc-pkg"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Zero-IO, WASM-compatible Rust validator for DocFabric .dfpkg V1/V2 package schemas."
+
+[dependencies]
+kdoc-core = { path = "../kdoc-core" }
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
