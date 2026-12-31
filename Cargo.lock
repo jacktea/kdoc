@@ -308,6 +308,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "kdoc-typst"
+version = "0.1.2"
+dependencies = [
+ "imagesize",
+ "kdoc-core",
+ "kdoc-transfer",
+ "percent-encoding",
+ "regex",
+ "serde",
+ "serde_json",
+ "yaml-rust2",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -6,6 +6,7 @@ members = [
   "crates/kdoc-transfer",
   "crates/kdoc-markdown",
   "crates/kdoc-docx",
+  "crates/kdoc-typst",
 ]
 
 [workspace.package]
