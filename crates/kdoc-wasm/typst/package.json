@@ -1,6 +1,6 @@
 {
   "name": "@jacktea/kdoc-typst-wasm",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Lazy-loaded WebAssembly PDF typesetting engine embedding Typst 0.15.1 + native Rust MiTeX (zero bundled CJK fonts).",
   "license": "AGPL-3.0-only",
   "type": "module",

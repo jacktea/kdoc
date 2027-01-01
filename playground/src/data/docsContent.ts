@@ -31,7 +31,7 @@ export const DOC_SECTIONS: readonly DocSection[] = [
     title: "架构与快速上手",
     shortTitle: "架构与上手",
     summary:
-      "kdoc 是一套面向结构化技术文档的跨语言工具集：以封闭严格的 KDoc V1 文档契约为中心，提供纯 Go（CGO_ENABLED=0）校验/迁移/分块/转换内核与 6 个模块化 @jacktea/kdoc-* TypeScript/React SDK 包（其中 @jacktea/kdoc-collab 为可选协同包）。所有包遵循 lockstep 版本 v0.2.0 与 AGPL-3.0-only 许可。",
+      "kdoc 是一套面向结构化技术文档的跨语言工具集：以封闭严格的 KDoc V1 文档契约为中心，提供纯 Go（CGO_ENABLED=0）校验/迁移/分块/转换内核与 6 个模块化 @jacktea/kdoc-* TypeScript/React SDK 包（其中 @jacktea/kdoc-collab 为可选协同包）。所有包遵循 lockstep 版本 v0.2.1 与 AGPL-3.0-only 许可。",
     highlights: [
       "编辑器无关：KDoc Document 与 Tiptap 内存态彻底解耦，标题、Space、审批状态等外围元数据留在 Host。",
       "双端一致性：Go 与 TypeScript 共享同一套 JSON Schema 2020-12 与契约测试矩阵（校验、迁移、分块、.dfpkg）。",
