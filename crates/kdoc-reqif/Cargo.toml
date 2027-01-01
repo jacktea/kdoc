@@ -1,0 +1,25 @@
+[package]
+name = "kdoc-reqif"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Zero-IO, WASM-compatible OMG ReqIF 1.2 codec, .reqifz packager, XHTML 1.1 bridge, mapping profiles, and three-way round-trip diff engine."
+
+[features]
+default = ["raster-image"]
+raster-image = ["kdoc-transfer/raster-image"]
+
+[dependencies]
+imagesize.workspace = true
+kdoc-core = { path = "../kdoc-core" }
+kdoc-transfer = { path = "../kdoc-transfer", features = ["zip"] }
+quick-xml.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+kdoc-docx = { path = "../kdoc-docx" }
