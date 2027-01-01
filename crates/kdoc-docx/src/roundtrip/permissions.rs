@@ -10,8 +10,9 @@ use kdoc_core::permissions::{
 use kdoc_transfer::{
     BlockIdAllocator, InheritBlockIdOptions, inherit_block_ids_with_options,
 };
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+pub use kdoc_transfer::roundtrip::{ApplyItemResult, ApplyValidationResult};
 
 use crate::DocxError;
 
@@ -26,28 +27,6 @@ pub struct ApplyOptions<'a> {
     pub snapshot: Option<&'a ExportSnapshot>,
     pub live_policy: &'a BlockPermissionConfig,
     pub permission_options: ValidatePermissionOptions<'a>,
-}
-
-/// Per-item isolated permission validation outcome.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ApplyItemResult {
-    pub item_id: String,
-    pub accepted: bool,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub violations: Vec<PermissionViolation>,
-}
-
-/// Aggregated result of the two-step apply & validation gate.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ApplyValidationResult {
-    pub ok: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub final_next_doc: Option<Value>,
-    pub item_results: Vec<ApplyItemResult>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub final_violations: Vec<PermissionViolation>,
 }
 
 pub(crate) fn effective_include_mode(

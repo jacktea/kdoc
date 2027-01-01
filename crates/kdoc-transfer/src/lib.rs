@@ -12,6 +12,7 @@ pub mod imgfp;
 pub mod import_model;
 pub mod labels;
 pub mod nesting_normalize;
+pub mod roundtrip;
 pub mod types;
 #[cfg(feature = "zip")]
 pub mod zipbomb;
@@ -63,6 +64,13 @@ pub use import_model::{
 };
 pub use labels::{callout_label, is_chinese_locale, is_known_callout_label, primary_language_subtag};
 pub use nesting_normalize::{NestingNormalizeStats, normalize_kdoc_nesting};
+pub use roundtrip::{
+    ApplyAction, ApplyDecision, ApplyItemResult, ApplyValidationResult, AssetFingerprint,
+    BlockDiffSummary, CODE_PINNED_SOURCE_READONLY, ChangeKind, CommentDelta, ExportScopeFilter,
+    FingerprintSource, ImportReportSummary, IncludeMode, MatchMethod, PROTOCOL_VERSION,
+    PermissionViolation, RoleKind, SectionMeta, SourceScope, compute_asset_fingerprint,
+    dhash_distance, match_asset_fingerprint, match_asset_fingerprint_with_dim_delta,
+};
 pub use types::{
     ArchiveImportPreview, ContentMode, CoverImageMode, EpubOptions, ExportWarning,
     ExportWarningCode, ImportArchiveState, ImportBlockingCode, ImportBlockingError,
