@@ -5,10 +5,37 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Zero-IO, WASM-compatible Rust validator for DocFabric Native Package (.dfpkg) V1/V2 schemas."
+description = "Zero-IO, WASM-compatible Rust validator and V1/V2 streaming container codec for DocFabric Native Package (.dfpkg)."
+
+[features]
+default = ["container"]
+container = ["dep:kdoc-transfer", "kdoc-transfer/zip", "dep:sha2", "dep:zip"]
 
 [dependencies]
 kdoc-core = { path = "../kdoc-core" }
+kdoc-transfer = { path = "../kdoc-transfer", optional = true }
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2 = { workspace = true, optional = true }
+zip = { workspace = true, optional = true }
+
+[[test]]
+name = "roundtrip"
+required-features = ["container"]
+
+[[test]]
+name = "security"
+required-features = ["container"]
+
+[[test]]
+name = "remap_and_slug"
+required-features = ["container"]
+
+[[test]]
+name = "go_interop"
+required-features = ["container"]
+
+[[example]]
+name = "bench_dfpkg"
+required-features = ["container"]

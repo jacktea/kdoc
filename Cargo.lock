@@ -435,9 +435,12 @@ name = "kdoc-pkg"
 version = "0.1.2"
 dependencies = [
  "kdoc-core",
+ "kdoc-transfer",
  "regex",
  "serde",
  "serde_json",
+ "sha2",
+ "zip",
 ]
 
 [[package]]

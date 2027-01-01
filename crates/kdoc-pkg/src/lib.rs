@@ -1,6 +1,17 @@
-//! Zero-IO, WASM-compatible Rust validator for DocFabric Native Package (`.dfpkg`) V1/V2 schemas.
+//! Zero-IO, WASM-compatible Rust validator and V1/V2 streaming container codec
+//! for DocFabric Native Package (`.dfpkg`).
 
+#[cfg(feature = "container")]
+pub mod model;
+#[cfg(feature = "container")]
+pub mod reader;
+#[cfg(feature = "container")]
+pub mod remap;
+#[cfg(feature = "container")]
+pub mod slug;
 pub mod validator;
+#[cfg(feature = "container")]
+pub mod writer;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod matrix {
@@ -104,7 +115,34 @@ pub mod matrix {
     }
 }
 
+#[cfg(feature = "container")]
+pub use model::{
+    AssetEntry, BlobRef, BoardDocumentEntry, DEFAULT_EXPORTED_AT, DEFAULT_MAX_ASSET_BYTES,
+    DEFAULT_MAX_DOCUMENTS, DEFAULT_MAX_DRAWING_PNG_BYTES, DEFAULT_MAX_DRAWING_SCHEMA_BYTES,
+    DEFAULT_MAX_DRAWING_SVG_BYTES, DEFAULT_MAX_EXPANSION_RATIO, DEFAULT_MAX_FILE_BYTES,
+    DEFAULT_MAX_FILES, DEFAULT_MAX_KDOC_JSON_BYTES, DEFAULT_MAX_METADATA_BYTES,
+    DEFAULT_MAX_TREE_DEPTH, DocumentBundle, DocumentKind, DocumentMetadata, DrawingEntry,
+    ErrorCode, FILE_EXTENSION, FORMAT_NAME, FORMAT_VERSION_V1, FORMAT_VERSION_V2,
+    FileDocumentEntry, FileEntry, MAX_SUPPORTED_FORMAT_VERSION, MIME_TYPE, Manifest,
+    ManifestSource, ManifestStats, PackageContentMode, PackageError, PackageKind, PackageScope,
+    SUPPORTED_FORMAT_VERSION, SUPPORTED_KDOC_VERSION, SnippetEntry, SnippetVariant,
+    SpaceMetadata, SpaceNode, SpaceNodeKind, SpaceSnapshot, TemplateMeta, Variant,
+    canonical_json_sha256, is_safe_archive_path, is_valid_id, is_valid_locale, is_valid_sha256_hex,
+};
+#[cfg(feature = "container")]
+pub use reader::{Archive, ReadOptions, open_archive, open_archive_bytes, open_archive_slice};
+#[cfg(all(feature = "container", not(target_arch = "wasm32")))]
+pub use reader::open_archive_file;
+#[cfg(feature = "container")]
+pub use remap::{
+    DrawingRef, KDocReferences, RemapOptions, RemapResult, RemapWarning, SnippetRef,
+    inspect_references, remap_kdoc_body, remap_space_cover_asset,
+};
+#[cfg(feature = "container")]
+pub use slug::{SlugRegistry, disambiguate_slug};
 pub use validator::{
     DOCUMENT_SCHEMA_ID, MANIFEST_SCHEMA_ID, RESOURCES_SCHEMA_ID, SPACE_SCHEMA_ID,
     VARIANT_SCHEMA_ID, validate,
 };
+#[cfg(feature = "container")]
+pub use writer::{BlobStreamOpener, PackageInput, StreamWriter, WriterConfig, write_package, write_package_bytes};
