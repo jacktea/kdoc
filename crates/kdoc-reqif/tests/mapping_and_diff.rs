@@ -263,7 +263,7 @@ fn scope_filter_pinned_rebound_and_two_step_permission_gate() {
         ..Default::default()
     };
 
-    let mut source_scopes = HashMap::new();
+    let mut source_scopes = std::collections::BTreeMap::new();
     source_scopes.insert(
         "src-pin".to_string(),
         SourceScope {
@@ -274,7 +274,7 @@ fn scope_filter_pinned_rebound_and_two_step_permission_gate() {
             ..Default::default()
         },
     );
-    let mut section_meta = HashMap::new();
+    let mut section_meta = std::collections::BTreeMap::new();
     section_meta.insert(
         "o-pin".to_string(),
         SectionMeta {

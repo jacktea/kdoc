@@ -157,9 +157,24 @@ pub(crate) fn apply_reqif_permission_pre_checks(
             continue;
         }
         let action = match it.kind {
-            ChangeKind::Modified => ApplyAction::ApplyImported,
-            ChangeKind::Added => ApplyAction::CreateNew,
-            ChangeKind::Missing => ApplyAction::DetachHierarchy,
+            ChangeKind::Modified => {
+                if it.imported_section.is_none() {
+                    continue;
+                }
+                ApplyAction::ApplyImported
+            }
+            ChangeKind::Added => {
+                if it.imported_section.is_none() {
+                    continue;
+                }
+                ApplyAction::CreateNew
+            }
+            ChangeKind::Missing => {
+                if it.base_section_id.is_empty() {
+                    continue;
+                }
+                ApplyAction::DetachHierarchy
+            }
             _ => continue,
         };
         let dec = ApplyDecision {

@@ -4,7 +4,7 @@
 //! perceptual dHash matching stay identical while each format keeps its own
 //! `ExportSnapshot` (matching Go `cmd/kdoc` `DisallowUnknownFields`).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -147,8 +147,8 @@ pub struct SourceScope {
 pub struct ExportScopeFilter {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exported_object_ids: Vec<String>,
-    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
-    pub exported_attributes_by_type: HashMap<String, Vec<String>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub exported_attributes_by_type: BTreeMap<String, Vec<String>>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

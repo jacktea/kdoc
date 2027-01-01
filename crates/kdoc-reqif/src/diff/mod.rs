@@ -4,7 +4,7 @@
 mod engine;
 mod permissions;
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -34,20 +34,20 @@ pub struct ReqIFExportSnapshot {
     pub base_revision: i32,
     #[serde(default, skip_serializing_if = "is_zero_i64")]
     pub cut_tx_seq: i64,
-    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
-    pub source_scopes: HashMap<String, SourceScope>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub source_scopes: BTreeMap<String, SourceScope>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope_filter: Option<ExportScopeFilter>,
-    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
-    pub object_id_map: HashMap<String, String>,
-    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
-    pub hierarchy_id_map: HashMap<String, String>,
-    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
-    pub section_meta: HashMap<String, SectionMeta>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub object_id_map: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub hierarchy_id_map: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub section_meta: BTreeMap<String, SectionMeta>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_document: Option<Value>,
-    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
-    pub asset_fingerprints: HashMap<String, AssetFingerprint>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub asset_fingerprints: BTreeMap<String, AssetFingerprint>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub degraded_block_ids: Vec<String>,
 }

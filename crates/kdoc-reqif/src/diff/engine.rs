@@ -452,6 +452,13 @@ pub fn diff(opts: DiffOptions<'_>) -> Result<RoundTripImportReport, ReqIFError> 
         &mut items,
     );
 
+    // Map imported object IDs to matched baseline object IDs so relation diffing
+    // aligns endpoints and enforces pinned-source locks across ID remappings.
+    let imp_to_base_obj: HashMap<&str, &str> = pairs
+        .iter()
+        .map(|(b_obj, i_obj, _, _)| (i_obj.id.as_str(), b_obj.id.as_str()))
+        .collect();
+
     // Three-way relation diffs.
     let relation_diffs = diff_relations(
         base,
@@ -460,6 +467,7 @@ pub fn diff(opts: DiffOptions<'_>) -> Result<RoundTripImportReport, ReqIFError> 
         snap,
         &exported_obj_set,
         &sec_meta_by_obj,
+        &imp_to_base_obj,
     );
 
     // Live BlockPermission pre-checks.
@@ -561,7 +569,7 @@ fn diff_object_attributes(
     imp_doc: &MappedDocument,
     profile: Option<&MappingProfile>,
     scope_filter: Option<&kdoc_transfer::ExportScopeFilter>,
-    asset_fps: Option<&HashMap<String, AssetFingerprint>>,
+    asset_fps: Option<&BTreeMap<String, AssetFingerprint>>,
     warnings: &mut Vec<String>,
 ) -> Vec<AttributeDiff> {
     let mut names: BTreeSet<String> = BTreeSet::new();
@@ -748,7 +756,7 @@ fn attr_values_equal(
     b: &Value,
     kind: DatatypeKind,
     accuracy: Option<i32>,
-    asset_fps: Option<&HashMap<String, AssetFingerprint>>,
+    asset_fps: Option<&BTreeMap<String, AssetFingerprint>>,
 ) -> bool {
     if a.is_null() && b.is_null() {
         return true;
@@ -807,7 +815,7 @@ fn extract_sorted_enum_vec(v: &Value) -> Vec<String> {
 
 fn kdoc_body_canonical_sigs(
     body: &Value,
-    asset_fps: Option<&HashMap<String, AssetFingerprint>>,
+    asset_fps: Option<&BTreeMap<String, AssetFingerprint>>,
 ) -> Vec<String> {
     let Some(content) = body.get("content").and_then(Value::as_array) else {
         return Vec::new();
@@ -824,7 +832,7 @@ fn kdoc_body_canonical_sigs(
         .collect()
 }
 
-fn denoise_image_natural_dims(node: &mut Value, fps: &HashMap<String, AssetFingerprint>) {
+fn denoise_image_natural_dims(node: &mut Value, fps: &BTreeMap<String, AssetFingerprint>) {
     let Some(obj) = node.as_object_mut() else {
         return;
     };
@@ -958,24 +966,35 @@ fn rel_attr_str(rel: &MappedRelation, key: &str) -> String {
         .to_string()
 }
 
-fn rel_composite_key(rel: &MappedRelation) -> String {
+fn rel_endpoints<'a>(rel: &'a MappedRelation, id_map: Option<&HashMap<&str, &'a str>>) -> (&'a str, &'a str) {
+    let map_id = |raw: &'a str| -> &'a str {
+        id_map
+            .and_then(|m| m.get(raw).copied())
+            .unwrap_or(raw)
+    };
+    (map_id(rel.source_id.as_str()), map_id(rel.target_id.as_str()))
+}
+
+fn rel_composite_key(rel: &MappedRelation, id_map: Option<&HashMap<&str, &str>>) -> String {
+    let (so, do_id) = rel_endpoints(rel, id_map);
     format!(
         "{}|{}|{}|{}|{}|{}|{}",
         rel.type_id,
         rel_attr_str(rel, "df_source_endpoint_kind"),
-        rel.source_id,
+        so,
         rel_attr_str(rel, "df_source_arch_node_id"),
         rel_attr_str(rel, "df_target_endpoint_kind"),
-        rel.target_id,
+        do_id,
         rel_attr_str(rel, "df_target_arch_node_id"),
     )
 }
 
-fn rel_signature(rel: &MappedRelation) -> String {
+fn rel_signature(rel: &MappedRelation, id_map: Option<&HashMap<&str, &str>>) -> String {
+    let (so, do_id) = rel_endpoints(rel, id_map);
     json!({
         "type": rel.type_id,
-        "source": rel.source_id,
-        "target": rel.target_id,
+        "source": so,
+        "target": do_id,
         "attrs": rel.attributes,
     })
     .to_string()
@@ -988,6 +1007,7 @@ fn diff_relations(
     snap: Option<&ReqIFExportSnapshot>,
     exported_obj_set: &Option<HashSet<&str>>,
     sec_meta_by_obj: &HashMap<&str, &SectionMeta>,
+    imp_to_base_obj: &HashMap<&str, &str>,
 ) -> Vec<RelationDiff> {
     let mut base_by_id: HashMap<&str, &MappedRelation> = HashMap::new();
     let mut base_by_key: HashMap<String, &MappedRelation> = HashMap::new();
@@ -995,7 +1015,7 @@ fn diff_relations(
         if !r.id.is_empty() {
             base_by_id.insert(r.id.as_str(), r);
         }
-        base_by_key.insert(rel_composite_key(r), r);
+        base_by_key.insert(rel_composite_key(r, None), r);
     }
     let cur_by_id: HashMap<&str, &MappedRelation> = current
         .relations
@@ -1008,23 +1028,24 @@ fn diff_relations(
     let mut out = Vec::new();
 
     for ir in &imported.relations {
+        let (so, do_id) = rel_endpoints(ir, Some(imp_to_base_obj));
         let base_match = if !ir.id.is_empty() {
             base_by_id.get(ir.id.as_str()).copied()
         } else {
             None
         }
-        .or_else(|| base_by_key.get(&rel_composite_key(ir)).copied());
+        .or_else(|| base_by_key.get(&rel_composite_key(ir, Some(imp_to_base_obj))).copied());
 
-        let src_pinned = is_endpoint_pinned(snap, &ir.source_id, sec_meta_by_obj);
-        let dst_pinned = is_endpoint_pinned(snap, &ir.target_id, sec_meta_by_obj);
+        let src_pinned = is_endpoint_pinned(snap, so, sec_meta_by_obj);
+        let dst_pinned = is_endpoint_pinned(snap, do_id, sec_meta_by_obj);
         let pinned = src_pinned || dst_pinned;
 
         if let Some(br) = base_match {
             matched_base.insert(br.id.as_str());
             let cr = cur_by_id.get(br.id.as_str()).copied().unwrap_or(br);
-            let bs = rel_signature(br);
-            let is = rel_signature(ir);
-            let cs = rel_signature(cr);
+            let bs = rel_signature(br, None);
+            let is = rel_signature(ir, Some(imp_to_base_obj));
+            let cs = rel_signature(cr, None);
             let kind = if bs == is || cs == is {
                 "unchanged"
             } else if cs == bs {
@@ -1033,13 +1054,13 @@ fn diff_relations(
                 "conflict"
             };
             out.push(RelationDiff {
-                relation_id: ir.id.clone(),
+                relation_id: br.id.clone(),
                 relation_type_id: ir.type_id.clone(),
                 source_endpoint_kind: rel_attr_str(ir, "df_source_endpoint_kind"),
-                source_object_id: ir.source_id.clone(),
+                source_object_id: so.to_string(),
                 source_arch_node_id: rel_attr_str(ir, "df_source_arch_node_id"),
                 target_endpoint_kind: rel_attr_str(ir, "df_target_endpoint_kind"),
-                target_object_id: ir.target_id.clone(),
+                target_object_id: do_id.to_string(),
                 target_arch_node_id: rel_attr_str(ir, "df_target_arch_node_id"),
                 kind: kind.to_string(),
                 permission_denied: pinned && kind != "unchanged",
@@ -1050,10 +1071,10 @@ fn diff_relations(
                 relation_id: ir.id.clone(),
                 relation_type_id: ir.type_id.clone(),
                 source_endpoint_kind: rel_attr_str(ir, "df_source_endpoint_kind"),
-                source_object_id: ir.source_id.clone(),
+                source_object_id: so.to_string(),
                 source_arch_node_id: rel_attr_str(ir, "df_source_arch_node_id"),
                 target_endpoint_kind: rel_attr_str(ir, "df_target_endpoint_kind"),
-                target_object_id: ir.target_id.clone(),
+                target_object_id: do_id.to_string(),
                 target_arch_node_id: rel_attr_str(ir, "df_target_arch_node_id"),
                 kind: "added".to_string(),
                 permission_denied: pinned,

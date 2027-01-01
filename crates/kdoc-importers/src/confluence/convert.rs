@@ -965,6 +965,9 @@ impl<'a> Conv<'a> {
                         .map(|n| n.plain_text())
                         .filter(|s| !s.trim().is_empty())
                         .unwrap_or_else(|| title.to_string());
+                    if link_text.trim().is_empty() {
+                        return;
+                    }
                     self.link_stats.relative_total += 1;
                     if let Some((doc_id, blk_id)) = self
                         .opts
@@ -990,6 +993,7 @@ impl<'a> Conv<'a> {
                             .or_insert_with(|| Value::Array(Vec::new()))
                             .as_array_mut()
                             .expect("array");
+                        marks.retain(|m| m.get("type").and_then(Value::as_str) != Some("link"));
                         marks.push(json!({ "type": "documentLink", "attrs": dl_attrs }));
                         out.push(node);
                     } else {
@@ -1257,27 +1261,29 @@ fn parse_css_color(raw: &str) -> Option<String> {
 }
 
 fn extract_first_h1(body: &Value) -> String {
-    let Some(content) = body.get("content").and_then(Value::as_array) else {
+    let Some(first) = body
+        .get("content")
+        .and_then(Value::as_array)
+        .and_then(|arr| arr.first())
+    else {
         return String::new();
     };
-    for blk in content {
-        if blk.get("type").and_then(Value::as_str) == Some("heading")
-            && blk
-                .get("attrs")
-                .and_then(|a| a.get("level"))
-                .and_then(Value::as_i64)
-                == Some(1)
-        {
-            let mut text = String::new();
-            if let Some(inlines) = blk.get("content").and_then(Value::as_array) {
-                for n in inlines {
-                    if let Some(t) = n.get("text").and_then(Value::as_str) {
-                        text.push_str(t);
-                    }
-                }
+    if first.get("type").and_then(Value::as_str) != Some("heading")
+        || first
+            .get("attrs")
+            .and_then(|a| a.get("level"))
+            .and_then(Value::as_i64)
+            != Some(1)
+    {
+        return String::new();
+    }
+    let mut text = String::new();
+    if let Some(inlines) = first.get("content").and_then(Value::as_array) {
+        for n in inlines {
+            if let Some(t) = n.get("text").and_then(Value::as_str) {
+                text.push_str(t);
             }
-            return text.trim().to_string();
         }
     }
-    String::new()
+    text.trim().to_string()
 }

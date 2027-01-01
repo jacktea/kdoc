@@ -563,58 +563,87 @@ fn has_nesting_violation<T: ReadTxn>(txn: &T, elem: &XmlElementRef, ctx: Nesting
     false
 }
 
+fn insert_raw_elem_at(
+    txn: &mut yrs::TransactionMut<'_>,
+    parent: &yrs::XmlFragmentRef,
+    index: u32,
+    elem: &RawElem,
+) {
+    let node = parent.insert(txn, index, XmlElementPrelim::empty(elem.tag.as_str()));
+    for (k, v) in &elem.attrs {
+        node.insert_attribute(txn, k.as_str(), In::Any(v.clone()));
+    }
+    for child in &elem.children {
+        match child {
+            RawChild::Elem(ce) => write_raw_elem(txn, &node, ce),
+            RawChild::Text(runs) => {
+                let xt = node.push_back(txn, XmlTextPrelim::new(""));
+                let mut offset = 0u32;
+                for (text, attrs_opt) in runs {
+                    xt.insert_with_attributes(
+                        txn,
+                        offset,
+                        text,
+                        attrs_opt.clone().unwrap_or_default(),
+                    );
+                    offset += text.encode_utf16().count() as u32;
+                }
+            }
+        }
+    }
+}
+
 /// Flattens the 5 illegal KDoc nesting violations (`nested_table`, `nested_tabs`,
 /// `nested_columns`, `columns_in_table`, `max_nesting_depth > 3`), preserving
 /// `details.summary` and `tab.label` as bold paragraphs (`b_s_*`).
+///
+/// Only violating top-level subtrees are replaced in reverse index order so
+/// unrelated valid sibling blocks keep their original CRDT creation IDs.
 pub fn heal_illegal_nesting(doc: &Doc, fragment_name: &str) -> Vec<String> {
     let mut txn = doc.transact_mut();
     let Some(fragment) = txn.get_xml_fragment(fragment_name) else {
         return Vec::new();
     };
     let children: Vec<XmlOut> = fragment.children(&txn).collect();
-    let mut any_violation = false;
-    for child in &children {
+    let mut violating: Vec<(usize, Vec<RawElem>)> = Vec::new();
+    let mut events = Vec::new();
+    let mut synth_counter = 0usize;
+
+    for (idx, child) in children.iter().enumerate() {
         if let XmlOut::Element(ce) = child
             && has_nesting_violation(&txn, ce, NestingCtx::default())
         {
-            any_violation = true;
-            break;
-        }
-    }
-    if !any_violation {
-        return Vec::new();
-    }
-
-    let mut events = Vec::new();
-    let mut synth_counter = 0usize;
-    let mut replacements: Vec<RawElem> = Vec::with_capacity(children.len());
-    for (idx, child) in children.iter().enumerate() {
-        if let XmlOut::Element(ce) = child {
             let raw = snapshot_elem(&txn, ce);
-            replacements.extend(sanitize_raw_elem(
+            let replacements = sanitize_raw_elem(
                 raw,
                 NestingCtx::default(),
                 &format!("/{idx}"),
                 &mut synth_counter,
                 &mut events,
-            ));
+            );
+            violating.push((idx, replacements));
         }
     }
-    if replacements.is_empty() {
+    if violating.is_empty() {
+        return Vec::new();
+    }
+
+    // Apply surgical replacements in reverse index order to keep indices stable
+    // and avoid disturbing unrelated valid sibling CRDT items.
+    for (idx, replacements) in violating.into_iter().rev() {
+        fragment.remove_range(&mut txn, idx as u32, 1);
+        for (offset, elem) in replacements.iter().enumerate() {
+            insert_raw_elem_at(&mut txn, &fragment, (idx + offset) as u32, elem);
+        }
+    }
+    if fragment.len(&txn) == 0 {
         synth_counter += 1;
         let id = format!(
             "b_s_{}",
             fnv1a_base36_utf16(&format!("/root:fallback:{synth_counter}"))
         );
-        replacements.push(make_paragraph_elem(id, None));
-    }
-
-    let old_len = fragment.len(&txn);
-    if old_len > 0 {
-        fragment.remove_range(&mut txn, 0, old_len);
-    }
-    for elem in &replacements {
-        write_raw_elem(&mut txn, &fragment, elem);
+        let fallback = make_paragraph_elem(id, None);
+        insert_raw_elem_at(&mut txn, &fragment, 0, &fallback);
     }
     events
 }

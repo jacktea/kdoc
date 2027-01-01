@@ -380,7 +380,7 @@ fn export_analyze_converged_title_conflict_pinned_review_and_permission_gate() {
     let mut filtered_snap = out.snapshot.clone();
     filtered_snap.scope_filter = Some(ExportScopeFilter {
         exported_object_ids: vec!["obj-h1".to_string(), "obj-r1".to_string()],
-        exported_attributes_by_type: HashMap::new(),
+        exported_attributes_by_type: std::collections::BTreeMap::new(),
     });
     let rep_filtered = analyze_roundtrip(
         &stripped_doc,

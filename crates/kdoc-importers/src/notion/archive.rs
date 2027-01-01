@@ -248,16 +248,14 @@ pub fn parse_archive(
             let decoded = percent_decode_str(href).decode_utf8().ok()?;
             let clean = resolve_relative_posix(&dir, &decoded)?;
             let data = collected.img_entries.get(&clean)?.clone();
-            let media_type = sniff_import_image_media_type(&data, &clean)
-                .unwrap_or("image/png")
-                .to_string();
+            let media_type = sniff_import_image_media_type(&data, &clean)?.to_string();
             Some(ResolvedLocalImage {
                 resolved_source_ref: clean,
                 data,
                 media_type,
             })
         };
-        let parsed = parse_markdown(
+        let parsed = match parse_markdown(
             md_bytes,
             &ParseOptions {
                 file_name: posix_path_base(entry_path).to_string(),
@@ -266,7 +264,18 @@ pub fn parse_archive(
                 resolve_local_image: Some(&img_resolver),
                 defer_links: true,
             },
-        )?;
+        ) {
+            Ok(doc) => doc,
+            Err(err) => {
+                archive.state = ImportArchiveState::Blocked;
+                archive.blocking_errors.push(new_import_blocking_error(
+                    ImportBlockingCode::InvalidPackageStructure,
+                    &format!("failed to parse markdown entry: {err}"),
+                    entry_path,
+                ));
+                return Ok(archive);
+            }
+        };
         doc_id_by_entry.insert(entry_path.clone(), doc_id.clone());
         if !parsed.notion_page_id.is_empty() {
             doc_id_by_notion_id.insert(parsed.notion_page_id.clone(), doc_id.clone());
