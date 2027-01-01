@@ -57,6 +57,56 @@ jobs:
       - name: Run full verification suite
         run: pnpm verify
 
+  rust:
+    name: Rust (Clippy, Parity Tests, WASM)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install pinned Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: .go-version
+          cache: true
+          cache-dependency-path: go.sum
+      - name: Install pinned Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - name: Install pinned pnpm
+        run: npm install --global "$(node -p 'require("./package.json").packageManager')"
+      - name: Install dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+      - name: Build SDK packages (required for Node Yjs interop test)
+        run: pnpm run build:packages
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@1.92.0
+        with:
+          components: clippy
+          targets: wasm32-unknown-unknown
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+      - name: Run Clippy
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+      - name: Run Rust tests (with Go & Node parity/interop)
+        env:
+          GOTOOLCHAIN: local
+          CGO_ENABLED: "0"
+        run: |
+          cargo test --workspace --all-features --locked
+          cargo test -p kdoc-pkg --no-default-features --locked
+      - name: Check WASM targets and slim feature profiles
+        run: |
+          cargo check --workspace --target wasm32-unknown-unknown --locked
+          cargo check --workspace --all-features --target wasm32-unknown-unknown --locked
+          cargo check -p kdoc-pkg --no-default-features --target wasm32-unknown-unknown --locked
+          cargo check -p kdoc-epub --no-default-features --target wasm32-unknown-unknown --locked
+          cargo check -p kdoc-reqif --no-default-features --target wasm32-unknown-unknown --locked
+          cargo check -p kdoc-importers --no-default-features --features confluence --target wasm32-unknown-unknown --locked
+          cargo check -p kdoc-importers --no-default-features --features openapi --target wasm32-unknown-unknown --locked
+
   go-benchmark-gate:
     name: Go Benchmark Gate (B/op & allocs/op hard gate)
     runs-on: ubuntu-latest
