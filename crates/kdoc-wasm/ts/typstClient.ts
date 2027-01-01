@@ -6,6 +6,8 @@ import type {
   TypstPdfCompileResult,
 } from "./types.ts";
 
+const MAX_THEME_FONT_COUNT = 8;
+
 export interface KdocTypstClientOptions {
   workerUrl?: string | URL;
   wasmUrl?: string;
@@ -124,7 +126,34 @@ export class KdocTypstClient {
     options: Record<string, unknown> = {},
   ): Promise<TypstPdfCompileResult> {
     const loadedFonts = await this.ensureFontsForInput(input.body ?? input);
-    const families = await this.call<string[]>("loadedFontFamilies", []);
+    const registeredFamilies = await this.call<string[]>(
+      "loadedFontFamilies",
+      [],
+    );
+    const registeredSet = new Set(registeredFamilies);
+    const families: string[] = [];
+    const pushUnique = (name: string): void => {
+      if (
+        name &&
+        !families.includes(name) &&
+        families.length < MAX_THEME_FONT_COUNT
+      ) {
+        families.push(name);
+      }
+    };
+    let hasUnmatchedFont = false;
+    for (const item of loadedFonts) {
+      if (registeredSet.has(item.family)) {
+        pushUnique(item.family);
+      } else {
+        hasUnmatchedFont = true;
+      }
+    }
+    if (families.length === 0 || hasUnmatchedFont) {
+      for (const fam of registeredFamilies) {
+        pushUnique(fam);
+      }
+    }
     const existingTheme = (options.theme ?? {}) as Record<string, unknown>;
     const mergedOptions: Record<string, unknown> = {
       ...options,
