@@ -334,22 +334,18 @@ jobs:
             os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             manylinux: auto
-            interpreter: python3.13
           - name: linux-aarch64
             os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
             manylinux: auto
-            interpreter: python3.13
           - name: macos-arm64
             os: macos-14
             target: aarch64-apple-darwin
             manylinux: ""
-            interpreter: python3.13
           - name: windows-x64
             os: windows-latest
             target: x86_64-pc-windows-msvc
             manylinux: ""
-            interpreter: python
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -359,12 +355,17 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+      - name: Install pinned Rust toolchain (non-manylinux runners)
+        if: matrix.manylinux == ''
+        uses: dtolnay/rust-toolchain@1.92.0
+        with:
+          targets: ${{ matrix.target }}
       - name: Build Python wheel with maturin
         uses: PyO3/maturin-action@v1
         with:
           target: ${{ matrix.target }}
           manylinux: ${{ matrix.manylinux }}
-          args: --release -m crates/kdoc-py/Cargo.toml --out dist/wheels -i ${{ matrix.interpreter }}
+          args: --release -m crates/kdoc-py/Cargo.toml --out dist/wheels
       - name: Smoke test built wheel (Unix)
         if: runner.os != 'Windows'
         run: |

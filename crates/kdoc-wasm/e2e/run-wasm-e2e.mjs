@@ -36,7 +36,8 @@ async function loadRolldown() {
 }
 
 function findRegistryAsset(relSuffix) {
-  const cacheRoot = path.join(os.homedir(), ".cargo/registry/src");
+  const cargoHome = process.env.CARGO_HOME || path.join(os.homedir(), ".cargo");
+  const cacheRoot = path.join(cargoHome, "registry/src");
   if (!fs.existsSync(cacheRoot)) return null;
   for (const reg of fs.readdirSync(cacheRoot)) {
     const candidate = path.join(cacheRoot, reg, relSuffix);

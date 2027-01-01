@@ -13,7 +13,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readJson } from "./sdk-pack/common.mjs";
 
-const REGISTRY = "https://registry.npmjs.org";
+const REGISTRY = process.env.NPM_REGISTRY || "https://registry.npmjs.org";
 const EXPECTED_PACKAGES = [
   "@jacktea/kdoc-codecs-wasm",
   "@jacktea/kdoc-typst-wasm",
