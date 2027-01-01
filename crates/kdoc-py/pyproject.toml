@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "kdoc-rs"
-version = "0.2.1"
+version = "0.2.2"
 description = "Python bindings for kdoc-rs: KDoc validation, migration, multi-format parsing, index extraction, and structure-aware RAG chunking."
 requires-python = ">=3.9"
 license = { text = "AGPL-3.0-only" }

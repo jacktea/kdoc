@@ -1,6 +1,6 @@
 {
   "name": "@jacktea/kdoc-codecs-wasm",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Lazy-loaded WebAssembly Web Worker codecs for offline .dfpkg, DOCX, Word Round-Trip Diff, EPUB, ReqIF, Confluence, Notion, and OpenAPI.",
   "license": "AGPL-3.0-only",
   "type": "module",
