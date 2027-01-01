@@ -49,6 +49,7 @@ fn is_allowed_import(line: &str) -> bool {
     matches!(
         line,
         r#"#import "@preview/mitex:0.2.7": mitex, mi"#
+            | r#"#import "/mitex-prelude.typ": *"#
             | r#"#import "/template-base.typ": *"#
             | r#"#import "/template.typ": *"#
     )

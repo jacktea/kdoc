@@ -88,6 +88,8 @@ jobs:
           targets: wasm32-unknown-unknown
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
+      - name: Install CJK font for embedded Typst tests
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-noto-cjk
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - name: Run Rust tests (with Go & Node parity/interop)
@@ -97,6 +99,7 @@ jobs:
         run: |
           cargo test --workspace --all-features --locked
           cargo test -p kdoc-pkg --no-default-features --locked
+          cargo test -p kdoc-yrs --no-default-features --locked
       - name: Check WASM targets and slim feature profiles
         run: |
           cargo check --workspace --target wasm32-unknown-unknown --locked
@@ -104,8 +107,87 @@ jobs:
           cargo check -p kdoc-pkg --no-default-features --target wasm32-unknown-unknown --locked
           cargo check -p kdoc-epub --no-default-features --target wasm32-unknown-unknown --locked
           cargo check -p kdoc-reqif --no-default-features --target wasm32-unknown-unknown --locked
+          cargo check -p kdoc-typst --no-default-features --target wasm32-unknown-unknown --locked
           cargo check -p kdoc-importers --no-default-features --features confluence --target wasm32-unknown-unknown --locked
           cargo check -p kdoc-importers --no-default-features --features openapi --target wasm32-unknown-unknown --locked
+      - name: Audit kdoc-codecs-wasm dependency hygiene
+        run: |
+          if cargo tree -p kdoc-codecs-wasm | grep -E '(resvg|usvg|image|typst) v'; then
+            echo "::error::Forbidden heavy dependency leaked into kdoc-codecs-wasm"
+            exit 1
+          fi
+
+  rust-wasm:
+    name: Rust WASM (Build, Pack, Browser Worker E2E)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install pinned Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - name: Install pinned pnpm
+        run: npm install --global "$(node -p 'require("./package.json").packageManager')"
+      - name: Install dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+      - name: Build SDK packages (required for <kdoc-diff> Web Component E2E)
+        run: pnpm run build:packages
+      - name: Install CJK font for Typst WASM E2E
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@1.92.0
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: rust-wasm
+      - name: Install wasm-pack
+        uses: taiki-e/install-action@wasm-pack
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Build split WASM bundles and pack npm tarballs
+        run: |
+          pnpm run build:wasm
+          pnpm run pack:wasm -- --skip-build
+      - name: Run WASM Browser/Worker E2E tests
+        run: pnpm run test:wasm:e2e
+
+  rust-python:
+    name: Python (PyO3 Clippy, Wheel Build, Tests)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@1.92.0
+        with:
+          components: clippy
+      - name: Cache Cargo artifacts (kdoc-py)
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/kdoc-py
+          key: rust-python
+      - name: Run Clippy on kdoc-py
+        run: cargo clippy --manifest-path crates/kdoc-py/Cargo.toml --all-targets --locked -- -D warnings
+      - name: Build wheel and run Python tests + RAG example
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip "maturin>=1.7,<2.0"
+          maturin build --release -m crates/kdoc-py/Cargo.toml --out crates/kdoc-py/dist
+          python -m venv /tmp/kdoc-py-ci-venv
+          /tmp/kdoc-py-ci-venv/bin/pip install crates/kdoc-py/dist/*.whl
+          /tmp/kdoc-py-ci-venv/bin/python -m unittest discover -s crates/kdoc-py/tests -v
+          /tmp/kdoc-py-ci-venv/bin/python crates/kdoc-py/examples/rag_pipeline.py
 
   go-benchmark-gate:
     name: Go Benchmark Gate (B/op & allocs/op hard gate)

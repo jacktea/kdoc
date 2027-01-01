@@ -233,6 +233,106 @@ pub fn is_supported_mitex_latex(latex: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Converts a LaTeX math expression into native Typst math markup using the
+/// Rust `mitex` crate, without requiring the `@preview/mitex` package cache or
+/// the legacy manual command allowlist.
+///
+/// Only structural DoS bounds and dangerous TeX macro/file-IO directives are
+/// blocked; any conversion error or (under `embed-compiler`) Typst syntax error
+/// returns `Err(reason)` so callers degrade cleanly to monospace text.
+#[cfg(feature = "native-mitex")]
+pub fn translate_latex_to_typst_math(latex: &str) -> Result<String, String> {
+    let trimmed = latex.trim();
+    if trimmed.is_empty() {
+        return Err("empty math expression".to_string());
+    }
+    if trimmed.len() > MAX_MATH_LATEX_LEN {
+        return Err(format!("math expression exceeds {MAX_MATH_LATEX_LEN} bytes"));
+    }
+
+    let chars: Vec<char> = trimmed.chars().collect();
+    let mut brace_depth = 0isize;
+    let mut i = 0usize;
+    while i < chars.len() {
+        match chars[i] {
+            '$' => return Err("unescaped dollar delimiter inside math".to_string()),
+            '{' => {
+                brace_depth += 1;
+                if brace_depth as usize > MAX_MATH_NESTING_DEPTH {
+                    return Err("math nesting depth exceeds limit".to_string());
+                }
+                i += 1;
+            }
+            '}' => {
+                brace_depth -= 1;
+                if brace_depth < 0 {
+                    return Err("unbalanced closing brace".to_string());
+                }
+                i += 1;
+            }
+            '\\' => {
+                if i + 1 >= chars.len() {
+                    return Err("trailing backslash".to_string());
+                }
+                let next = chars[i + 1];
+                if next.is_alphabetic() {
+                    let mut j = i + 1;
+                    while j < chars.len() && chars[j].is_alphabetic() {
+                        j += 1;
+                    }
+                    let cmd: String = chars[i + 1..j].iter().collect();
+                    if UNSUPPORTED_MATH_COMMANDS.contains(&cmd.as_str()) {
+                        return Err(format!("unsupported macro \\{cmd}"));
+                    }
+                    if (cmd == "begin" || cmd == "end")
+                        && let Some((env_name, next_idx)) = read_braced_ident(&chars, j)
+                    {
+                        let env_base = env_name.strip_suffix('*').unwrap_or(&env_name);
+                        if UNSUPPORTED_MATH_ENVS.contains(&env_base) {
+                            return Err(format!("unsupported environment {env_name:?}"));
+                        }
+                        i = next_idx;
+                        continue;
+                    }
+                    i = j;
+                } else {
+                    i += 2;
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    if brace_depth != 0 {
+        return Err("unclosed brace in math expression".to_string());
+    }
+
+    let converted = mitex::convert_math(trimmed, None)?;
+    if converted.trim().is_empty() {
+        return Err("mitex produced empty output".to_string());
+    }
+    for forbidden in ["#import", "#include", "#eval", "#read", "#panic"] {
+        if converted.contains(forbidden) {
+            return Err(format!("translated math contains forbidden directive {forbidden}"));
+        }
+    }
+
+    #[cfg(feature = "embed-compiler")]
+    {
+        let root = typst::syntax::parse_math(&converted);
+        if root.diagnosis().errors {
+            let (errors, _) = root.errors_and_warnings();
+            let detail = errors
+                .into_iter()
+                .map(|e| e.message.to_string())
+                .collect::<Vec<_>>()
+                .join("; ");
+            return Err(format!("invalid translated typst math: {detail}"));
+        }
+    }
+
+    Ok(converted)
+}
+
 fn read_braced_ident(chars: &[char], start: usize) -> Option<(String, usize)> {
     let mut k = start;
     while k < chars.len() && chars[k].is_whitespace() {

@@ -39,6 +39,30 @@ impl Generator<'_> {
                     ));
                 }
                 "inlineMath" => {
+                    #[cfg(feature = "native-mitex")]
+                    if self.math_mode == super::MathMode::NativeMitex {
+                        if let Ok(typst_math) = crate::math::translate_latex_to_typst_math(&inl.latex)
+                        {
+                            self.docs.uses_native_mitex = true;
+                            if let Some(cap) = capture.as_deref_mut() {
+                                cap.uses_native_mitex = true;
+                            }
+                            out.push_str(&format!(
+                                "#math.equation(block: false, $ {typst_math} $);"
+                            ));
+                        } else {
+                            self.bundle.add_warning(
+                                ExportWarningCode::MathDegraded,
+                                "complex inlineMath degraded to monospace text in PDF",
+                                &doc.document_id,
+                            );
+                            out.push_str(&format!(
+                                "#raw({}, block: false);",
+                                typst_string(inl.latex.trim())
+                            ));
+                        }
+                        continue;
+                    }
                     if is_supported_mitex_latex(&inl.latex).is_ok() {
                         self.docs.uses_mitex = true;
                         if let Some(cap) = capture.as_deref_mut() {

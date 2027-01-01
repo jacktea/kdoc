@@ -26,13 +26,15 @@ pub(crate) fn sanitize_doc_filename_part(doc_id: &str) -> String {
     }
 }
 
-fn doc_file_header(uses_mitex: bool, has_base_template: bool) -> String {
+fn doc_file_header(uses_mitex: bool, uses_native_mitex: bool, has_base_template: bool) -> String {
     let mut out = String::new();
     if has_base_template {
         out.push_str("#import \"/template-base.typ\": *\n");
     }
     out.push_str("#import \"/template.typ\": *\n");
-    if uses_mitex {
+    if uses_native_mitex {
+        out.push_str("#import \"/mitex-prelude.typ\": *\n");
+    } else if uses_mitex {
         out.push_str("#import \"@preview/mitex:0.2.7\": mitex, mi\n");
     }
     out.push('\n');
@@ -43,9 +45,10 @@ pub(crate) fn assemble_doc_file_source(
     block_sources: &[String],
     block_meta: &[BlockLineRange],
     doc_uses_mitex: bool,
+    doc_uses_native_mitex: bool,
     has_base_template: bool,
 ) -> (String, Vec<BlockLineRange>) {
-    let header = doc_file_header(doc_uses_mitex, has_base_template);
+    let header = doc_file_header(doc_uses_mitex, doc_uses_native_mitex, has_base_template);
     let mut doc_buf = String::from(&header);
     let mut cur_line = 1 + header.bytes().filter(|&b| b == b'\n').count();
     let mut ranges = Vec::with_capacity(block_sources.len());
@@ -132,6 +135,11 @@ pub fn render_doc_file_with_degraded_blocks(
         .iter()
         .enumerate()
         .any(|(i, m)| !degraded.contains(&i) && m.uses_mitex);
+    let doc_uses_native_mitex = df
+        .block_ranges
+        .iter()
+        .enumerate()
+        .any(|(i, m)| !degraded.contains(&i) && m.uses_native_mitex);
     let mut sources = Vec::with_capacity(df.block_sources.len());
     let mut metas = Vec::with_capacity(df.block_ranges.len());
     for (i, src) in df.block_sources.iter().enumerate() {
@@ -145,12 +153,19 @@ pub fn render_doc_file_with_degraded_blocks(
                 locale,
             ));
             meta.uses_mitex = false;
+            meta.uses_native_mitex = false;
         } else {
             sources.push(src.clone());
         }
         metas.push(meta);
     }
-    assemble_doc_file_source(&sources, &metas, doc_uses_mitex, has_base_template)
+    assemble_doc_file_source(
+        &sources,
+        &metas,
+        doc_uses_mitex,
+        doc_uses_native_mitex,
+        has_base_template,
+    )
 }
 
 fn render_degraded_block_typst(
@@ -199,7 +214,7 @@ pub fn render_degraded_document_plain_text(
     locale: &str,
     has_base_template: bool,
 ) -> String {
-    let mut out = doc_file_header(false, has_base_template);
+    let mut out = doc_file_header(false, false, has_base_template);
     for lbl in &df.declared_labels {
         if !lbl.is_empty() && referenced_labels.contains(lbl) {
             out.push_str(&format!("#metadata(\"blk\") <{lbl}>\n"));

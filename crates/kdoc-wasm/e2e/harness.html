@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <title>kdoc-rs WASM Browser E2E Harness</title>
+  </head>
+  <body>
+    <kdoc-diff id="rt-diff" mode="review" view-mode="split"></kdoc-diff>
+    <script type="module" src="/kdoc-diff-wc.js"></script>
+    <script type="module">
+      import {
+        bindRoundtripToKdocDiff,
+        createKdocCodecsClient,
+      } from "/js/codecsClient.js";
+      import { createKdocTypstClient } from "/js/typstClient.js";
+      import { bytesToBase64 } from "/js/rasterizer.js";
+
+      window.__kdocWasmApi = {
+        bindRoundtripToKdocDiff,
+        createKdocCodecsClient,
+        createKdocTypstClient,
+        bytesToBase64,
+      };
+      window.__kdocWasmReady = true;
+    </script>
+  </body>
+</html>

@@ -1,0 +1,37 @@
+{
+  "name": "@jacktea/kdoc-typst-wasm",
+  "version": "0.1.2",
+  "description": "Lazy-loaded WebAssembly PDF typesetting engine embedding Typst 0.15.1 + native Rust MiTeX (zero bundled CJK fonts).",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "types": "./dist/js/typstIndex.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/js/typstIndex.d.ts",
+      "import": "./dist/js/typstIndex.js"
+    },
+    "./worker": "./dist/js/typst.worker.js",
+    "./wasm": {
+      "types": "./dist/kdoc-typst-wasm/kdoc_typst_wasm.d.ts",
+      "import": "./dist/kdoc-typst-wasm/kdoc_typst_wasm.js"
+    },
+    "./wasm/kdoc_typst_wasm_bg.wasm": "./dist/kdoc-typst-wasm/kdoc_typst_wasm_bg.wasm"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jacktea/kdoc.git",
+    "directory": "crates/kdoc-wasm/typst"
+  }
+}

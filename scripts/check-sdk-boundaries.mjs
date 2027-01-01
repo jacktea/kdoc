@@ -39,6 +39,62 @@ function walkFiles(dir, out = []) {
 
 const EXPECTED_LICENSE = "AGPL-3.0-only";
 
+const WASM_NPM_PACKAGES = [
+  "crates/kdoc-wasm/codecs/package.json",
+  "crates/kdoc-wasm/typst/package.json",
+];
+
+const TOML_LOCKSTEP_MANIFESTS = [
+  { rel: "Cargo.toml", section: "workspace.package" },
+  { rel: "crates/kdoc-py/Cargo.toml", section: "package" },
+  { rel: "crates/kdoc-py/pyproject.toml", section: "project" },
+];
+
+/**
+ * Extracts `version` and `license` string values from a single TOML table.
+ * Handles inline `{ text = "..." }` license declarations used in pyproject.toml.
+ *
+ * @param {string} content
+ * @param {string} sectionName
+ * @returns {{ version: string | null; license: string | null }}
+ */
+function readTomlSectionMetadata(content, sectionName) {
+  let inSection = false;
+  /** @type {string | null} */
+  let version = null;
+  /** @type {string | null} */
+  let license = null;
+
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    const headerMatch = /^\[([^\]]+)\]$/.exec(line);
+    if (headerMatch) {
+      inSection = headerMatch[1].trim() === sectionName;
+      continue;
+    }
+    if (!inSection) continue;
+    const verMatch = /^version\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(line);
+    if (verMatch) {
+      const value = (verMatch[1] ?? verMatch[2] ?? "").trim();
+      version = value !== "" ? value : null;
+      continue;
+    }
+    const licInlineMatch =
+      /^license\s*=\s*\{\s*text\s*=\s*(?:"([^"]*)"|'([^']*)')\s*\}/.exec(line);
+    if (licInlineMatch) {
+      license = licInlineMatch[1] ?? licInlineMatch[2] ?? "";
+      continue;
+    }
+    const licStrMatch = /^license\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(line);
+    if (licStrMatch) {
+      license = licStrMatch[1] ?? licStrMatch[2] ?? "";
+    }
+  }
+
+  return { version, license };
+}
+
 /**
  * Validates SDK package boundaries across root and packages/kdoc-*.
  * @param {string} rootDir
@@ -125,6 +181,59 @@ export function checkSdkBoundaries(rootDir) {
       ) {
         violations.push(
           `${rel}: must not re-export retired EditorDialog component`,
+        );
+      }
+    }
+  }
+
+  if (fs.existsSync(path.join(rootDir, "Cargo.toml"))) {
+    for (const entry of TOML_LOCKSTEP_MANIFESTS) {
+      const fullPath = path.join(rootDir, entry.rel);
+      if (!fs.existsSync(fullPath)) {
+        violations.push(`${entry.rel}: missing companion manifest`);
+        continue;
+      }
+      const { version, license } = readTomlSectionMetadata(
+        fs.readFileSync(fullPath, "utf8"),
+        entry.section,
+      );
+      if (!version) {
+        violations.push(
+          `${entry.rel}: missing or invalid version in [${entry.section}]`,
+        );
+      } else if (rootVersion && version !== rootVersion) {
+        violations.push(
+          `${entry.rel}: version "${version}" does not match root lockstep version "${rootVersion}"`,
+        );
+      }
+      if (license !== EXPECTED_LICENSE) {
+        violations.push(
+          `${entry.rel}: expected license "${EXPECTED_LICENSE}" in [${entry.section}], got "${String(license ?? "")}"`,
+        );
+      }
+    }
+
+    for (const rel of WASM_NPM_PACKAGES) {
+      const fullPath = path.join(rootDir, rel);
+      if (!fs.existsSync(fullPath)) {
+        violations.push(`${rel}: missing companion WASM package.json`);
+        continue;
+      }
+      const pkgJson = JSON.parse(fs.readFileSync(fullPath, "utf8"));
+      const pkgVersion =
+        typeof pkgJson.version === "string" && pkgJson.version.trim() !== ""
+          ? pkgJson.version
+          : null;
+      if (!pkgVersion) {
+        violations.push(`${rel}: missing or invalid version`);
+      } else if (rootVersion && pkgVersion !== rootVersion) {
+        violations.push(
+          `${rel}: version "${pkgVersion}" does not match root lockstep version "${rootVersion}"`,
+        );
+      }
+      if (pkgJson.license !== EXPECTED_LICENSE) {
+        violations.push(
+          `${rel}: expected license "${EXPECTED_LICENSE}", got "${String(pkgJson.license ?? "")}"`,
         );
       }
     }

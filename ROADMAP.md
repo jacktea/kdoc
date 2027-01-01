@@ -4,6 +4,8 @@
 
 GitHub 跟踪总纲：[jacktea/kdoc#7](https://github.com/jacktea/kdoc/issues/7)
 
+> **当前进度（2027-01）**：M1–M4 全部工程子项（`#8`–`#21` 已关闭，`#22` 实现与 CI/发布工作流已就绪）已完成开发与验证；当前仓库 lockstep 版本为 `0.1.2`。
+
 ## 当前基线
 
 - **发布版本**：`v0.0.3`（纯 Go `CGO_ENABLED=0` 文档内核与多格式编解码 + 5 个 `@jacktea/kdoc-*` 自包含 TypeScript/React SDK 包）

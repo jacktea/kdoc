@@ -7,8 +7,13 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+default = ["markdown"]
+markdown = ["dep:kdoc-markdown"]
+
 [dependencies]
 kdoc-core = { path = "../kdoc-core" }
+kdoc-markdown = { path = "../kdoc-markdown", optional = true }
 serde.workspace = true
 serde_json.workspace = true
 yrs.workspace = true
