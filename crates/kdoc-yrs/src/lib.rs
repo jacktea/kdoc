@@ -14,13 +14,17 @@ use std::fmt;
 use kdoc_core::{Issue, PatchError, PermissionViolation};
 
 pub use codec::{
-    any_to_json, apply_update_v1, encode_diff_v1, encode_state_as_update_v1, encode_state_vector,
-    json_to_any, new_kdoc_doc, read_kdoc_from_fragment, read_raw_kdoc_from_fragment,
-    seed_kdoc_fragment, write_kdoc_to_fragment,
+    CodecLimits, MAX_JS_SAFE_CLIENT_ID, any_to_json, apply_update_v1, encode_diff_v1,
+    encode_state_as_update_v1, encode_state_vector, json_to_any, new_kdoc_doc,
+    patch_kdoc_fragment, read_kdoc_from_fragment, read_kdoc_from_fragment_with_limits,
+    read_raw_kdoc_from_fragment, read_raw_kdoc_from_fragment_with_limits, seed_kdoc_fragment,
+    validate_allowed_roots, write_kdoc_to_fragment,
 };
 pub use repair::{
-    SelfHealReport, fnv1a_base36_utf16, heal_illegal_nesting, repair_block_ids,
-    repair_empty_containers, self_heal_fragment,
+    SelfHealReport, fnv1a_base36_utf16, heal_illegal_nesting, heal_illegal_nesting_in_txn,
+    repair_block_ids, repair_block_ids_in_txn, repair_empty_containers,
+    repair_empty_containers_in_txn, self_heal_fragment, self_heal_fragment_checked,
+    self_heal_fragment_in_txn,
 };
 pub use schema::{
     DEFAULT_FRAGMENT_NAME, NodeSpec, is_attrless_mark, is_container_item, is_inline_atom,
@@ -29,12 +33,13 @@ pub use schema::{
     yxml_tag_to_kdoc_type,
 };
 pub use server::{
-    AuthorizedUpdateResult, RemoteUpdateOptions, apply_block_ops_to_doc,
-    apply_remote_update_authorized,
+    AuthorizedUpdateResult, FastUpdateResult, RemoteUpdateOptions, UpdateLimits, ValidationMode,
+    apply_block_ops_authorized, apply_block_ops_to_doc, apply_remote_update_authorized,
+    apply_remote_update_fast, apply_remote_updates_batch_authorized, compact_doc,
 };
 #[cfg(feature = "markdown")]
-pub use server::apply_block_ops_with_markdown_to_doc;
-pub use sync::{BlockOpsBroadcast, CollabSession, SyncStepOutcome};
+pub use server::{apply_block_ops_with_markdown_authorized, apply_block_ops_with_markdown_to_doc};
+pub use sync::{BlockOpsBroadcast, CollabSession, CompactReport, SyncStepOutcome};
 
 /// Errors produced by `kdoc-yrs` codec, validation, patching, and permission gates.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,6 +54,11 @@ pub enum YrsError {
     WireDecode(String),
     /// Structural encoding/decoding mismatch on a Y.XmlFragment node or attribute.
     Encoding(String),
+    /// Input byte size, XML nesting depth, node count, or pending buffer exceeded limits.
+    LimitExceeded(String),
+    /// Remote update arrived out of causal order with missing predecessor clocks
+    /// while pending-update buffering is disabled.
+    PendingUpdateRejected(String),
 }
 
 impl fmt::Display for YrsError {
@@ -75,6 +85,10 @@ impl fmt::Display for YrsError {
             Self::Patch(err) => write!(f, "{err}"),
             Self::WireDecode(msg) => write!(f, "yjs wire decode error: {msg}"),
             Self::Encoding(msg) => write!(f, "kdoc-yrs encoding error: {msg}"),
+            Self::LimitExceeded(msg) => write!(f, "kdoc-yrs limit exceeded: {msg}"),
+            Self::PendingUpdateRejected(msg) => {
+                write!(f, "kdoc-yrs pending update rejected: {msg}")
+            }
         }
     }
 }
