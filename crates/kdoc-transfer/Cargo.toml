@@ -1,0 +1,25 @@
+[package]
+name = "kdoc-transfer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Shared zero-IO, WASM-compatible transfer domain model, block ID inheritance, drawing validator, image fingerprinting, and ZIP-bomb guard for KDoc codecs."
+
+[features]
+default = []
+zip = ["dep:zip"]
+raster-image = ["dep:image"]
+
+[dependencies]
+image = { workspace = true, optional = true }
+imagesize.workspace = true
+kdoc-core = { path = "../kdoc-core" }
+percent-encoding.workspace = true
+quick-xml.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+zip = { workspace = true, optional = true }

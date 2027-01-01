@@ -1,0 +1,35 @@
+[package]
+name = "kdoc-importers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Zero-IO, WASM-compatible Confluence Storage Format, Notion Markdown/ZIP, and OpenAPI 3.x importers for KDoc V1."
+
+[features]
+default = ["confluence", "notion", "notion-archive", "openapi"]
+confluence = ["dep:quick-xml", "dep:html-escape", "dep:regex"]
+notion = ["dep:kdoc-markdown", "dep:percent-encoding", "dep:regex"]
+notion-archive = ["notion", "kdoc-transfer/zip", "dep:zip"]
+openapi = ["dep:yaml-rust2"]
+
+[dependencies]
+html-escape = { workspace = true, optional = true }
+kdoc-core = { path = "../kdoc-core" }
+kdoc-markdown = { path = "../kdoc-markdown", optional = true }
+kdoc-transfer = { path = "../kdoc-transfer" }
+percent-encoding = { workspace = true, optional = true }
+quick-xml = { workspace = true, optional = true }
+regex = { workspace = true, optional = true }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+yaml-rust2 = { workspace = true, optional = true }
+zip = { workspace = true, optional = true }
+
+[dev-dependencies]
+kdoc-docx = { path = "../kdoc-docx" }
+kdoc-epub = { path = "../kdoc-epub" }
+kdoc-markdown = { path = "../kdoc-markdown" }
+kdoc-typst = { path = "../kdoc-typst" }

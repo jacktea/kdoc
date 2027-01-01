@@ -1,0 +1,14 @@
+[package]
+name = "kdoc-yrs"
+description = "Yjs v13 / y-prosemirror wire-compatible KDoc V1 codec, deterministic CRDT self-healing, and fail-closed server permission gate"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+kdoc-core = { path = "../kdoc-core" }
+serde.workspace = true
+serde_json.workspace = true
+yrs.workspace = true

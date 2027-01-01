@@ -1,0 +1,22 @@
+[package]
+name = "kdoc-epub"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Zero-IO, WASM-compatible EPUB 3.3 (+ EPUB 2 NCX) book generator and LaTeX-to-MathML converter for KDoc ExportBundle."
+
+[features]
+default = ["webp-transcode"]
+webp-transcode = ["kdoc-transfer/raster-image"]
+
+[dependencies]
+kdoc-transfer = { path = "../kdoc-transfer", features = ["zip"] }
+percent-encoding.workspace = true
+serde_json.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+kdoc-core = { path = "../kdoc-core" }
+quick-xml.workspace = true

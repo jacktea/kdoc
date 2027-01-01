@@ -23,6 +23,7 @@
     "test:go": "node scripts/run-with-env.mjs GOTOOLCHAIN=local CGO_ENABLED=0 -- go vet ./... && node scripts/run-with-env.mjs GOTOOLCHAIN=local CGO_ENABLED=0 -- go test -count=1 ./...",
     "test:ts": "pnpm -r --filter \"./packages/*\" run test",
     "test:contracts": "node scripts/run-with-env.mjs GOTOOLCHAIN=local CGO_ENABLED=0 -- node --test scripts/kdoc-contract.test.mjs scripts/kdoc-validator.test.mjs scripts/kdoc-migration.test.mjs scripts/kdoc-symmetry.test.mjs scripts/package-contract.test.mjs",
+    "test:rs": "node scripts/run-with-env.mjs GOTOOLCHAIN=local CGO_ENABLED=0 -- cargo test --workspace --all-features --locked",
     "test:e2e": "playwright test",
     "test:e2e:smoke": "playwright test --grep @smoke",
     "test:e2e:update-snapshots": "playwright test --update-snapshots",
