@@ -440,11 +440,13 @@ impl<W: Write + Seek> StreamWriter<W> {
             match n.kind {
                 SpaceNodeKind::Folder => self.folder_count += 1,
                 SpaceNodeKind::Document => {
-                    self.space_doc_ids.insert(n.original_id.clone());
-                    self.space_doc_kinds.insert(
-                        n.original_id.clone(),
-                        n.document_kind.unwrap_or(DocumentKind::Kdoc),
-                    );
+                    if let Some(doc_id) = n.document_id.as_deref() {
+                        self.space_doc_ids.insert(doc_id.to_string());
+                        self.space_doc_kinds.insert(
+                            doc_id.to_string(),
+                            n.document_kind.unwrap_or(DocumentKind::Kdoc),
+                        );
+                    }
                 }
             }
         }
@@ -696,6 +698,10 @@ impl<W: Write + Seek> StreamWriter<W> {
                 "resources/files.json already written",
             ));
         }
+        if files.is_empty() {
+            self.wrote_files = true;
+            return Ok(());
+        }
         for (idx, f) in files.iter().enumerate() {
             if self.doc_kinds.get(&f.document_id).copied() != Some(DocumentKind::File) {
                 return Err(PackageError::new(
@@ -744,6 +750,10 @@ impl<W: Write + Seek> StreamWriter<W> {
                 "resources/boards.json",
                 "resources/boards.json already written",
             ));
+        }
+        if boards.is_empty() {
+            self.wrote_boards = true;
+            return Ok(());
         }
         for (idx, b) in boards.iter().enumerate() {
             if self.doc_kinds.get(&b.document_id).copied() != Some(DocumentKind::Board) {

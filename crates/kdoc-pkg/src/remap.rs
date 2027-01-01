@@ -327,7 +327,7 @@ impl RemapState<'_> {
                             "snippetId".to_string(),
                             Value::String(mapped.snippet_id.clone()),
                         );
-                        attrs.insert("revision".to_string(), json!(mapped.revision as f64));
+                        attrs.insert("revision".to_string(), json!(mapped.revision));
                     }
                     out.push(Value::Object(blk));
                     continue;
@@ -420,7 +420,7 @@ impl RemapState<'_> {
                                 "drawingId".to_string(),
                                 Value::String(mapped.drawing_id.clone()),
                             );
-                            attrs.insert("version".to_string(), json!(mapped.version as f64));
+                            attrs.insert("version".to_string(), json!(mapped.version));
                         }
                     }
                 }
@@ -469,19 +469,26 @@ impl RemapState<'_> {
                 _ => {}
             }
 
-            if let Some(Value::Array(content)) = blk.remove("content") {
-                let next_content = if is_inline_carrier_block(&node_type) {
-                    self.remap_inlines(content, occ_remap.as_deref_mut())
-                } else {
-                    self.remap_block_list(
-                        content,
-                        &node_type,
-                        reassign_block_ids,
-                        expansion_depth,
-                        occ_remap.as_deref_mut(),
-                    )?
-                };
-                blk.insert("content".to_string(), Value::Array(next_content));
+            if let Some(raw_content) = blk.remove("content") {
+                match raw_content {
+                    Value::Array(content) => {
+                        let next_content = if is_inline_carrier_block(&node_type) {
+                            self.remap_inlines(content, occ_remap.as_deref_mut())
+                        } else {
+                            self.remap_block_list(
+                                content,
+                                &node_type,
+                                reassign_block_ids,
+                                expansion_depth,
+                                occ_remap.as_deref_mut(),
+                            )?
+                        };
+                        blk.insert("content".to_string(), Value::Array(next_content));
+                    }
+                    other => {
+                        blk.insert("content".to_string(), other);
+                    }
+                }
             }
             out.push(Value::Object(blk));
         }
@@ -529,80 +536,94 @@ impl RemapState<'_> {
             }
 
             if node_type == "text"
-                && let Some(Value::Array(raw_marks)) = node.remove("marks")
+                && let Some(raw_marks_val) = node.remove("marks")
             {
-                let mut kept: Vec<Value> = Vec::with_capacity(raw_marks.len());
-                for mark_val in raw_marks {
-                    let Value::Object(mut mark) = mark_val else {
-                        kept.push(mark_val);
-                        continue;
-                    };
-                    if mark.get("type").and_then(Value::as_str) != Some("documentLink") {
-                        kept.push(Value::Object(mark));
-                        continue;
-                    }
-                    let did = mark
-                        .get("attrs")
-                        .and_then(Value::as_object)
-                        .and_then(|a| a.get("documentId"))
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_string();
-                    let occ_id = mark
-                        .get("attrs")
-                        .and_then(Value::as_object)
-                        .and_then(|a| a.get("occurrenceId"))
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_string();
+                match raw_marks_val {
+                    Value::Array(raw_marks) if !raw_marks.is_empty() => {
+                        let mut kept: Vec<Value> = Vec::with_capacity(raw_marks.len());
+                        for mark_val in raw_marks {
+                            let Value::Object(mut mark) = mark_val else {
+                                kept.push(mark_val);
+                                continue;
+                            };
+                            if mark.get("type").and_then(Value::as_str) != Some("documentLink") {
+                                kept.push(Value::Object(mark));
+                                continue;
+                            }
+                            let did = mark
+                                .get("attrs")
+                                .and_then(Value::as_object)
+                                .and_then(|a| a.get("documentId"))
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_string();
+                            let occ_id = mark
+                                .get("attrs")
+                                .and_then(Value::as_object)
+                                .and_then(|a| a.get("occurrenceId"))
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_string();
 
-                    if let Some(mapped) = self.opts.document_id_map.get(&did)
-                        && !mapped.is_empty()
-                    {
-                        let next_occ = if !occ_id.is_empty() {
-                            occ_remap
-                                .as_deref_mut()
-                                .map(|m| self.reassign_occurrence(m, &occ_id))
-                        } else {
-                            None
-                        };
-                        if let Some(Value::Object(attrs)) = mark.get_mut("attrs") {
-                            attrs.insert(
-                                "documentId".to_string(),
-                                Value::String(mapped.clone()),
-                            );
-                            if let Some(new_occ) = next_occ {
-                                attrs.insert("occurrenceId".to_string(), Value::String(new_occ));
+                            if let Some(mapped) = self.opts.document_id_map.get(&did)
+                                && !mapped.is_empty()
+                            {
+                                let next_occ = if !occ_id.is_empty() {
+                                    occ_remap
+                                        .as_deref_mut()
+                                        .map(|m| self.reassign_occurrence(m, &occ_id))
+                                } else {
+                                    None
+                                };
+                                if let Some(Value::Object(attrs)) = mark.get_mut("attrs") {
+                                    attrs.insert(
+                                        "documentId".to_string(),
+                                        Value::String(mapped.clone()),
+                                    );
+                                    if let Some(new_occ) = next_occ {
+                                        attrs.insert(
+                                            "occurrenceId".to_string(),
+                                            Value::String(new_occ),
+                                        );
+                                    }
+                                }
+                                kept.push(Value::Object(mark));
+                            } else if self.opts.readable_external_doc_ids.contains(&did) {
+                                let next_occ = if !occ_id.is_empty() {
+                                    occ_remap
+                                        .as_deref_mut()
+                                        .map(|m| self.reassign_occurrence(m, &occ_id))
+                                } else {
+                                    None
+                                };
+                                if let Some(new_occ) = next_occ
+                                    && let Some(Value::Object(attrs)) = mark.get_mut("attrs")
+                                {
+                                    attrs.insert(
+                                        "occurrenceId".to_string(),
+                                        Value::String(new_occ),
+                                    );
+                                }
+                                kept.push(Value::Object(mark));
+                            } else {
+                                let dedup_key =
+                                    if !occ_id.is_empty() { occ_id } else { did.clone() };
+                                if self.seen_dangling.insert(dedup_key) {
+                                    self.res.flattened_links += 1;
+                                    self.warn(
+                                        ImportWarningCode::DanglingDocumentLinkFlattened,
+                                        format!("Flattened dangling documentLink to {did:?}"),
+                                    );
+                                }
                             }
                         }
-                        kept.push(Value::Object(mark));
-                    } else if self.opts.readable_external_doc_ids.contains(&did) {
-                        let next_occ = if !occ_id.is_empty() {
-                            occ_remap
-                                .as_deref_mut()
-                                .map(|m| self.reassign_occurrence(m, &occ_id))
-                        } else {
-                            None
-                        };
-                        if let Some(new_occ) = next_occ
-                            && let Some(Value::Object(attrs)) = mark.get_mut("attrs")
-                        {
-                            attrs.insert("occurrenceId".to_string(), Value::String(new_occ));
-                        }
-                        kept.push(Value::Object(mark));
-                    } else {
-                        let dedup_key = if !occ_id.is_empty() { occ_id } else { did.clone() };
-                        if self.seen_dangling.insert(dedup_key) {
-                            self.res.flattened_links += 1;
-                            self.warn(
-                                ImportWarningCode::DanglingDocumentLinkFlattened,
-                                format!("Flattened dangling documentLink to {did:?}"),
-                            );
+                        if !kept.is_empty() {
+                            node.insert("marks".to_string(), Value::Array(kept));
                         }
                     }
-                }
-                if !kept.is_empty() {
-                    node.insert("marks".to_string(), Value::Array(kept));
+                    other => {
+                        node.insert("marks".to_string(), other);
+                    }
                 }
             }
             out.push(Value::Object(node));
@@ -651,6 +672,7 @@ pub fn remap_kdoc_body(
     if let Some(obj) = cloned.as_object_mut() {
         obj.insert("content".to_string(), Value::Array(remapped_blocks));
     }
+    normalize_kdoc_arrays(&mut cloned);
 
     let validator = Validator::formal();
     let mut validation = validator.validate(&cloned);

@@ -107,9 +107,11 @@ fn inspect_references_and_in_package_remap() {
     assert_eq!(links["occ_1"].block_id, "blk_9");
     assert_eq!(remapped["content"][1]["attrs"]["assetId"], "ast_new");
     assert_eq!(remapped["content"][2]["attrs"]["drawingId"], "drw_new");
-    assert_eq!(remapped["content"][2]["attrs"]["version"], 5.0);
+    assert_eq!(remapped["content"][2]["attrs"]["version"], 5);
     assert_eq!(remapped["content"][3]["attrs"]["snippetId"], "sn_new");
-    assert_eq!(remapped["content"][3]["attrs"]["revision"], 7.0);
+    assert_eq!(remapped["content"][3]["attrs"]["revision"], 7);
+    assert_eq!(remapped["content"][2]["attrs"]["version"].to_string(), "5");
+    assert_eq!(remapped["content"][3]["attrs"]["revision"].to_string(), "7");
     assert_eq!(remapped["content"][4]["attrs"]["documentId"], "new_doc");
 
     let mut sp = SpaceMetadata {

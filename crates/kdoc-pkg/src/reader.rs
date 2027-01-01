@@ -673,26 +673,27 @@ pub fn open_archive<R: Read + Seek>(
             match n.kind {
                 SpaceNodeKind::Folder => folder_count += 1,
                 SpaceNodeKind::Document => {
-                    space_doc_ids.insert(n.original_id.as_str());
-                    let Some(&doc_kind) = doc_kinds.get(&n.original_id) else {
-                        return Err(PackageError::new(
-                            ErrorCode::InvalidStructure,
-                            "space.json",
-                            format!("space node references missing document {:?}", n.original_id),
-                        ));
-                    };
-                    let space_kind = n.document_kind.unwrap_or(DocumentKind::Kdoc);
-                    if space_kind != doc_kind {
-                        return Err(PackageError::new(
-                            ErrorCode::ValidationFailed,
-                            "space.json",
-                            format!(
-                                "space node documentKind {:?} does not match document {:?} kind {:?}",
-                                space_kind.as_str(),
-                                n.original_id,
-                                doc_kind.as_str()
-                            ),
-                        ));
+                    if let Some(doc_id) = n.document_id.as_deref() {
+                        space_doc_ids.insert(doc_id);
+                        let Some(&doc_kind) = doc_kinds.get(doc_id) else {
+                            return Err(PackageError::new(
+                                ErrorCode::InvalidStructure,
+                                "space.json",
+                                format!("space node references missing document {doc_id:?}"),
+                            ));
+                        };
+                        let space_kind = n.document_kind.unwrap_or(DocumentKind::Kdoc);
+                        if space_kind != doc_kind {
+                            return Err(PackageError::new(
+                                ErrorCode::ValidationFailed,
+                                "space.json",
+                                format!(
+                                    "space node documentKind {:?} does not match document {doc_id:?} kind {:?}",
+                                    space_kind.as_str(),
+                                    doc_kind.as_str()
+                                ),
+                            ));
+                        }
                     }
                 }
             }

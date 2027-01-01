@@ -784,6 +784,49 @@ fn v2_mixed_space_and_100mib_streaming_boundary() {
     let _ = fs::remove_file(&path_100m);
 
     // 100 MiB + 1 must fail at write time.
+    let mut sw = StreamWriter::new(
+        Cursor::new(Vec::new()),
+        WriterConfig::new(
+            PackageKind::Document,
+            PackageScope::Document,
+            PackageContentMode::WorkingCopy,
+        ),
+    )
+    .unwrap();
+    sw.write_document(&DocumentMetadata {
+        original_id: "doc_empty_v2".to_string(),
+        document_kind: None,
+        description: String::new(),
+        slug: None,
+        review_date: None,
+        expiration_date: None,
+        owner_user_id: None,
+        created_at: None,
+        updated_at: None,
+    })
+    .unwrap();
+    sw.write_variant(
+        "doc_empty_v2",
+        &Variant {
+            locale: "en-US".to_string(),
+            title: "Empty V2 Lists".to_string(),
+            audience: "Internal".to_string(),
+            source_state: PackageContentMode::WorkingCopy,
+            source_revision_no: None,
+            body: minimal_kdoc("ev2", "still v1"),
+        },
+    )
+    .unwrap();
+    sw.write_files(&[]).expect("empty files slice skipped");
+    sw.write_boards(&[]).expect("empty boards slice skipped");
+    let (empty_cur, empty_m) = sw.close().expect("close v1 after empty files/boards");
+    assert_eq!(empty_m.format_version, FORMAT_VERSION_V1);
+    assert!(empty_m
+        .files
+        .iter()
+        .all(|f| f.path != "resources/files.json" && f.path != "resources/boards.json"));
+    assert!(open_archive_bytes(empty_cur.into_inner(), None).is_ok());
+
     let mut sw_over = StreamWriter::new(
         Cursor::new(Vec::new()),
         WriterConfig::new(
