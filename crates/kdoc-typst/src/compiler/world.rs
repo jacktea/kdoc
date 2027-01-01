@@ -49,12 +49,9 @@ impl FontCollection {
         fc
     }
 
-    /// Parses all font faces in a `.ttf`, `.otf`, or `.ttc` buffer and appends them.
-    /// Returns the number of loaded faces.
-    pub fn push_font_bytes(&mut self, bytes: Vec<u8>) -> usize {
+    fn push_font_data(&mut self, data: Bytes) -> usize {
         let mut book = FontBook::from_infos(self.fonts.iter().map(|f| f.info().clone()));
         let mut added = 0usize;
-        let data = Bytes::new(bytes);
         for font in Font::iter(data) {
             book.push(font.info().clone());
             self.fonts.push(font);
@@ -66,20 +63,15 @@ impl FontCollection {
         added
     }
 
+    /// Parses all font faces in a `.ttf`, `.otf`, or `.ttc` buffer and appends them.
+    /// Returns the number of loaded faces.
+    pub fn push_font_bytes(&mut self, bytes: Vec<u8>) -> usize {
+        self.push_font_data(Bytes::new(bytes))
+    }
+
     /// Parses all font faces from a static slice without copying bytes.
     pub fn push_font_slice(&mut self, bytes: &'static [u8]) -> usize {
-        let mut book = FontBook::from_infos(self.fonts.iter().map(|f| f.info().clone()));
-        let mut added = 0usize;
-        let data = Bytes::new(bytes);
-        for font in Font::iter(data) {
-            book.push(font.info().clone());
-            self.fonts.push(font);
-            added += 1;
-        }
-        if added > 0 {
-            self.book = LazyHash::new(book);
-        }
-        added
+        self.push_font_data(Bytes::new(bytes))
     }
 
     /// Loads all `.ttf`, `.otf`, `.ttc`, `.otc` font files found under `dirs`.

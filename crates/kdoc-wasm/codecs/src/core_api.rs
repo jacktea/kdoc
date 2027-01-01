@@ -177,8 +177,6 @@ fn dedup_push_task(tasks: &mut Vec<RasterTask>, seen: &mut HashSet<String>, task
 #[serde(rename_all = "camelCase")]
 pub struct DfpkgPackInput {
     #[serde(default)]
-    pub format_version: u32,
-    #[serde(default)]
     pub kind: Option<PackageKind>,
     #[serde(default)]
     pub scope: Option<PackageScope>,

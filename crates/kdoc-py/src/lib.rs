@@ -24,13 +24,13 @@ use serde_json::json;
 use convert::{json_to_py, parse_doc_arg};
 
 #[pyfunction]
-#[pyo3(signature = (doc, mode = "formal"))]
+#[pyo3(signature = (doc, mode = "authoring"))]
 fn validate(py: Python<'_>, doc: &Bound<'_, PyAny>, mode: &str) -> PyResult<PyObject> {
     let val = parse_doc_arg(doc)?;
     let v = Validator::formal();
     let res = match mode.trim().to_ascii_lowercase().as_str() {
-        "formal" | "authoring" => v.validate(&val),
-        "integrity" | "storage" => v.validate_integrity(&val),
+        "authoring" | "formal" => v.validate(&val),
+        "integrity" => v.validate_integrity(&val),
         "structural" => {
             let issues = v.validate_structure(&val);
             let verdict = if issues.is_empty() {
@@ -42,7 +42,7 @@ fn validate(py: Python<'_>, doc: &Bound<'_, PyAny>, mode: &str) -> PyResult<PyOb
         }
         other => {
             return Err(PyValueError::new_err(format!(
-                "unknown validation mode {other:?}; expected 'formal'/'authoring', 'integrity', or 'structural'"
+                "unknown validation mode {other:?}; expected 'authoring', 'integrity', or 'structural'"
             )));
         }
     };

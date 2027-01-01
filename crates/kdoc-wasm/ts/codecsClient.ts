@@ -231,7 +231,5 @@ export function bindRoundtripToKdocDiff(
   diffElement.base = result.kdocDiff.base;
   diffElement.left = result.kdocDiff.left;
   diffElement.right = result.kdocDiff.right;
-  if (result.kdocDiff.readonlyBlockIds.length > 0) {
-    diffElement.readonlyBlockIds = result.kdocDiff.readonlyBlockIds;
-  }
+  diffElement.readonlyBlockIds = result.kdocDiff.readonlyBlockIds;
 }

@@ -17,7 +17,10 @@ class TestKdocRs(unittest.TestCase):
         parsed = kdoc_rs.parse_markdown(md, file_name="arch.md")
         doc = parsed["document"]
         self.assertEqual(kdoc_rs.validate(doc)["verdict"], "valid")
+        self.assertEqual(kdoc_rs.validate(doc, mode="authoring")["verdict"], "valid")
         self.assertEqual(kdoc_rs.validate(json.dumps(doc), mode="integrity")["verdict"], "valid")
+        with self.assertRaises(ValueError):
+            kdoc_rs.validate(doc, mode="storage")
 
         rendered = kdoc_rs.render_markdown(doc)
         self.assertIn("架构概述", rendered)
