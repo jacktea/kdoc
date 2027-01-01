@@ -176,7 +176,7 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
 name = "kdoc-core"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "regex",
  "serde",
@@ -185,7 +185,7 @@ dependencies = [
 
 [[package]]
 name = "kdoc-docx"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "imagesize",
  "kdoc-core",
@@ -201,7 +201,7 @@ dependencies = [
 
 [[package]]
 name = "kdoc-markdown"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "html-escape",
  "kdoc-core",
@@ -218,7 +218,7 @@ dependencies = [
 
 [[package]]
 name = "kdoc-pkg"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "kdoc-core",
  "kdoc-transfer",
@@ -231,7 +231,7 @@ dependencies = [
 
 [[package]]
 name = "kdoc-py"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "kdoc-core",
  "kdoc-docx",
@@ -245,7 +245,7 @@ dependencies = [
 
 [[package]]
 name = "kdoc-reqif"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "imagesize",
  "kdoc-core",
@@ -259,7 +259,7 @@ dependencies = [
 
 [[package]]
 name = "kdoc-transfer"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "imagesize",
  "kdoc-core",
