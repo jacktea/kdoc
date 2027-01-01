@@ -104,7 +104,9 @@ class TestKdocRs(unittest.TestCase):
         self.assertEqual(len(parsed_reqif["objects"]), 1)
 
     def test_extract_index_and_rag_chunking_with_custom_counter(self) -> None:
-        fixture = json.loads((REPO_ROOT / "schema/kdoc/fixtures/rich-document.json").read_text())
+        fixture = json.loads(
+            (REPO_ROOT / "schema/kdoc/fixtures/rich-document.json").read_text(encoding="utf-8")
+        )
         idx = kdoc_rs.extract_index(fixture)
         self.assertTrue(idx["plain_text"])
         self.assertTrue(idx["blocks"])
