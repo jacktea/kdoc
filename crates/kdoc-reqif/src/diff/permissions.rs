@@ -3,8 +3,11 @@
 use std::collections::{HashMap, HashSet};
 
 use kdoc_core::permissions::{
-    BlockPermissionConfig, PermissionViolation as CorePermissionViolation,
-    ValidatePermissionOptions, validate_block_permission_changes,
+    BlockPermissionConfig, ValidatePermissionOptions, validate_block_permission_changes,
+};
+use kdoc_transfer::roundtrip::{
+    assign_fresh_section_ids, collect_all_doc_ids, convert_core_permission_violations,
+    first_non_empty, is_section_pinned_in_scopes, nullable_id,
 };
 use kdoc_transfer::{
     BlockIdAllocator, InheritBlockIdOptions, inherit_block_ids_with_options,
@@ -26,35 +29,18 @@ pub struct ApplyOptions<'a> {
 }
 
 pub(crate) fn is_section_pinned(snap: Option<&ReqIFExportSnapshot>, meta: &SectionMeta) -> bool {
-    if meta.include_mode == IncludeMode::Pinned {
-        return true;
+    match snap {
+        Some(s) => is_section_pinned_in_scopes(
+            meta,
+            if meta.source_id.is_empty() {
+                None
+            } else {
+                s.source_scopes.get(&meta.source_id)
+            },
+            s.source_scopes.values(),
+        ),
+        None => is_section_pinned_in_scopes(meta, None, std::iter::empty()),
     }
-    let Some(s) = snap else {
-        return false;
-    };
-    if !meta.source_id.is_empty()
-        && let Some(src) = s.source_scopes.get(&meta.source_id)
-        && src.include_mode == IncludeMode::Pinned
-    {
-        return true;
-    }
-    if !meta.source_spec_id.is_empty() && !s.source_scopes.is_empty() {
-        let mut saw_pinned = false;
-        let mut saw_writable = false;
-        for src in s.source_scopes.values() {
-            if src.spec_id == meta.source_spec_id {
-                if src.include_mode == IncludeMode::Pinned {
-                    saw_pinned = true;
-                } else {
-                    saw_writable = true;
-                }
-            }
-        }
-        if saw_pinned && !saw_writable {
-            return true;
-        }
-    }
-    false
 }
 
 pub(crate) fn is_object_pinned(
@@ -105,43 +91,6 @@ fn item_is_pinned(
         return true;
     }
     is_object_pinned(Some(s), &it.base_object_id, &it.base_section_id)
-}
-
-fn collect_all_doc_ids(doc: &Value) -> HashSet<String> {
-    let mut used = HashSet::new();
-    fn walk(node: &Value, used: &mut HashSet<String>) {
-        match node {
-            Value::Object(map) => {
-                if let Some(id) = map.get("id").and_then(Value::as_str)
-                    && !id.is_empty()
-                {
-                    used.insert(id.to_string());
-                }
-                if let Some(ch) = map.get("content") {
-                    walk(ch, used);
-                }
-            }
-            Value::Array(arr) => {
-                for c in arr {
-                    walk(c, used);
-                }
-            }
-            _ => {}
-        }
-    }
-    walk(doc, &mut used);
-    used
-}
-
-fn convert_violations(in_v: Vec<CorePermissionViolation>) -> Vec<PermissionViolation> {
-    in_v.into_iter()
-        .map(|v| PermissionViolation {
-            block_id: v.block_id,
-            code: v.code,
-            path: v.path,
-            message: v.message,
-        })
-        .collect()
 }
 
 pub(crate) fn apply_reqif_permission_pre_checks(
@@ -195,7 +144,7 @@ pub(crate) fn apply_reqif_permission_pre_checks(
                 );
                 if !res.ok {
                     it.default_selected = false;
-                    it.permission_violations = convert_violations(res.violations);
+                    it.permission_violations = convert_core_permission_violations(res.violations);
                 }
             }
             Err(err) => {
@@ -299,7 +248,7 @@ pub fn build_and_validate_next_document(
                     out.item_results.push(ApplyItemResult {
                         item_id: dec.item_id.clone(),
                         accepted: false,
-                        violations: convert_violations(res.violations),
+                        violations: convert_core_permission_violations(res.violations),
                     });
                 } else {
                     out.item_results.push(ApplyItemResult {
@@ -350,7 +299,7 @@ pub fn build_and_validate_next_document(
     );
     if !final_check.ok {
         out.ok = false;
-        out.final_violations = convert_violations(final_check.violations);
+        out.final_violations = convert_core_permission_violations(final_check.violations);
     }
     out.final_next_doc = Some(final_doc);
     Ok(out)
@@ -478,31 +427,5 @@ fn apply_item_mutation(
             Ok(())
         }
         _ => Ok(()),
-    }
-}
-
-fn assign_fresh_section_ids(node: &mut Value, alloc: &mut BlockIdAllocator) {
-    let Some(obj) = node.as_object_mut() else {
-        return;
-    };
-    if obj.get("id").and_then(Value::as_str).is_some() {
-        obj.insert("id".to_string(), Value::String(alloc.next_block_id()));
-    }
-    if let Some(children) = obj.get_mut("content").and_then(Value::as_array_mut) {
-        for cm in children {
-            assign_fresh_section_ids(cm, alloc);
-        }
-    }
-}
-
-fn first_non_empty<'a>(a: &'a str, b: &'a str) -> &'a str {
-    if !a.trim().is_empty() { a } else { b }
-}
-
-fn nullable_id(id: &str) -> Option<String> {
-    if id.trim().is_empty() {
-        None
-    } else {
-        Some(id.to_string())
     }
 }

@@ -16,6 +16,7 @@ pub use kdoc_transfer::roundtrip::{
     FingerprintSource, ImportReportSummary, IncludeMode, MatchMethod, PROTOCOL_VERSION,
     PermissionViolation, RoleKind, SectionMeta, SourceScope,
 };
+use kdoc_transfer::roundtrip::{is_zero_f64, is_zero_i64, is_zero_usize};
 pub use permissions::{ApplyOptions, build_and_validate_next_document};
 
 use crate::model::DatatypeKind;
@@ -185,16 +186,4 @@ pub struct RoundTripImportReport {
     pub summary: ImportReportSummary,
     #[serde(skip)]
     pub(crate) snapshot: Option<ReqIFExportSnapshot>,
-}
-
-fn is_zero_i64(v: &i64) -> bool {
-    *v == 0
-}
-
-fn is_zero_usize(v: &usize) -> bool {
-    *v == 0
-}
-
-fn is_zero_f64(v: &f64) -> bool {
-    *v == 0.0
 }

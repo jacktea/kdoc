@@ -68,8 +68,11 @@ pub use roundtrip::{
     ApplyAction, ApplyDecision, ApplyItemResult, ApplyValidationResult, AssetFingerprint,
     BlockDiffSummary, CODE_PINNED_SOURCE_READONLY, ChangeKind, CommentDelta, ExportScopeFilter,
     FingerprintSource, ImportReportSummary, IncludeMode, MatchMethod, PROTOCOL_VERSION,
-    PermissionViolation, RoleKind, SectionMeta, SourceScope, compute_asset_fingerprint,
-    dhash_distance, match_asset_fingerprint, match_asset_fingerprint_with_dim_delta,
+    PermissionViolation, RoleKind, SectionMeta, SourceScope, assign_fresh_section_ids,
+    collect_all_doc_ids, compute_asset_fingerprint, convert_core_permission_violations,
+    dhash_distance, first_non_empty, is_section_pinned_in_scopes, is_zero_f64, is_zero_i32,
+    is_zero_i64, is_zero_usize, match_asset_fingerprint, match_asset_fingerprint_with_dim_delta,
+    nullable_id,
 };
 pub use types::{
     ArchiveImportPreview, ContentMode, CoverImageMode, EpubOptions, ExportWarning,

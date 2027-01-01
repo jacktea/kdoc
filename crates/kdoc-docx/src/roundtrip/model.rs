@@ -16,6 +16,7 @@ pub use kdoc_transfer::roundtrip::{
     IncludeMode, MatchMethod, PROTOCOL_VERSION, PermissionViolation, RoleKind, SectionMeta,
     SourceScope,
 };
+use kdoc_transfer::roundtrip::{is_zero_f64, is_zero_i64};
 
 pub const STYLE_ID_REQ_TITLE: &str = "DFReqTitle";
 pub const STYLE_ID_READONLY_HINT: &str = "DFReadonlyHint";
@@ -214,12 +215,4 @@ pub struct ImportReport {
     pub summary: ImportReportSummary,
     #[serde(skip)]
     pub(crate) snapshot: Option<ExportSnapshot>,
-}
-
-fn is_zero_i64(v: &i64) -> bool {
-    *v == 0
-}
-
-fn is_zero_f64(v: &f64) -> bool {
-    *v == 0.0
 }

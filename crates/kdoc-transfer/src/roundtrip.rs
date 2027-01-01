@@ -4,8 +4,9 @@
 //! perceptual dHash matching stay identical while each format keeps its own
 //! `ExportSnapshot` (matching Go `cmd/kdoc` `DisallowUnknownFields`).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
+use kdoc_core::permissions::PermissionViolation as CorePermissionViolation;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -14,7 +15,7 @@ use crate::imgfp::{
     ImageRasterizer, compute_dhash_v1_premultiplied_rgba, dhash_hamming_distance, format_dhash,
     parse_dhash, within_decode_limits,
 };
-use crate::import_model::{sha256_hex, sniff_import_image_media_type};
+use crate::import_model::{BlockIdAllocator, sha256_hex, sniff_import_image_media_type};
 
 pub const PROTOCOL_VERSION: i32 = 1;
 pub const CODE_PINNED_SOURCE_READONLY: &str = "pinned_source_readonly";
@@ -552,10 +553,244 @@ fn check_dims(w1: i32, h1: i32, w2: i32, h2: i32, max_dim_delta: i32) -> Option<
     Some(penalty)
 }
 
-fn is_zero_i32(v: &i32) -> bool {
+/// Returns `true` when `meta` is pinned directly, via `direct_scope`, or because
+/// every scope matching `meta.source_spec_id` is pinned.
+pub fn is_section_pinned_in_scopes<'a, I>(
+    meta: &SectionMeta,
+    direct_scope: Option<&SourceScope>,
+    all_scopes: I,
+) -> bool
+where
+    I: IntoIterator<Item = &'a SourceScope>,
+{
+    if meta.include_mode == IncludeMode::Pinned {
+        return true;
+    }
+    if direct_scope.is_some_and(|src| src.include_mode == IncludeMode::Pinned) {
+        return true;
+    }
+    if !meta.source_spec_id.is_empty() {
+        let mut saw_pinned = false;
+        let mut saw_writable = false;
+        for src in all_scopes {
+            if src.spec_id == meta.source_spec_id {
+                if src.include_mode == IncludeMode::Pinned {
+                    saw_pinned = true;
+                } else {
+                    saw_writable = true;
+                }
+            }
+        }
+        if saw_pinned && !saw_writable {
+            return true;
+        }
+    }
+    false
+}
+
+/// Collects every non-empty string `"id"` inside `doc`'s object/content tree.
+pub fn collect_all_doc_ids(doc: &Value) -> HashSet<String> {
+    let mut used = HashSet::new();
+    fn walk(node: &Value, used: &mut HashSet<String>) {
+        match node {
+            Value::Object(map) => {
+                if let Some(id) = map.get("id").and_then(Value::as_str)
+                    && !id.is_empty()
+                {
+                    used.insert(id.to_string());
+                }
+                if let Some(ch) = map.get("content") {
+                    walk(ch, used);
+                }
+            }
+            Value::Array(arr) => {
+                for c in arr {
+                    walk(c, used);
+                }
+            }
+            _ => {}
+        }
+    }
+    walk(doc, &mut used);
+    used
+}
+
+/// Converts `kdoc_core::permissions::PermissionViolation` records into the
+/// shared round-trip `PermissionViolation` wire format.
+pub fn convert_core_permission_violations(
+    in_v: Vec<CorePermissionViolation>,
+) -> Vec<PermissionViolation> {
+    in_v.into_iter()
+        .map(|v| PermissionViolation {
+            block_id: v.block_id,
+            code: v.code,
+            path: v.path,
+            message: v.message,
+        })
+        .collect()
+}
+
+/// Assigns fresh unique block IDs to `node` and every nested object in `"content"`
+/// that already carries a string `"id"`.
+pub fn assign_fresh_section_ids(node: &mut Value, alloc: &mut BlockIdAllocator) {
+    let Some(obj) = node.as_object_mut() else {
+        return;
+    };
+    if obj.get("id").and_then(Value::as_str).is_some() {
+        obj.insert("id".to_string(), Value::String(alloc.next_block_id()));
+    }
+    if let Some(children) = obj.get_mut("content").and_then(Value::as_array_mut) {
+        for cm in children {
+            assign_fresh_section_ids(cm, alloc);
+        }
+    }
+}
+
+/// Returns `a` when non-blank after trimming, otherwise `b`.
+pub fn first_non_empty<'a>(a: &'a str, b: &'a str) -> &'a str {
+    if !a.trim().is_empty() { a } else { b }
+}
+
+/// Returns `None` when `id` is blank after trimming, otherwise `Some(id)`.
+pub fn nullable_id(id: &str) -> Option<String> {
+    if id.trim().is_empty() {
+        None
+    } else {
+        Some(id.to_string())
+    }
+}
+
+pub fn is_zero_i32(v: &i32) -> bool {
     *v == 0
 }
 
-fn is_zero_i64(v: &i64) -> bool {
+pub fn is_zero_i64(v: &i64) -> bool {
     *v == 0
+}
+
+pub fn is_zero_usize(v: &usize) -> bool {
+    *v == 0
+}
+
+pub fn is_zero_f64(v: &f64) -> bool {
+    *v == 0.0
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn scope(source_id: &str, spec_id: &str, mode: IncludeMode) -> SourceScope {
+        SourceScope {
+            source_id: source_id.to_string(),
+            spec_id: spec_id.to_string(),
+            include_mode: mode,
+            base_revision: 1,
+            cut_tx_seq: 0,
+            pinned_baseline_id: String::new(),
+        }
+    }
+
+    #[test]
+    fn is_section_pinned_in_scopes_covers_all_modes() {
+        let meta_pinned = SectionMeta {
+            include_mode: IncludeMode::Pinned,
+            ..Default::default()
+        };
+        assert!(is_section_pinned_in_scopes(
+            &meta_pinned,
+            None,
+            std::iter::empty()
+        ));
+
+        let meta_direct = SectionMeta {
+            source_id: "src_1".to_string(),
+            include_mode: IncludeMode::Live,
+            ..Default::default()
+        };
+        let pinned_scope = scope("src_1", "spec_1", IncludeMode::Pinned);
+        assert!(is_section_pinned_in_scopes(
+            &meta_direct,
+            Some(&pinned_scope),
+            std::iter::empty()
+        ));
+
+        let meta_spec = SectionMeta {
+            source_spec_id: "spec_a".to_string(),
+            include_mode: IncludeMode::Unset,
+            ..Default::default()
+        };
+        let all_pinned = [
+            scope("s1", "spec_a", IncludeMode::Pinned),
+            scope("s2", "spec_b", IncludeMode::Live),
+        ];
+        assert!(is_section_pinned_in_scopes(&meta_spec, None, &all_pinned));
+
+        let mixed = [
+            scope("s1", "spec_a", IncludeMode::Pinned),
+            scope("s2", "spec_a", IncludeMode::Live),
+        ];
+        assert!(!is_section_pinned_in_scopes(&meta_spec, None, &mixed));
+
+        let none_matching = [scope("s1", "spec_other", IncludeMode::Pinned)];
+        assert!(!is_section_pinned_in_scopes(
+            &meta_spec,
+            None,
+            &none_matching
+        ));
+    }
+
+    #[test]
+    fn doc_id_and_violation_helpers_behave_consistently() {
+        let mut doc = json!({
+            "type": "document",
+            "content": [
+                {
+                    "type": "paragraph",
+                    "id": "p1",
+                    "content": [{ "type": "text", "text": "hi" }]
+                },
+                {
+                    "type": "callout",
+                    "id": "c1",
+                    "content": [{ "type": "paragraph", "id": "p2", "content": [] }]
+                }
+            ]
+        });
+        let ids = collect_all_doc_ids(&doc);
+        assert_eq!(
+            ids,
+            HashSet::from(["p1".to_string(), "c1".to_string(), "p2".to_string()])
+        );
+
+        let mut alloc = BlockIdAllocator::with_used(ids.clone());
+        assign_fresh_section_ids(&mut doc["content"][1], &mut alloc);
+        let c1_new = doc["content"][1]["id"].as_str().unwrap();
+        let p2_new = doc["content"][1]["content"][0]["id"].as_str().unwrap();
+        assert!(!ids.contains(c1_new));
+        assert!(!ids.contains(p2_new));
+        assert_ne!(c1_new, p2_new);
+
+        let converted = convert_core_permission_violations(vec![CorePermissionViolation {
+            block_id: Some("b1".to_string()),
+            code: "edit_forbidden".to_string(),
+            path: "/content/0".to_string(),
+            message: "denied".to_string(),
+            detail: None,
+        }]);
+        assert_eq!(converted.len(), 1);
+        assert_eq!(converted[0].block_id.as_deref(), Some("b1"));
+        assert_eq!(converted[0].code, "edit_forbidden");
+
+        assert_eq!(first_non_empty("  ", "fallback"), "fallback");
+        assert_eq!(first_non_empty("ok", "fallback"), "ok");
+        assert_eq!(nullable_id("   "), None);
+        assert_eq!(nullable_id("x1"), Some("x1".to_string()));
+        assert!(is_zero_i32(&0) && !is_zero_i32(&1));
+        assert!(is_zero_i64(&0) && !is_zero_i64(&-1));
+        assert!(is_zero_usize(&0) && !is_zero_usize(&2));
+        assert!(is_zero_f64(&0.0) && !is_zero_f64(&0.5));
+    }
 }
