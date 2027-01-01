@@ -1,0 +1,30 @@
+[package]
+name = "kdoc-codecs-wasm"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Lazy-loaded WebAssembly bundle for offline .dfpkg, DOCX, Word Round-Trip Diff, EPUB, ReqIF, Confluence, Notion, and OpenAPI codecs (zero resvg, zero image decoder)."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false
+
+[dependencies]
+kdoc-core = { path = "../../kdoc-core" }
+kdoc-docx = { path = "../../kdoc-docx", default-features = false }
+kdoc-epub = { path = "../../kdoc-epub", default-features = false }
+kdoc-importers = { path = "../../kdoc-importers", features = ["confluence", "notion", "notion-archive", "openapi"] }
+kdoc-markdown = { path = "../../kdoc-markdown" }
+kdoc-pkg = { path = "../../kdoc-pkg", features = ["container"] }
+kdoc-reqif = { path = "../../kdoc-reqif", default-features = false }
+kdoc-transfer = { path = "../../kdoc-transfer", features = ["zip"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"

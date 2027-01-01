@@ -112,3 +112,24 @@ pub fn apply_block_ops_to_doc(
     let diff_v1 = encode_diff_v1(doc, &before_sv)?;
     Ok((patch_res, diff_v1))
 }
+
+/// Applies atomic `kdoc_core` block patch operations (including Markdown payloads)
+/// directly onto a collaborative `yrs::Doc`, returning the validated `PatchResult`
+/// and the Yjs v1 diff update to broadcast to peers.
+#[cfg(feature = "markdown")]
+pub fn apply_block_ops_with_markdown_to_doc(
+    doc: &Doc,
+    fragment_name: &str,
+    ops: &[BlockPatchOp],
+) -> Result<(PatchResult, Vec<u8>), YrsError> {
+    let current = read_kdoc_from_fragment(doc, fragment_name)?;
+    let patch_res = kdoc_core::apply_block_ops(
+        &current,
+        ops,
+        Some(|md: &str| kdoc_markdown::parse_blocks(md).map_err(|e| e.to_string())),
+    )?;
+    let before_sv = encode_state_vector(doc);
+    write_kdoc_to_fragment(doc, fragment_name, &patch_res.doc)?;
+    let diff_v1 = encode_diff_v1(doc, &before_sv)?;
+    Ok((patch_res, diff_v1))
+}

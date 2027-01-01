@@ -7,6 +7,7 @@ pub mod codec;
 pub mod repair;
 pub mod schema;
 pub mod server;
+pub mod sync;
 
 use std::fmt;
 
@@ -31,6 +32,9 @@ pub use server::{
     AuthorizedUpdateResult, RemoteUpdateOptions, apply_block_ops_to_doc,
     apply_remote_update_authorized,
 };
+#[cfg(feature = "markdown")]
+pub use server::apply_block_ops_with_markdown_to_doc;
+pub use sync::{BlockOpsBroadcast, CollabSession, SyncStepOutcome};
 
 /// Errors produced by `kdoc-yrs` codec, validation, patching, and permission gates.
 #[derive(Debug, Clone, PartialEq, Eq)]

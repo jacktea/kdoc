@@ -14,6 +14,7 @@ use super::table::table_header_row_count;
 pub(crate) struct BlockCapture {
     pub labels: Vec<String>,
     pub uses_mitex: bool,
+    pub uses_native_mitex: bool,
 }
 
 pub(crate) struct LabelRegistry {

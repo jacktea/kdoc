@@ -12,3 +12,9 @@ playwright-report/
 test-results/
 blob-report/
 /target/
+crates/kdoc-wasm/dist/
+crates/kdoc-py/dist/
+crates/kdoc-py/target/
+crates/kdoc-py/.venv/
+**/__pycache__/
+*.whl

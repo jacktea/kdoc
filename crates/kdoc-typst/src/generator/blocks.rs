@@ -172,6 +172,7 @@ impl Generator<'_> {
         let mut block_meta = Vec::with_capacity(blocks.len());
         let mut doc_declared_labels = Vec::new();
         let mut doc_uses_mitex = false;
+        let mut doc_uses_native_mitex = false;
 
         for (blk_idx, blk) in blocks.iter().enumerate() {
             let mut blk_buf = String::new();
@@ -191,6 +192,9 @@ impl Generator<'_> {
             if capture.uses_mitex {
                 doc_uses_mitex = true;
             }
+            if capture.uses_native_mitex {
+                doc_uses_native_mitex = true;
+            }
             doc_declared_labels.extend(capture.labels.iter().cloned());
             let (has_math, has_media, has_table, is_container) = classify_block_hazards(blk);
             block_sources.push(blk_buf);
@@ -202,6 +206,7 @@ impl Generator<'_> {
                 end_line: 0,
                 declared_labels: capture.labels,
                 uses_mitex: capture.uses_mitex,
+                uses_native_mitex: capture.uses_native_mitex,
                 has_math,
                 has_media,
                 has_table,
@@ -213,6 +218,7 @@ impl Generator<'_> {
             &block_sources,
             &block_meta,
             doc_uses_mitex,
+            doc_uses_native_mitex,
             self.ro.has_base_template,
         );
         self.sandbox
@@ -224,6 +230,7 @@ impl Generator<'_> {
             rel_path: rel_path.clone(),
             source: doc_source,
             uses_mitex: doc_uses_mitex,
+            uses_native_mitex: doc_uses_native_mitex,
             heading_offset,
             declared_labels: doc_declared_labels,
             block_ranges: ranges,
@@ -821,17 +828,39 @@ impl Generator<'_> {
             .emit_block_anchor(b, doc, &blk.id, ctx.allow_labels, capture.as_deref_mut());
         let latex = blk.attrs.get("latex").and_then(Value::as_str).unwrap_or("");
         let align = blk.attrs.get("align").and_then(Value::as_str).unwrap_or("");
+        let align_tok = match align {
+            "left" => "left",
+            "right" => "right",
+            _ => "center",
+        };
+        #[cfg(feature = "native-mitex")]
+        if self.math_mode == super::MathMode::NativeMitex {
+            if let Ok(typst_math) = crate::math::translate_latex_to_typst_math(latex) {
+                self.docs.uses_native_mitex = true;
+                if let Some(cap) = capture {
+                    cap.uses_native_mitex = true;
+                }
+                b.push_str(&format!("#df-math-block({align_tok}, $ {typst_math} $)\n\n"));
+                return;
+            }
+            self.bundle.add_warning(
+                ExportWarningCode::MathDegraded,
+                "complex mathBlock degraded to monospace box in PDF",
+                &doc.document_id,
+            );
+            b.push_str(&format!(
+                "#df-codebox({}, {})\n\n",
+                typst_string(self.t("LaTeX 公式源码", "LaTeX Formula Source")),
+                typst_string(latex.trim())
+            ));
+            return;
+        }
         if is_supported_mitex_latex(latex).is_ok() {
             self.docs.uses_mitex = true;
             if let Some(cap) = capture {
                 cap.uses_mitex = true;
             }
             let expr = format!("mitex({})", typst_string(latex.trim()));
-            let align_tok = match align {
-                "left" => "left",
-                "right" => "right",
-                _ => "center",
-            };
             b.push_str(&format!("#df-math-block({align_tok}, {expr})\n\n"));
             return;
         }

@@ -367,3 +367,230 @@ console.log(JSON.stringify({{ jsDiffHex, jsFinal }}));
         "bidirectional offline merge diverged between Rust and JS"
     );
 }
+
+#[test]
+fn ysync_handshake_permission_gate_and_live_rag_with_kdoc_collab() {
+    use kdoc_core::{
+        BlockPermissionConfig, BlockPermissionOverride, ChunkOptions, ExtractOptions,
+        ValidatePermissionOptions,
+    };
+    use kdoc_yrs::{CollabSession, YrsError};
+
+    let base_doc = json!({
+        "schema": "kdoc",
+        "version": 1,
+        "type": "document",
+        "content": [
+            {
+                "type": "heading",
+                "id": "h-sync",
+                "attrs": { "level": 1 },
+                "content": [{ "type": "text", "text": "协作规范" }]
+            },
+            {
+                "type": "paragraph",
+                "id": "sec-locked",
+                "content": [{ "type": "text", "text": "Immutable policy" }]
+            },
+            {
+                "type": "paragraph",
+                "id": "p-editable",
+                "content": [{ "type": "text", "text": "Editable draft" }]
+            }
+        ]
+    });
+    assert_valid(&base_doc);
+
+    let session = CollabSession::from_kdoc_default(&base_doc, Some(901)).expect("seed session");
+    let mut cfg = BlockPermissionConfig::default();
+    cfg.blocks
+        .insert("sec-locked".to_string(), BlockPermissionOverride::readonly());
+
+    // Step 1: JS client sends y-websocket framed SyncStep1 ([MSG_SYNC=0, SyncStep1]) -> Rust replies with SyncStep2.
+    let js_step1 = format!(
+        r#"{NODE_PREAMBLE}
+import {{ createRequire }} from "node:module";
+const req = createRequire(import.meta.url);
+const ypReq = createRequire(req.resolve("y-protocols/sync"));
+const encoding = ypReq("lib0/encoding");
+const syncProtocol = req("y-protocols/sync");
+const ydoc = new Y.Doc();
+ydoc.clientID = 301;
+const enc = encoding.createEncoder();
+encoding.writeVarUint(enc, 0);
+syncProtocol.writeSyncStep1(enc, ydoc);
+console.log(JSON.stringify({{ hex: Buffer.from(encoding.toUint8Array(enc)).toString("hex") }}));
+win.close();
+"#
+    );
+    let step1_out = run_node_script(&js_step1, &json!({}));
+    let step1_bytes = hex_to_bytes(step1_out["hex"].as_str().unwrap());
+    let step1_res = session
+        .handle_sync_message(&step1_bytes, Some(&cfg), &ValidatePermissionOptions::default())
+        .expect("handle sync step1");
+    let step2_bytes = step1_res.reply_message.expect("expected SyncStep2 reply");
+
+    // Step 2: JS applies SyncStep2 via y-protocols/sync, then produces two y-sync Update frames:
+    //   (a) unauthorized mutation on sec-locked
+    //   (b) authorized mutation on p-editable
+    let js_edits = format!(
+        r#"{NODE_PREAMBLE}
+import {{ createRequire }} from "node:module";
+const req = createRequire(import.meta.url);
+const ypReq = createRequire(req.resolve("y-protocols/sync"));
+const encoding = ypReq("lib0/encoding");
+const decoding = ypReq("lib0/decoding");
+const syncProtocol = req("y-protocols/sync");
+const instance = mountKdocEditorCore(container, {{ value: payload.baseDoc, valueFormat: "kdoc" }});
+const ydoc = new Y.Doc();
+ydoc.clientID = 301;
+const dec = decoding.createDecoder(Buffer.from(payload.step2Hex, "hex"));
+const msgType = decoding.readVarUint(dec);
+if (msgType !== 0) throw new Error("expected MSG_SYNC=0, got " + msgType);
+const replyEnc = encoding.createEncoder();
+syncProtocol.readSyncMessage(dec, replyEnc, ydoc, "server");
+const syncedDoc = decodeFragment(ydoc, payload.frag, instance.editor.schema);
+
+const badDoc = new Y.Doc();
+badDoc.clientID = 302;
+Y.applyUpdate(badDoc, Y.encodeStateAsUpdate(ydoc));
+const badSv = Y.encodeStateVector(badDoc);
+badDoc.transact(() => {{
+  const frag = badDoc.getXmlFragment(payload.frag);
+  const locked = frag.get(1);
+  locked.get(0).insert(0, "Hacked ");
+}});
+const badEnc = encoding.createEncoder();
+encoding.writeVarUint(badEnc, 0);
+syncProtocol.writeUpdate(badEnc, Y.encodeStateAsUpdate(badDoc, badSv));
+
+const goodSv = Y.encodeStateVector(ydoc);
+ydoc.transact(() => {{
+  const frag = ydoc.getXmlFragment(payload.frag);
+  const editable = frag.get(2);
+  editable.get(0).insert(editable.get(0).length, " v2");
+}});
+const goodEnc = encoding.createEncoder();
+encoding.writeVarUint(goodEnc, 0);
+syncProtocol.writeUpdate(goodEnc, Y.encodeStateAsUpdate(ydoc, goodSv));
+
+instance.destroy();
+ydoc.destroy();
+badDoc.destroy();
+win.close();
+console.log(JSON.stringify({{
+  syncedDoc,
+  badHex: Buffer.from(encoding.toUint8Array(badEnc)).toString("hex"),
+  goodHex: Buffer.from(encoding.toUint8Array(goodEnc)).toString("hex"),
+}}));
+"#
+    );
+    let edits_out = run_node_script(
+        &js_edits,
+        &json!({
+            "baseDoc": base_doc,
+            "frag": DEFAULT_FRAGMENT_NAME,
+            "step2Hex": bytes_to_hex(&step2_bytes),
+        }),
+    );
+    assert_eq!(canonical_json(&edits_out["syncedDoc"]), canonical_json(&base_doc));
+
+    // Unauthorized y-sync update is rejected fail-closed and leaves server untouched.
+    let bad_bytes = hex_to_bytes(edits_out["badHex"].as_str().unwrap());
+    let err = session
+        .handle_sync_message(&bad_bytes, Some(&cfg), &ValidatePermissionOptions::default())
+        .unwrap_err();
+    assert!(matches!(err, YrsError::PermissionDenied(_)), "unexpected err: {err:?}");
+    assert_eq!(canonical_json(&session.snapshot_kdoc().unwrap()), canonical_json(&base_doc));
+
+    // Authorized y-sync update succeeds, broadcasts, and updates live extract/chunk views.
+    let good_bytes = hex_to_bytes(edits_out["goodHex"].as_str().unwrap());
+    let ok = session
+        .handle_sync_message(&good_bytes, Some(&cfg), &ValidatePermissionOptions::default())
+        .expect("authorized update accepted");
+    assert!(ok.broadcast_message.is_some());
+    let idx = session.extract_index(&ExtractOptions::default()).unwrap();
+    assert!(idx.plain_text.contains("Editable draft v2"));
+    let chunks = session
+        .chunk_document(&ChunkOptions {
+            document_id: "doc-sync".to_string(),
+            max_tokens: 128,
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(!chunks.is_empty());
+    assert!(chunks.iter().any(|c| c.text.contains("Editable draft v2")));
+}
+
+#[test]
+#[cfg(feature = "markdown")]
+fn rust_ai_agent_block_ops_stream_to_js_kdoc_collab() {
+    use kdoc_core::{BlockPatchOp, BlockPatchOpType};
+    use kdoc_yrs::CollabSession;
+
+    let base_doc = json!({
+        "schema": "kdoc",
+        "version": 1,
+        "type": "document",
+        "content": [
+            {
+                "type": "paragraph",
+                "id": "p-intro",
+                "content": [{ "type": "text", "text": "Intro" }]
+            }
+        ]
+    });
+    let session = CollabSession::from_kdoc_default(&base_doc, Some(902)).expect("seed session");
+    let base_hex = bytes_to_hex(&session.encode_state_v1());
+
+    let broadcast = session
+        .apply_block_ops(&[BlockPatchOp {
+            op: BlockPatchOpType::InsertAfter,
+            target_block_id: "p-intro".to_string(),
+            after_block_id: String::new(),
+            markdown: "AI generated paragraph with **bold** text.".to_string(),
+            blocks: Vec::new(),
+        }])
+        .expect("apply markdown block op");
+    let server_snapshot = session.snapshot_kdoc().unwrap();
+    assert_valid(&server_snapshot);
+
+    let js_apply = format!(
+        r#"{NODE_PREAMBLE}
+import {{ createRequire }} from "node:module";
+const req = createRequire(import.meta.url);
+const ypReq = createRequire(req.resolve("y-protocols/sync"));
+const encoding = ypReq("lib0/encoding");
+const decoding = ypReq("lib0/decoding");
+const syncProtocol = req("y-protocols/sync");
+const instance = mountKdocEditorCore(container, {{ value: payload.baseDoc, valueFormat: "kdoc" }});
+const ydoc = new Y.Doc();
+ydoc.clientID = 303;
+Y.applyUpdate(ydoc, Buffer.from(payload.baseHex, "hex"));
+const dec = decoding.createDecoder(Buffer.from(payload.updateMsgHex, "hex"));
+const msgType = decoding.readVarUint(dec);
+if (msgType !== 0) throw new Error("expected MSG_SYNC=0, got " + msgType);
+const replyEnc = encoding.createEncoder();
+syncProtocol.readSyncMessage(dec, replyEnc, ydoc, "ai-agent");
+const finalDoc = decodeFragment(ydoc, payload.frag, instance.editor.schema);
+instance.destroy();
+ydoc.destroy();
+win.close();
+console.log(JSON.stringify({{ finalDoc }}));
+"#
+    );
+    let out = run_node_script(
+        &js_apply,
+        &json!({
+            "baseDoc": base_doc,
+            "frag": DEFAULT_FRAGMENT_NAME,
+            "baseHex": base_hex,
+            "updateMsgHex": bytes_to_hex(&broadcast.sync_update_message),
+        }),
+    );
+    assert_valid(&out["finalDoc"]);
+    assert_eq!(
+        canonical_json(&out["finalDoc"]),
+        canonical_json(&server_snapshot)
+    );
+}

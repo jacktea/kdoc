@@ -7,10 +7,12 @@ use kdoc_transfer::{
     drawing_zip_svg_path, sanitize_asset_filename, validate_drawing_svg,
 };
 
-use crate::EMBEDDED_TEMPLATE;
 use crate::escape::{posix_clean, posix_ext, posix_join};
 use crate::media::{attachment_fallback_ext, ext_for_asset, prepare_sandbox_asset};
 use crate::theme::CustomTemplate;
+use crate::{EMBEDDED_TEMPLATE};
+#[cfg(feature = "native-mitex")]
+use crate::EMBEDDED_MITEX_PRELUDE;
 
 use super::SourceFile;
 
@@ -126,6 +128,16 @@ impl SandboxStager {
             self.push_file(
                 "template.typ".to_string(),
                 EMBEDDED_TEMPLATE.as_bytes().to_vec(),
+            );
+        }
+    }
+
+    #[cfg(feature = "native-mitex")]
+    pub(crate) fn stage_mitex_prelude(&mut self) {
+        if self.sandbox_paths.insert("mitex-prelude.typ".to_string()) {
+            self.push_file(
+                "mitex-prelude.typ".to_string(),
+                EMBEDDED_MITEX_PRELUDE.as_bytes().to_vec(),
             );
         }
     }

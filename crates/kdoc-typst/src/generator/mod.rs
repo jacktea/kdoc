@@ -26,10 +26,22 @@ use crate::theme::{CustomTemplate, Theme};
 pub use degrade::{render_degraded_document_plain_text, render_doc_file_with_degraded_blocks};
 
 use labels::LabelRegistry;
-use options::{ResolvedOptions, build_attachment_lines, build_main_typst, resolve_pdf_options};
+pub(crate) use options::{ResolvedOptions, build_main_typst};
+use options::{build_attachment_lines, resolve_pdf_options};
 use sandbox::SandboxStager;
 
 pub type ProgressFn<'a> = dyn FnMut(usize, usize) + 'a;
+
+/// Selects how LaTeX math blocks and inline formulas are emitted into Typst source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MathMode {
+    /// Emits `#import "@preview/mitex:0.2.7": mitex, mi` (byte-compatible with Go CLI).
+    #[default]
+    LegacyMitexPackage,
+    /// Translates LaTeX directly with Rust `mitex` into native Typst math + `/mitex-prelude.typ`.
+    #[cfg(feature = "native-mitex")]
+    NativeMitex,
+}
 
 /// Configuration for `generate`.
 #[derive(Default)]
@@ -43,6 +55,7 @@ pub struct Options<'a> {
     pub theme: Option<&'a Theme>,
     pub custom_template: Option<&'a CustomTemplate>,
     pub strict_mode: bool,
+    pub math_mode: MathMode,
     pub on_progress: Option<&'a mut ProgressFn<'a>>,
 }
 
@@ -63,6 +76,7 @@ pub struct BlockLineRange {
     pub end_line: usize,
     pub declared_labels: Vec<String>,
     pub uses_mitex: bool,
+    pub uses_native_mitex: bool,
     pub has_math: bool,
     pub has_media: bool,
     pub has_table: bool,
@@ -78,6 +92,7 @@ pub struct DocFile {
     pub rel_path: String,
     pub source: String,
     pub uses_mitex: bool,
+    pub uses_native_mitex: bool,
     pub heading_offset: usize,
     pub declared_labels: Vec<String>,
     pub block_ranges: Vec<BlockLineRange>,
@@ -92,6 +107,7 @@ pub struct SourcePackage {
     pub files: Vec<SourceFile>,
     pub doc_files: Vec<DocFile>,
     pub uses_mitex: bool,
+    pub uses_native_mitex: bool,
     pub warnings: Vec<ExportWarning>,
     pub all_labels: Vec<String>,
     pub referenced_labels: HashSet<String>,
@@ -99,6 +115,7 @@ pub struct SourcePackage {
     pub attachment_lines: String,
     pub skeleton_body: String,
     pub has_base_template: bool,
+    pub(crate) resolved_options: ResolvedOptions,
 }
 
 impl SourcePackage {
@@ -133,6 +150,7 @@ impl SourcePackage {
 
 pub(crate) struct DocRenderState {
     pub uses_mitex: bool,
+    pub uses_native_mitex: bool,
     pub has_emitted_doc: bool,
     pub in_fresh_folder_group: bool,
     pub prepared_blocks: HashMap<String, Vec<ResolvedBlock>>,
@@ -144,6 +162,7 @@ pub(crate) struct DocRenderState {
 pub(crate) struct Generator<'a> {
     pub bundle: &'a mut ExportBundle,
     pub ro: ResolvedOptions,
+    pub math_mode: MathMode,
     pub sandbox: SandboxStager,
     pub labels: LabelRegistry,
     pub docs: DocRenderState,
@@ -179,10 +198,12 @@ pub fn generate(
     let mut g = Generator {
         bundle,
         ro,
+        math_mode: opts.math_mode,
         sandbox: SandboxStager::new(),
         labels: LabelRegistry::new(),
         docs: DocRenderState {
             uses_mitex: false,
+            uses_native_mitex: false,
             has_emitted_doc: false,
             in_fresh_folder_group: false,
             prepared_blocks: HashMap::new(),
@@ -250,6 +271,11 @@ pub fn generate(
         g.write_tree_items(&mut body_buf, &tree, 1);
     }
 
+    #[cfg(feature = "native-mitex")]
+    if g.docs.uses_native_mitex {
+        g.sandbox.stage_mitex_prelude();
+    }
+
     let attachment_lines = build_attachment_lines(g.sandbox.staged_attachments());
     let main_typst = build_main_typst(&g.ro, &attachment_lines, &body_buf);
 
@@ -278,6 +304,7 @@ pub fn generate(
         files: g.sandbox.into_files(),
         doc_files: g.docs.doc_files,
         uses_mitex: g.docs.uses_mitex,
+        uses_native_mitex: g.docs.uses_native_mitex,
         warnings: pkg_warnings,
         all_labels: g.labels.all_labels,
         referenced_labels: g.labels.referenced_labels,
@@ -285,5 +312,6 @@ pub fn generate(
         attachment_lines,
         skeleton_body: body_buf,
         has_base_template: g.ro.has_base_template,
+        resolved_options: g.ro,
     })
 }

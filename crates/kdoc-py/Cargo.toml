@@ -1,0 +1,29 @@
+[workspace]
+
+[package]
+name = "kdoc-py"
+version = "0.1.2"
+edition = "2024"
+rust-version = "1.85"
+license = "AGPL-3.0-only"
+repository = "https://github.com/jacktea/kdoc"
+description = "Python (PyO3) bindings for kdoc-rs: KDoc validation, migration, Markdown/DOCX/ReqIF/.dfpkg codecs, index extraction, and structure-aware RAG chunking."
+
+[lib]
+name = "_kdoc"
+crate-type = ["cdylib"]
+
+[dependencies]
+kdoc-core = { path = "../kdoc-core" }
+kdoc-docx = { path = "../kdoc-docx", default-features = false }
+kdoc-markdown = { path = "../kdoc-markdown", features = ["archive"] }
+kdoc-pkg = { path = "../kdoc-pkg", features = ["container"] }
+kdoc-reqif = { path = "../kdoc-reqif", default-features = false }
+pyo3 = { version = "0.25", features = ["extension-module", "abi3-py39"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = "symbols"

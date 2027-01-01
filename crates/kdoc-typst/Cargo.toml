@@ -2,21 +2,29 @@
 name = "kdoc-typst"
 version.workspace = true
 edition.workspace = true
-rust-version.workspace = true
+rust-version = "1.92"
 license.workspace = true
 repository.workspace = true
-description = "Zero-CLI, zero-IO, WASM-compatible Typst source and theme generator for KDoc V1 documents."
+description = "Zero-CLI, zero-IO, WASM-compatible Typst source and theme generator for KDoc V1 documents, with optional embedded Typst compiler and native MiTeX."
 
 [features]
 default = ["webp-transcode"]
 webp-transcode = ["kdoc-transfer/raster-image"]
+native-mitex = ["dep:mitex"]
+embed-compiler = ["native-mitex", "dep:typst", "dep:typst-layout", "dep:typst-pdf", "dep:typst-assets"]
+embed-default-fonts = ["embed-compiler", "typst-assets/fonts"]
 
 [dependencies]
 imagesize.workspace = true
 kdoc-core = { path = "../kdoc-core" }
 kdoc-transfer = { path = "../kdoc-transfer" }
+mitex = { version = "=0.2.4", optional = true }
 percent-encoding.workspace = true
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+typst = { version = "=0.15.1", optional = true }
+typst-assets = { version = "=0.15.1", optional = true }
+typst-layout = { version = "=0.15.1", optional = true }
+typst-pdf = { version = "=0.15.1", optional = true }
 yaml-rust2.workspace = true
