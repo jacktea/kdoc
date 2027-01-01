@@ -44,7 +44,7 @@ pub use permissions::{
     VIOLATION_DELETE_FORBIDDEN, VIOLATION_EDIT_FORBIDDEN, VIOLATION_INSERT_AFTER_FORBIDDEN,
     VIOLATION_INSERT_BEFORE_FORBIDDEN, VIOLATION_INSERT_CHILD_FORBIDDEN, VIOLATION_MOVE_FORBIDDEN,
     ValidatePermissionOptions, canonical_self_signature, resolve_block_permissions,
-    validate_block_permission_changes,
+    validate_block_permission_changes, validate_block_permission_changes_prevalidated,
 };
 pub use validator::{Validator, duplicate_block_issues};
 

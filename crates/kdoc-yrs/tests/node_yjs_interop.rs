@@ -558,11 +558,11 @@ fn rust_ai_agent_block_ops_stream_to_js_kdoc_collab() {
     let js_apply = format!(
         r#"{NODE_PREAMBLE}
 import {{ createRequire }} from "node:module";
+import * as syncProtocol from "y-protocols/sync";
 const req = createRequire(import.meta.url);
 const ypReq = createRequire(req.resolve("y-protocols/sync"));
 const encoding = ypReq("lib0/encoding");
 const decoding = ypReq("lib0/decoding");
-const syncProtocol = req("y-protocols/sync");
 const instance = mountKdocEditorCore(container, {{ value: payload.baseDoc, valueFormat: "kdoc" }});
 const ydoc = new Y.Doc();
 ydoc.clientID = 303;
@@ -593,4 +593,243 @@ console.log(JSON.stringify({{ finalDoc }}));
         canonical_json(&out["finalDoc"]),
         canonical_json(&server_snapshot)
     );
+}
+
+#[test]
+#[cfg(feature = "markdown")]
+fn concurrent_js_human_edit_and_rust_ai_incremental_block_ops_converge() {
+    use kdoc_core::{BlockPatchOp, BlockPatchOpType, ValidatePermissionOptions};
+    use kdoc_yrs::CollabSession;
+
+    let base_doc = json!({
+        "schema": "kdoc",
+        "version": 1,
+        "type": "document",
+        "content": [
+            {
+                "type": "paragraph",
+                "id": "p-1",
+                "content": [{ "type": "text", "text": "Human base" }]
+            },
+            {
+                "type": "paragraph",
+                "id": "p-2",
+                "content": [{ "type": "text", "text": "AI base 🚀" }]
+            }
+        ]
+    });
+    assert_valid(&base_doc);
+
+    let session = CollabSession::from_kdoc_default(&base_doc, Some(910)).expect("seed session");
+    let base_hex = bytes_to_hex(&session.encode_state_v1());
+
+    // Rust AI patches p-2 in place and appends a markdown block after p-2.
+    let broadcast = session
+        .apply_block_ops(&[
+            BlockPatchOp {
+                op: BlockPatchOpType::Replace,
+                target_block_id: "p-2".to_string(),
+                after_block_id: String::new(),
+                markdown: String::new(),
+                blocks: vec![json!({
+                    "type": "paragraph",
+                    "id": "p-2",
+                    "content": [{ "type": "text", "text": "AI updated 🚀" }]
+                })],
+            },
+            BlockPatchOp {
+                op: BlockPatchOpType::InsertAfter,
+                target_block_id: "p-2".to_string(),
+                after_block_id: String::new(),
+                markdown: "Inserted by **AI**.".to_string(),
+                blocks: Vec::new(),
+            },
+        ])
+        .expect("apply incremental block ops");
+    assert!(
+        broadcast.diff_v1.len() < 200,
+        "expected compact incremental diff, got {} bytes",
+        broadcast.diff_v1.len()
+    );
+
+    // JS concurrently edits p-1 before receiving AI's update, then merges AI's update.
+    let js_script = format!(
+        r#"{NODE_PREAMBLE}
+import {{ createRequire }} from "node:module";
+import * as syncProtocol from "y-protocols/sync";
+const req = createRequire(import.meta.url);
+const ypReq = createRequire(req.resolve("y-protocols/sync"));
+const encoding = ypReq("lib0/encoding");
+const decoding = ypReq("lib0/decoding");
+const instance = mountKdocEditorCore(container, {{ value: payload.baseDoc, valueFormat: "kdoc" }});
+const ydoc = new Y.Doc();
+ydoc.clientID = 411;
+Y.applyUpdate(ydoc, Buffer.from(payload.baseHex, "hex"));
+const sv = Y.encodeStateVector(ydoc);
+ydoc.transact(() => {{
+  const frag = ydoc.getXmlFragment(payload.frag);
+  const p1 = frag.get(0);
+  const xt = p1.get(0);
+  xt.insert(xt.length, " +human");
+}});
+const humanEnc = encoding.createEncoder();
+encoding.writeVarUint(humanEnc, 0);
+syncProtocol.writeUpdate(humanEnc, Y.encodeStateAsUpdate(ydoc, sv));
+
+const dec = decoding.createDecoder(Buffer.from(payload.aiMsgHex, "hex"));
+if (decoding.readVarUint(dec) !== 0) throw new Error("expected MSG_SYNC=0");
+const replyEnc = encoding.createEncoder();
+syncProtocol.readSyncMessage(dec, replyEnc, ydoc, "ai-agent");
+const jsFinal = decodeFragment(ydoc, payload.frag, instance.editor.schema);
+instance.destroy();
+ydoc.destroy();
+win.close();
+console.log(JSON.stringify({{
+  humanMsgHex: Buffer.from(encoding.toUint8Array(humanEnc)).toString("hex"),
+  jsFinal,
+}}));
+"#
+    );
+    let out = run_node_script(
+        &js_script,
+        &json!({
+            "baseDoc": base_doc,
+            "frag": DEFAULT_FRAGMENT_NAME,
+            "baseHex": base_hex,
+            "aiMsgHex": bytes_to_hex(&broadcast.sync_update_message),
+        }),
+    );
+    let human_msg = hex_to_bytes(out["humanMsgHex"].as_str().unwrap());
+    session
+        .handle_sync_message(&human_msg, None, &ValidatePermissionOptions::default())
+        .expect("apply human edit");
+
+    let rust_final = session.snapshot_kdoc().unwrap();
+    let js_final = out["jsFinal"].clone();
+    assert_valid(&rust_final);
+    assert_valid(&js_final);
+    assert_eq!(canonical_json(&rust_final), canonical_json(&js_final));
+    assert_eq!(rust_final["content"][0]["content"][0]["text"], "Human base +human");
+    assert_eq!(rust_final["content"][1]["content"][0]["text"], "AI updated 🚀");
+    assert_eq!(rust_final["content"].as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn awareness_roundtrip_and_query_with_y_protocols_awareness() {
+    use kdoc_core::ValidatePermissionOptions;
+    use kdoc_yrs::{CollabSession, YrsError};
+
+    let base_doc = json!({
+        "schema": "kdoc",
+        "version": 1,
+        "type": "document",
+        "content": [
+            { "type": "paragraph", "id": "p-aw", "content": [{ "type": "text", "text": "Hello" }] }
+        ]
+    });
+    let session = CollabSession::from_kdoc_default(&base_doc, Some(920)).expect("seed session");
+
+    let js_encode = r##"
+import { createRequire } from "node:module";
+import * as Y from "yjs";
+import * as awarenessProtocol from "y-protocols/awareness";
+const req = createRequire(import.meta.url);
+const ypReq = createRequire(req.resolve("y-protocols/awareness"));
+const encoding = ypReq("lib0/encoding");
+
+const ydoc = new Y.Doc();
+ydoc.clientID = 401;
+const awareness = new awarenessProtocol.Awareness(ydoc);
+awareness.setLocalState({ user: { name: "Alice", color: "#2563eb" } });
+const awEnc = encoding.createEncoder();
+encoding.writeVarUint(awEnc, 1);
+encoding.writeVarUint8Array(awEnc, awarenessProtocol.encodeAwarenessUpdate(awareness, [401]));
+
+const qEnc = encoding.createEncoder();
+encoding.writeVarUint(qEnc, 3);
+
+awareness.destroy();
+ydoc.destroy();
+console.log(JSON.stringify({
+  awHex: Buffer.from(encoding.toUint8Array(awEnc)).toString("hex"),
+  queryHex: Buffer.from(encoding.toUint8Array(qEnc)).toString("hex"),
+}));
+"##;
+    let encoded = run_node_script(js_encode, &json!({}));
+    let aw_bytes = hex_to_bytes(encoded["awHex"].as_str().unwrap());
+    let query_bytes = hex_to_bytes(encoded["queryHex"].as_str().unwrap());
+
+    // Spoofed clientID rejected.
+    let err = session
+        .handle_sync_message_for_client(
+            &aw_bytes,
+            Some(999),
+            None,
+            &ValidatePermissionOptions::default(),
+        )
+        .unwrap_err();
+    assert!(matches!(err, YrsError::Encoding(_)));
+
+    // Valid clientID accepted and returned framed.
+    let aw_out = session
+        .handle_sync_message_for_client(
+            &aw_bytes,
+            Some(401),
+            None,
+            &ValidatePermissionOptions::default(),
+        )
+        .expect("accept alice awareness");
+    assert!(aw_out.awareness_update.is_some());
+
+    // AwarenessQuery returns Alice's awareness state.
+    let q_out = session
+        .handle_sync_message(&query_bytes, None, &ValidatePermissionOptions::default())
+        .expect("handle awareness query");
+    let query_reply = q_out.reply_message.expect("expected awareness query reply");
+
+    // Disconnecting Alice produces a framed removal update.
+    let removal_reply = session
+        .remove_awareness_clients(&[401])
+        .expect("expected alice removal frame");
+
+    let js_verify = r#"
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import * as Y from "yjs";
+import * as awarenessProtocol from "y-protocols/awareness";
+const req = createRequire(import.meta.url);
+const ypReq = createRequire(req.resolve("y-protocols/awareness"));
+const decoding = ypReq("lib0/decoding");
+const payload = JSON.parse(fs.readFileSync(0, "utf8"));
+
+const ydoc = new Y.Doc();
+ydoc.clientID = 402;
+const awareness = new awarenessProtocol.Awareness(ydoc);
+
+const dec1 = decoding.createDecoder(Buffer.from(payload.queryReplyHex, "hex"));
+if (decoding.readVarUint(dec1) !== 1) throw new Error("expected MSG_AWARENESS=1 on query reply");
+awarenessProtocol.applyAwarenessUpdate(awareness, decoding.readVarUint8Array(dec1), "server");
+const alice = awareness.getStates().get(401);
+if (!alice || alice.user?.name !== "Alice") {
+  throw new Error("expected Alice in awareness states, got " + JSON.stringify(alice));
+}
+
+const dec2 = decoding.createDecoder(Buffer.from(payload.removalHex, "hex"));
+if (decoding.readVarUint(dec2) !== 1) throw new Error("expected MSG_AWARENESS=1 on removal");
+awarenessProtocol.applyAwarenessUpdate(awareness, decoding.readVarUint8Array(dec2), "server");
+const afterRemoval = awareness.getStates().has(401);
+
+awareness.destroy();
+ydoc.destroy();
+console.log(JSON.stringify({ aliceName: alice.user.name, afterRemoval }));
+"#;
+    let verified = run_node_script(
+        js_verify,
+        &json!({
+            "queryReplyHex": bytes_to_hex(&query_reply),
+            "removalHex": bytes_to_hex(&removal_reply),
+        }),
+    );
+    assert_eq!(verified["aliceName"], "Alice");
+    assert_eq!(verified["afterRemoval"], false);
 }

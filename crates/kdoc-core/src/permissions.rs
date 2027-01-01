@@ -1025,6 +1025,17 @@ pub fn validate_block_permission_changes(
         };
     }
 
+    validate_block_permission_changes_prevalidated(base_doc, next_doc, policy, opts)
+}
+
+/// Verifies all 6 block permission invariants assuming callers have already
+/// validated both `base_doc` and `next_doc` with `Validator::formal()`.
+pub fn validate_block_permission_changes_prevalidated(
+    base_doc: &Value,
+    next_doc: &Value,
+    policy: &BlockPermissionConfig,
+    opts: &ValidatePermissionOptions<'_>,
+) -> PermissionValidationResult {
     let base_perms = resolve_block_permissions_inner(
         base_doc,
         policy,
