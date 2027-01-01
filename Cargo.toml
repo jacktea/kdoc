@@ -9,6 +9,7 @@ members = [
   "crates/kdoc-typst",
   "crates/kdoc-epub",
   "crates/kdoc-reqif",
+  "crates/kdoc-importers",
 ]
 
 [workspace.package]
