@@ -7,7 +7,7 @@ import type {
 } from "./types.ts";
 
 export interface KdocTypstClientOptions {
-  workerUrl: string | URL;
+  workerUrl?: string | URL;
   wasmUrl?: string;
   fontSpecs?: readonly FontSpec[];
   fontStorage?: FontCacheBackend;
@@ -31,8 +31,12 @@ export class KdocTypstClient {
   private readonly pending = new Map<number, PendingCall>();
   private nextId = 1;
 
-  constructor(options: KdocTypstClientOptions) {
-    this.worker = new Worker(options.workerUrl, { type: "module" });
+  constructor(options: KdocTypstClientOptions = {}) {
+    this.worker = options.workerUrl
+      ? new Worker(options.workerUrl, { type: "module" })
+      : new Worker(new URL("./typst.worker.js", import.meta.url), {
+          type: "module",
+        });
     this.wasmUrl = options.wasmUrl;
     this.fontSpecs = options.fontSpecs ?? [];
     this.fontLoader = new KdocTypstFontLoader(
@@ -179,7 +183,7 @@ export class KdocTypstClient {
 }
 
 export function createKdocTypstClient(
-  options: KdocTypstClientOptions,
+  options: KdocTypstClientOptions = {},
 ): KdocTypstClient {
   return new KdocTypstClient(options);
 }

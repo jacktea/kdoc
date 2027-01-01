@@ -8,7 +8,7 @@ import type {
 } from "./types.ts";
 
 export interface KdocCodecsClientOptions {
-  workerUrl: string | URL;
+  workerUrl?: string | URL;
   wasmUrl?: string;
   imageRasterizer?: HostImageRasterizer;
 }
@@ -25,8 +25,12 @@ export class KdocCodecsClient {
   private readonly pending = new Map<number, PendingCall>();
   private nextId = 1;
 
-  constructor(options: KdocCodecsClientOptions) {
-    this.worker = new Worker(options.workerUrl, { type: "module" });
+  constructor(options: KdocCodecsClientOptions = {}) {
+    this.worker = options.workerUrl
+      ? new Worker(options.workerUrl, { type: "module" })
+      : new Worker(new URL("./codecs.worker.js", import.meta.url), {
+          type: "module",
+        });
     this.wasmUrl = options.wasmUrl;
     this.rasterizer = options.imageRasterizer ?? createBrowserImageRasterizer();
     this.worker.onmessage = (event) => {
@@ -211,7 +215,7 @@ export class KdocCodecsClient {
 }
 
 export function createKdocCodecsClient(
-  options: KdocCodecsClientOptions,
+  options: KdocCodecsClientOptions = {},
 ): KdocCodecsClient {
   return new KdocCodecsClient(options);
 }

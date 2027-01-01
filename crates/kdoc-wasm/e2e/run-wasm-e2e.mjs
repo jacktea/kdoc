@@ -56,6 +56,12 @@ function findCjkFont() {
   return candidates.find((p) => fs.existsSync(p)) ?? null;
 }
 
+function cjkFontFamilyForPath(fontPath) {
+  if (fontPath.includes("Noto")) return "Noto Sans CJK SC";
+  if (fontPath.toLowerCase().includes("wqy")) return "WenQuanYi Zen Hei";
+  return "Hiragino Sans GB";
+}
+
 function mimeTypeFor(p) {
   if (p.endsWith(".html")) return "text/html; charset=utf-8";
   if (p.endsWith(".js") || p.endsWith(".mjs"))
@@ -417,7 +423,7 @@ async function main() {
       fontSpecs.push({
         id: "cjk-system",
         group: "cjk",
-        family: "Hiragino Sans GB",
+        family: cjkFontFamilyForPath(cjkFontPath),
         url: `${baseUrl}/fonts/cjk.ttc`,
       });
     }

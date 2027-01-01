@@ -16,6 +16,11 @@ on:
         required: false
         type: boolean
         default: false
+      skip_wasm_publish:
+        description: "Pack WASM npm tarballs for Release but skip npm publish (e.g. before Trusted Publisher setup)"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -55,12 +60,66 @@ jobs:
       - name: Run full verification suite
         run: pnpm verify
 
+  verify-rust:
+    name: Verify Rust (Clippy, Parity Tests, WASM Hygiene)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install pinned Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: .go-version
+          cache: true
+          cache-dependency-path: go.sum
+      - name: Install pinned Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - name: Install pinned pnpm
+        run: npm install --global "$(node -p 'require("./package.json").packageManager')"
+      - name: Install dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+      - name: Build SDK packages (required for Node Yjs interop test)
+        run: pnpm run build:packages
+      - name: Install CJK font for embedded Typst tests
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@1.92.0
+        with:
+          components: clippy
+          targets: wasm32-unknown-unknown
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+      - name: Run Clippy (workspace + kdoc-py)
+        run: |
+          cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+          cargo clippy --manifest-path crates/kdoc-py/Cargo.toml --all-targets --locked -- -D warnings
+      - name: Run Rust tests (with Go & Node parity/interop)
+        env:
+          GOTOOLCHAIN: local
+          CGO_ENABLED: "0"
+        run: |
+          cargo test --workspace --all-features --locked
+          cargo test -p kdoc-pkg --no-default-features --locked
+          cargo test -p kdoc-yrs --no-default-features --locked
+      - name: Check WASM targets and codecs dependency hygiene
+        run: |
+          cargo check --workspace --target wasm32-unknown-unknown --locked
+          if cargo tree -p kdoc-codecs-wasm | grep -E '(resvg|usvg|image|typst) v'; then
+            echo "::error::Forbidden heavy dependency leaked into kdoc-codecs-wasm"
+            exit 1
+          fi
+
   meta:
     name: Resolve release metadata
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.resolve.outputs.version }}
       dry_run: ${{ steps.resolve.outputs.dry_run }}
+      skip_wasm_publish: ${{ steps.resolve.outputs.skip_wasm_publish }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -69,25 +128,34 @@ jobs:
       - name: Resolve and validate release version
         id: resolve
         run: |
+          set -euo pipefail
+          node scripts/check-sdk-boundaries.mjs
+          PKG_VERSION="$(node -p 'require("./package.json").version')"
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             VERSION="${GITHUB_REF_NAME#v}"
+            if [[ "${VERSION}" != "${PKG_VERSION}" ]]; then
+              echo "::error::Tag version (${VERSION}) does not match lockstep package.json version (${PKG_VERSION})"
+              exit 1
+            fi
           elif [[ -n "${{ inputs.version }}" ]]; then
             VERSION="${{ inputs.version }}"
           else
-            VERSION="$(node -p 'require("./package.json").version')"
+            VERSION="${PKG_VERSION}"
           fi
           if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "::error::Invalid semver version: ${VERSION}"
             exit 1
           fi
           DRY_RUN="${{ inputs.dry_run || false }}"
+          SKIP_WASM_PUBLISH="${{ inputs.skip_wasm_publish || false }}"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "dry_run=${DRY_RUN}" >> "$GITHUB_OUTPUT"
-          echo "Resolved version=${VERSION} dry_run=${DRY_RUN}"
+          echo "skip_wasm_publish=${SKIP_WASM_PUBLISH}" >> "$GITHUB_OUTPUT"
+          echo "Resolved version=${VERSION} dry_run=${DRY_RUN} skip_wasm_publish=${SKIP_WASM_PUBLISH}"
 
   build-cli:
     name: Build static kdoc CLI binaries (6 platforms)
-    needs: [verify, meta]
+    needs: [verify, verify-rust, meta]
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -153,7 +221,7 @@ jobs:
 
   publish:
     name: Publish @jacktea/kdoc-* to npmjs
-    needs: [verify, meta]
+    needs: [verify, verify-rust, meta]
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -194,9 +262,134 @@ jobs:
             dist/sdk/kdoc-schema.json
           if-no-files-found: error
 
+  publish-wasm:
+    name: Build and publish @jacktea/kdoc-*-wasm to npmjs
+    needs: [verify, verify-rust, meta]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install pinned Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - name: Install pinned pnpm
+        run: npm install --global "$(node -p 'require("./package.json").packageManager')"
+      - name: Install dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@1.92.0
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: release-wasm
+      - name: Install wasm-pack
+        uses: taiki-e/install-action@wasm-pack
+      - name: Build split WASM bundles
+        run: pnpm run build:wasm
+      - name: Pack and publish @jacktea/kdoc-*-wasm packages
+        run: |
+          if [[ "${{ needs.meta.outputs.skip_wasm_publish }}" == "true" ]]; then
+            node scripts/pack-wasm-npm.mjs \
+              --version "${{ needs.meta.outputs.version }}" \
+              --out-dir dist/wasm-npm \
+              --skip-build
+          else
+            EXTRA_ARGS=()
+            if [[ "${{ needs.meta.outputs.dry_run }}" == "true" ]]; then
+              EXTRA_ARGS+=(--dry-run)
+            else
+              EXTRA_ARGS+=(--provenance)
+            fi
+            node scripts/publish-wasm-npm.mjs \
+              --version "${{ needs.meta.outputs.version }}" \
+              --out-dir dist/wasm-npm \
+              --skip-build \
+              "${EXTRA_ARGS[@]}"
+          fi
+      - name: Upload WASM release artifacts
+        if: needs.meta.outputs.dry_run != 'true' && startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: wasm-dist
+          path: |
+            dist/wasm-npm/*.tgz
+            dist/wasm-npm/wasm-manifest.json
+            dist/wasm-npm/wasm-size-report.json
+          if-no-files-found: error
+
+  build-python-wheels:
+    name: Build Python wheel (${{ matrix.name }})
+    needs: [verify, verify-rust, meta]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            manylinux: auto
+            interpreter: python3.13
+          - name: linux-aarch64
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            manylinux: auto
+            interpreter: python3.13
+          - name: macos-arm64
+            os: macos-14
+            target: aarch64-apple-darwin
+            manylinux: ""
+            interpreter: python3.13
+          - name: windows-x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            manylinux: ""
+            interpreter: python
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Build Python wheel with maturin
+        uses: PyO3/maturin-action@v1
+        with:
+          target: ${{ matrix.target }}
+          manylinux: ${{ matrix.manylinux }}
+          args: --release -m crates/kdoc-py/Cargo.toml --out dist/wheels -i ${{ matrix.interpreter }}
+      - name: Smoke test built wheel (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          set -euo pipefail
+          python -m venv /tmp/kdoc-wheel-smoke
+          /tmp/kdoc-wheel-smoke/bin/pip install dist/wheels/*.whl
+          /tmp/kdoc-wheel-smoke/bin/python -m unittest discover -s crates/kdoc-py/tests -v
+      - name: Smoke test built wheel (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python -m venv "$env:RUNNER_TEMP\kdoc-wheel-smoke"
+          $wheel = Get-ChildItem dist\wheels\*.whl | Select-Object -First 1 -ExpandProperty FullName
+          & "$env:RUNNER_TEMP\kdoc-wheel-smoke\Scripts\pip.exe" install $wheel
+          & "$env:RUNNER_TEMP\kdoc-wheel-smoke\Scripts\python.exe" -m unittest discover -s crates/kdoc-py/tests -v
+      - name: Upload Python wheel artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wheels-${{ matrix.name }}
+          path: dist/wheels/*.whl
+          if-no-files-found: error
+
   release:
-    name: Create or update GitHub Release (SDK + CLI)
-    needs: [meta, build-cli, publish]
+    name: Create or update GitHub Release (SDK + WASM + CLI + Python wheels)
+    needs: [meta, build-cli, publish, publish-wasm, build-python-wheels]
     if: needs.meta.outputs.dry_run != 'true' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
@@ -205,12 +398,27 @@ jobs:
         with:
           name: sdk-dist
           path: release-assets/sdk
+      - name: Download WASM release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: wasm-dist
+          path: release-assets/wasm
       - name: Download CLI release artifacts
         uses: actions/download-artifact@v4
         with:
           name: cli-dist
           path: release-assets/cli
-      - name: Upload combined SDK and CLI assets to GitHub Release
+      - name: Download Python wheel artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: wheels-*
+          merge-multiple: true
+          path: release-assets/wheels
+      - name: Compute Python wheels checksums
+        run: |
+          set -euo pipefail
+          (cd release-assets/wheels && sha256sum *.whl > python-wheels-SHA256SUMS && cat python-wheels-SHA256SUMS)
+      - name: Upload combined SDK, WASM, CLI, and Python wheel assets to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -220,8 +428,13 @@ jobs:
             release-assets/sdk/*.tgz
             release-assets/sdk/manifest.json
             release-assets/sdk/kdoc-schema.json
+            release-assets/wasm/*.tgz
+            release-assets/wasm/wasm-manifest.json
+            release-assets/wasm/wasm-size-report.json
             release-assets/cli/kdoc_*
             release-assets/cli/SHA256SUMS
+            release-assets/wheels/*.whl
+            release-assets/wheels/python-wheels-SHA256SUMS
           )
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${ASSETS[@]}" --clobber

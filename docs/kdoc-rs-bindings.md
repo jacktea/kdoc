@@ -84,6 +84,35 @@
 2. `KdocTypstFontLoader` 按需从 CDN/静态地址拉取 `.ttf` / `.otf` / `.ttc`，支持持久化至 `CacheStorage`（默认）或 `OPFS`（不可用时回退内存），并对并发请求去重。
 3. 浏览器 Playwright E2E（[`run-wasm-e2e.mjs`](../crates/kdoc-wasm/e2e/run-wasm-e2e.mjs)）已验证：首次编译仅发起 1 次 HTTP 字体请求（`latin.otf: 1`、`math.otf: 1`、`cjk.ttc: 1`），`CacheStorage` 与 `OPFS` 两种后端在二次创建客户端时均命中本地缓存（`cacheHit: true`），无重复网络拉取。
 
+### 独立 npm 包发布与 Trusted Publishing 配置
+
+两个拆分 WASM 产物已封装为独立可发布 npm 包（不改动 6 个核心 `@jacktea/kdoc-*` SDK 包）：
+
+- `@jacktea/kdoc-codecs-wasm`（[`crates/kdoc-wasm/codecs/package.json`](../crates/kdoc-wasm/codecs/package.json)）
+- `@jacktea/kdoc-typst-wasm`（[`crates/kdoc-wasm/typst/package.json`](../crates/kdoc-wasm/typst/package.json)）
+
+```bash
+# 本地打包并 dry-run 校验（先执行 pnpm run build:wasm 或自动触发构建）
+pnpm run pack:wasm
+pnpm run publish:wasm:dry-run
+
+# 首次在 npmjs.com 创建包名（配置 Trusted Publisher 前，可选择先发轻量占位模板）
+node scripts/publish-wasm-npm.mjs --bootstrap-placeholder
+# 若希望首版直接发本地完整构建：
+# node scripts/publish-wasm-npm.mjs --version 0.1.2
+```
+
+在 npmjs.com 为两个包完成首次发布后，分别在 Package Settings → **Trusted Publisher** 中绑定：
+
+- Organization / user：`jacktea`
+- Repository：`kdoc`
+- Workflow filename：`publish-npm.yml`
+- Environment：留空
+
+绑定完成后，推送 `v*.*.*` Git tag 即可由 [`.github/workflows/publish-npm.yml`](../.github/workflows/publish-npm.yml) 自动完成 OIDC `--provenance` 发布，并同步将 CLI、SDK、WASM 与多平台 Python wheel 上传至 GitHub Release。
+
+> **Rust crate 消费方式**：暂不发布至 crates.io，外部仓库（如 DocFabric）通过 Cargo Git tag 依赖引入（如 `kdoc-core = { git = "https://github.com/jacktea/kdoc.git", tag = "v0.1.2" }`）。**PyPI 发布**：当前暂缓，Python wheel 随 GitHub Release 分发。
+
 ---
 
 ## 4. Python 绑定（`crates/kdoc-py`，PyO3 / maturin）

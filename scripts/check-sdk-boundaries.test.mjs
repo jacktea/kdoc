@@ -131,3 +131,139 @@ test("rejects missing or blank root version", (t) => {
     `expected root version violation, got: ${JSON.stringify(violations)}`,
   );
 });
+
+/**
+ * Adds Rust, Python, and WASM companion manifests to a workspace fixture.
+ * @param {string} dir
+ * @param {{
+ *   cargoVersion?: string;
+ *   cargoLicense?: string;
+ *   pyCargoVersion?: string;
+ *   pyCargoLicense?: string;
+ *   pyprojectVersion?: string;
+ *   pyprojectLicense?: string;
+ *   codecsVersion?: string;
+ *   codecsLicense?: string;
+ *   typstVersion?: string;
+ *   typstLicense?: string;
+ * }} [opts]
+ */
+function addCompanionManifests(dir, opts = {}) {
+  fs.writeFileSync(
+    path.join(dir, "Cargo.toml"),
+    [
+      "[workspace]",
+      "members = []",
+      "",
+      "[workspace.package]",
+      `version = "${opts.cargoVersion ?? "0.0.3"}"`,
+      `license = "${opts.cargoLicense ?? "AGPL-3.0-only"}"`,
+      "",
+    ].join("\n"),
+  );
+  fs.mkdirSync(path.join(dir, "crates/kdoc-py"), { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, "crates/kdoc-py/Cargo.toml"),
+    [
+      "[package]",
+      'name = "kdoc-py"',
+      `version = "${opts.pyCargoVersion ?? "0.0.3"}"`,
+      `license = "${opts.pyCargoLicense ?? "AGPL-3.0-only"}"`,
+      "",
+    ].join("\n"),
+  );
+  fs.writeFileSync(
+    path.join(dir, "crates/kdoc-py/pyproject.toml"),
+    [
+      "[project]",
+      'name = "kdoc-rs"',
+      `version = "${opts.pyprojectVersion ?? "0.0.3"}"`,
+      `license = { text = "${opts.pyprojectLicense ?? "AGPL-3.0-only"}" }`,
+      "",
+    ].join("\n"),
+  );
+  for (const [sub, name, version, license] of [
+    [
+      "codecs",
+      "@jacktea/kdoc-codecs-wasm",
+      opts.codecsVersion ?? "0.0.3",
+      opts.codecsLicense ?? "AGPL-3.0-only",
+    ],
+    [
+      "typst",
+      "@jacktea/kdoc-typst-wasm",
+      opts.typstVersion ?? "0.0.3",
+      opts.typstLicense ?? "AGPL-3.0-only",
+    ],
+  ]) {
+    const pkgDir = path.join(dir, "crates/kdoc-wasm", sub);
+    fs.mkdirSync(pkgDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(pkgDir, "package.json"),
+      JSON.stringify({ name, version, license }, null, 2),
+    );
+  }
+}
+
+test("accepts matching lockstep version and AGPL-3.0-only across Rust, Python, and WASM manifests", (t) => {
+  const fixture = createWorkspaceFixture();
+  addCompanionManifests(fixture);
+  t.after(() => fs.rmSync(fixture, { recursive: true, force: true }));
+
+  assert.deepEqual(checkSdkBoundaries(fixture), []);
+});
+
+test("rejects version and license drift in Rust, Python, and WASM companion manifests", (t) => {
+  const fixture = createWorkspaceFixture();
+  addCompanionManifests(fixture, {
+    cargoVersion: "0.0.4",
+    cargoLicense: "MIT",
+    pyCargoVersion: "0.0.2",
+    pyprojectLicense: "Apache-2.0",
+    codecsVersion: "0.1.0",
+    typstLicense: "ISC",
+  });
+  t.after(() => fs.rmSync(fixture, { recursive: true, force: true }));
+
+  const violations = checkSdkBoundaries(fixture);
+  assert(
+    violations.some((v) => v.startsWith("Cargo.toml:") && v.includes("0.0.4")),
+    `expected Cargo.toml version violation, got: ${JSON.stringify(violations)}`,
+  );
+  assert(
+    violations.some(
+      (v) => v.startsWith("Cargo.toml:") && v.includes("AGPL-3.0-only"),
+    ),
+    `expected Cargo.toml license violation, got: ${JSON.stringify(violations)}`,
+  );
+  assert(
+    violations.some(
+      (v) => v.startsWith("crates/kdoc-py/Cargo.toml:") && v.includes("0.0.2"),
+    ),
+    `expected kdoc-py Cargo.toml version violation, got: ${JSON.stringify(violations)}`,
+  );
+  assert(
+    violations.some(
+      (v) =>
+        v.startsWith("crates/kdoc-py/pyproject.toml:") &&
+        v.includes("AGPL-3.0-only"),
+    ),
+    `expected pyproject.toml license violation, got: ${JSON.stringify(violations)}`,
+  );
+  assert(
+    violations.some(
+      (v) =>
+        v.startsWith("crates/kdoc-wasm/codecs/package.json:") &&
+        v.includes("0.1.0"),
+    ),
+    `expected codecs WASM version violation, got: ${JSON.stringify(violations)}`,
+  );
+  assert(
+    violations.some(
+      (v) =>
+        v.startsWith("crates/kdoc-wasm/typst/package.json:") &&
+        v.includes("AGPL-3.0-only"),
+    ),
+    `expected typst WASM license violation, got: ${JSON.stringify(violations)}`,
+  );
+});

@@ -113,8 +113,10 @@ async function main() {
   // so Vite/browser loads the exact split WASM modules lazily.
   const { rolldown } = await loadRolldown();
   const entries = [
+    "codecsIndex.ts",
     "codecsClient.ts",
     "codecs.worker.ts",
+    "typstIndex.ts",
     "typstClient.ts",
     "typst.worker.ts",
     "fontLoader.ts",
@@ -135,6 +137,13 @@ async function main() {
     });
     await bundle.close();
   }
+
+  const tscEntry = path.join(repoRoot, "node_modules/typescript/bin/tsc");
+  execFileSync(
+    process.execPath,
+    [tscEntry, "-p", path.join(repoRoot, "crates/kdoc-wasm/ts/tsconfig.json")],
+    { cwd: repoRoot, stdio: "inherit" },
+  );
 
   const codecsWasm = measureFile(
     path.join(distRoot, "kdoc-codecs-wasm/kdoc_codecs_wasm_bg.wasm"),

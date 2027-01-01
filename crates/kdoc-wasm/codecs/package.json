@@ -1,0 +1,37 @@
+{
+  "name": "@jacktea/kdoc-codecs-wasm",
+  "version": "0.1.2",
+  "description": "Lazy-loaded WebAssembly Web Worker codecs for offline .dfpkg, DOCX, Word Round-Trip Diff, EPUB, ReqIF, Confluence, Notion, and OpenAPI.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "types": "./dist/js/codecsIndex.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/js/codecsIndex.d.ts",
+      "import": "./dist/js/codecsIndex.js"
+    },
+    "./worker": "./dist/js/codecs.worker.js",
+    "./wasm": {
+      "types": "./dist/kdoc-codecs-wasm/kdoc_codecs_wasm.d.ts",
+      "import": "./dist/kdoc-codecs-wasm/kdoc_codecs_wasm.js"
+    },
+    "./wasm/kdoc_codecs_wasm_bg.wasm": "./dist/kdoc-codecs-wasm/kdoc_codecs_wasm_bg.wasm"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jacktea/kdoc.git",
+    "directory": "crates/kdoc-wasm/codecs"
+  }
+}

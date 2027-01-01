@@ -149,3 +149,37 @@
 | `@jacktea/kdoc-collab` | `peerDependencies` / `devDependencies`                 | `yjs`（声明 `^13.5.38`，实装 `13.6.33`）                       | `MIT`           | 兼容   |
 | `@jacktea/kdoc-collab` | `peerDependencies` / `devDependencies`                 | `y-protocols`（声明 `^1.0.1`，实装 `1.0.7`）                   | `MIT`           | 兼容   |
 | `@jacktea/kdoc-collab` | 传递依赖（经 `yjs` / `y-protocols` / `y-prosemirror`） | `lib0` (`0.2.121`)                                             | `MIT`           | 兼容   |
+
+## 合规补充（M4.2–M4.3：`kdoc-rs` Rust 内核、WASM npm 包与 Python 绑定）
+
+自 M4.2–M4.3（[#21](https://github.com/jacktea/kdoc/issues/21)、[#22](https://github.com/jacktea/kdoc/issues/22)）起，仓库新增 `kdoc-rs` Rust Workspace（12 个成员 crate）、独立排除的 Python PyO3 绑定（`crates/kdoc-py`）以及两个独立的懒加载 WASM npm 包（`@jacktea/kdoc-codecs-wasm`、`@jacktea/kdoc-typst-wasm`），并与 6 个核心 `@jacktea/kdoc-*` SDK 包保持严格 lockstep 版本（当前 `0.1.2`）与 `AGPL-3.0-only` 许可证：
+
+- **自动化守卫扩展**：`scripts/check-sdk-boundaries.mjs` 已同步校验 `Cargo.toml`（`[workspace.package]`）、`crates/kdoc-py/Cargo.toml`（`[package]`）、`crates/kdoc-py/pyproject.toml`（`[project]`）及 `crates/kdoc-wasm/{codecs,typst}/package.json` 的 `version` 与 `AGPL-3.0-only` 一致性。
+- **发布渠道 governance**：
+  - **6 个核心 `@jacktea/kdoc-*` SDK 包 + 2 个独立 WASM npm 包（`@jacktea/kdoc-codecs-wasm`、`@jacktea/kdoc-typst-wasm`）**：统一通过 `.github/workflows/publish-npm.yml` 以 npm Trusted Publishing（OIDC + `--provenance`）发布至 npmjs.org；
+  - **Go CLI（6 平台）、Python wheels（`abi3-py39`：Linux x86_64/aarch64、macOS arm64、Windows x64）、SDK/WASM tarball 与校验和**：随 `v*.*.*` Git tag 附带至 GitHub Release；
+  - **Rust crates**：暂不发布至 crates.io，外部仓库（如 DocFabric）通过 Cargo Git tag 依赖消费；
+  - **PyPI**：当前暂缓接入，后续按需补充 Trusted Publishing。
+
+### 新增 Rust / PyO3 直接依赖许可证核查（实测自 `cargo metadata --locked`）
+
+| 依赖 crate | 实装版本 | SPDX 许可证 | 消费 crate | 兼容性 |
+| --- | --- | --- | --- | --- |
+| `html-escape` | `0.2.15` | `MIT` | `kdoc-importers`, `kdoc-markdown` | 兼容 |
+| `image` | `0.25.10` | `MIT OR Apache-2.0` | `kdoc-transfer`（仅可选 `raster-image` feature；`kdoc-codecs-wasm` 与 `kdoc-py` 均未引入） | 兼容 |
+| `imagesize` | `0.14.0` / `0.15.0` | `MIT` | `kdoc-docx`, `kdoc-reqif`, `kdoc-transfer`, `kdoc-typst` | 兼容 |
+| `js-sys` | `0.3.109` | `MIT OR Apache-2.0` | `kdoc-typst-wasm` | 兼容 |
+| `mitex` | `0.2.4` | `Apache-2.0` | `kdoc-typst`（opt-in `native-mitex` / `embed-compiler`） | 兼容 |
+| `percent-encoding` | `2.3.2` | `MIT OR Apache-2.0` | `kdoc-docx`, `kdoc-epub`, `kdoc-importers`, `kdoc-markdown`, `kdoc-transfer`, `kdoc-typst` | 兼容 |
+| `pulldown-cmark` | `0.13.6` | `MIT` | `kdoc-markdown` | 兼容 |
+| `pyo3` | `0.25.1` | `MIT OR Apache-2.0` | `kdoc-py` | 兼容 |
+| `quick-xml` | `0.38.4` / `0.41.0` / `0.43.0` | `MIT` | `kdoc-docx`, `kdoc-importers`, `kdoc-reqif`, `kdoc-transfer` | 兼容 |
+| `regex` | `1.13.2` | `MIT OR Apache-2.0` | `kdoc-core`, `kdoc-docx`, `kdoc-importers`, `kdoc-markdown`, `kdoc-pkg`, `kdoc-transfer`, `kdoc-typst` | 兼容 |
+| `serde` | `1.0.230` | `MIT OR Apache-2.0` | 工作区核心 crate、`kdoc-py` | 兼容 |
+| `serde_json` | `1.0.158` | `MIT OR Apache-2.0` | 工作区核心 crate、`kdoc-py` | 兼容 |
+| `sha2` | `0.10.9` | `MIT OR Apache-2.0` | `kdoc-codecs-wasm`, `kdoc-docx`, `kdoc-importers`, `kdoc-markdown`, `kdoc-pkg`, `kdoc-reqif`, `kdoc-transfer` | 兼容 |
+| `typst` / `typst-assets` / `typst-layout` / `typst-pdf` | `0.15.1` | `Apache-2.0` | `kdoc-typst`（opt-in `embed-compiler`；未开启 `embed-default-fonts`） | 兼容 |
+| `wasm-bindgen` | `0.2.132` | `MIT OR Apache-2.0` | `kdoc-codecs-wasm`, `kdoc-typst-wasm` | 兼容 |
+| `yaml-rust2` | `0.13.2` | `MIT OR Apache-2.0` | `kdoc-importers`, `kdoc-markdown`, `kdoc-typst` | 兼容 |
+| `yrs` | `0.26.0` | `MIT` | `kdoc-yrs` | 兼容 |
+| `zip` | `7.4.0` | `MIT` | `kdoc-docx`, `kdoc-epub`, `kdoc-importers`, `kdoc-markdown`, `kdoc-pkg`, `kdoc-reqif`, `kdoc-transfer` | 兼容 |
