@@ -10,6 +10,7 @@ members = [
   "crates/kdoc-epub",
   "crates/kdoc-reqif",
   "crates/kdoc-importers",
+  "crates/kdoc-yrs",
 ]
 
 [workspace.package]
@@ -32,3 +33,4 @@ zip = { version = "7.3", default-features = false, features = ["deflate-flate2-z
 quick-xml = { version = "0.41", default-features = false }
 imagesize = { version = "0.15", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 image = { version = "0.25.9", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+yrs = "0.26.0"
